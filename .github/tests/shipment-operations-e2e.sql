@@ -13,7 +13,7 @@ declare
  other_fleet_id uuid:='b2000000-0000-4000-8000-000000000002';
  driver_id uuid:='c2000000-0000-4000-8000-000000000001';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
- shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
+ shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;\n replayed_shipment_id uuid; distinct_shipment_id uuid; shipment_key uuid:='12000000-0000-4000-8000-000000000010';\n shipment_scheduled_at timestamptz:=now()+interval '1 day';\n shipment_lines jsonb:='[{\"description\":\"משטחי שתייה\",\"unit\":\"pallet\",\"planned_quantity\":12},{\"description\":\"קרטונים\",\"unit\":\"carton\",\"planned_quantity\":24},{\"description\":\"מוצר במשקל\",\"unit\":\"kg\",\"planned_quantity\":125.5}]'::jsonb;\n shipment_stops jsonb:='[{\"address\":\"מחסן צפון\",\"stop_type\":\"delivery\",\"items\":[{\"line_index\":0,\"planned_quantity\":12},{\"line_index\":1,\"planned_quantity\":24},{\"line_index\":2,\"planned_quantity\":125.5}]}]'::jsonb;
 begin
  -- @auth-fixture owner_id shipment-owner@example.invalid
 -- @auth-fixture driver_user_id shipment-driver@example.invalid
@@ -29,10 +29,34 @@ begin
  insert into public.vehicles(id,fleet_id,registration_number,make,model)
  values(vehicle_id,fleet_id,'CI-SHIPMENT-VEHICLE','Synthetic','Shipment Assignment Fixture');
  shipment_id:=public.create_shipment(
-  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',now()+interval '1 day',driver_id,vehicle_id,'',
-  '[{"description":"משטחי שתייה","unit":"pallet","planned_quantity":12},{"description":"קרטונים","unit":"carton","planned_quantity":24},{"description":"מוצר במשקל","unit":"kg","planned_quantity":125.5}]'::jsonb,
-  '[{"address":"מחסן צפון","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":12},{"line_index":1,"planned_quantity":24},{"line_index":2,"planned_quantity":125.5}]}]'::jsonb
+  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+  shipment_lines,shipment_stops,shipment_key
  );
+ replayed_shipment_id:=public.create_shipment(
+  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+  shipment_lines,shipment_stops,shipment_key
+ );
+ if replayed_shipment_id<>shipment_id
+    or (select count(*) from public.shipments where fleet_id=fleet_id and customer_reference='PO-100')<>1 then
+  raise exception 'Repeated shipment request did not return the original shipment without duplication';
+ end if;
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח שונה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+   shipment_lines,shipment_stops,shipment_key
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%different request%';
+ end;
+ if not rejected then raise exception 'Shipment idempotency key accepted a different payload'; end if;
+ distinct_shipment_id:=public.create_shipment(
+  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+  shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000011'::uuid
+ );
+ if distinct_shipment_id=shipment_id then raise exception 'A different shipment idempotency key did not create a distinct shipment'; end if;
+ insert into pg_temp.shipment_test_results values('shipment creation replays same key, rejects changed payload and separates distinct keys','PASS');
  select id into stop_id from public.shipment_stops s where s.shipment_id=shipment_test_block.shipment_id;
  if (select count(*) from public.shipment_lines sl where sl.shipment_id=shipment_test_block.shipment_id)<>3 then
   raise exception 'Expected pallet, carton and kg lines in one shipment';
@@ -130,9 +154,11 @@ begin
   or has_table_privilege('authenticated','public.shipment_stop_lines','UPDATE')
   or has_table_privilege('authenticated','public.shipment_stop_events','INSERT')
   or not has_table_privilege('authenticated','public.shipments','SELECT')
-  or not has_function_privilege('authenticated','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb)','EXECUTE')
+  or has_function_privilege('authenticated','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb)','EXECUTE')
+  or not has_function_privilege('authenticated','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb,uuid)','EXECUTE')
   or not has_function_privilege('authenticated','public.record_shipment_stop_result(uuid,uuid,uuid,uuid,jsonb,text)','EXECUTE')
   or has_function_privilege('anon','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb)','EXECUTE')
+  or has_function_privilege('anon','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb,uuid)','EXECUTE')
   or has_function_privilege('anon','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE')
   or not has_function_privilege('authenticated','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE') then
   raise exception 'Shipment write privileges are not safely scoped';
