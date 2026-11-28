@@ -107,6 +107,32 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('manager creates a daily plan and all ordered stops atomically with verified initial weights','PASS');
 
+  -- Reuse Fleet A driver/vehicle UUIDs while claiming Fleet B as the target.
+  -- The call must fail and must not create a plan or stops in either fleet.
+  rejected := false;
+  begin
+    perform public.create_daily_work_plan(
+      other_fleet_id,current_date+1,driver_id,vehicle_id,
+      9000,26000,10000,21000,8500,now(),
+      'weighbridge_ticket','WB-CROSS-FLEET-CREATE',
+      '[{"operation_kind":"unload","address":"Cross-fleet probe","planned_quantity_kg":1000}]'::jsonb
+    );
+  exception when others then
+    rejected := true;
+  end;
+  if not rejected
+     or exists(select 1 from public.daily_work_plans p
+               where p.fleet_id=other_fleet_id
+                 and p.created_by=owner_id
+                 and p.measurement_reference='WB-CROSS-FLEET-CREATE')
+     or exists(select 1 from public.daily_work_plans p
+               where p.fleet_id=fleet_id
+                 and p.measurement_reference='WB-CROSS-FLEET-CREATE') then
+    raise exception 'Cross-fleet daily plan creation with foreign fleet UUIDs was not rejected without side effects';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('daily plan creation rejects a foreign fleet ID combined with same-fleet driver and vehicle UUIDs without side effects','PASS');
+
   perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
   rejected := false;
   begin
