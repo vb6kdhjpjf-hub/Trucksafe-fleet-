@@ -992,7 +992,8 @@ async function main() {
       p_assigned_vehicle_id: null,
       p_notes: "Disposable integration fixture",
       p_lines: [{ description: "Synthetic cargo", unit: "package", planned_quantity: 1 }],
-      p_stops: [{ stop_type: "delivery", address: "Synthetic Test address", items: [{ line_index: 0, planned_quantity: 1 }] }]
+      p_stops: [{ stop_type: "delivery", address: "Synthetic Test address", items: [{ line_index: 0, planned_quantity: 1 }] }],
+      p_idempotency_key: randomUUID()
     });
     if (deliveryShipmentError || !deliveryShipmentId) {
       throw new Error("Unable to create a marked Test-only shipment for delivery-proof integration: " + (deliveryShipmentError?.message ?? "missing shipment id"));
