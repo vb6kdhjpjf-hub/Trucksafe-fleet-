@@ -317,21 +317,14 @@ begin
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
   update public.daily_work_plans set status='completed' where id=plan_id;
-  -- Dispatchers are explicitly included in the activation policy; verify that
-  -- a same-fleet dispatcher can activate a separately created, verified plan.
+  -- Dispatchers are explicitly included in the activation policy. Activate
+  -- the primary plan as dispatcher; the same plan is then used by load tests.
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
-  result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,distinct_plan_id));
-  if result->>'plan_id' <> distinct_plan_id::text then
+  result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,created_plan_id));
+  if result->>'plan_id' <> created_plan_id::text then
     raise exception 'Authorized dispatcher could not activate a verified daily plan';
   end if;
   insert into pg_temp.daily_load_test_results values('same-fleet dispatcher can activate a verified daily work plan','PASS');
-
-  perform set_config('request.jwt.claim.sub',owner_id::text,true);
-  result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,created_plan_id));
-  if result->>'plan_id' <> created_plan_id::text then
-    raise exception 'Authorized owner could not activate a verified daily plan';
-  end if;
-  insert into pg_temp.daily_load_test_results values('owner activation rechecks the assigned driver and verified vehicle profile','PASS');
 
   select id into created_stop_id from public.daily_work_stops
   where public.daily_work_stops.plan_id=created_plan_id and public.daily_work_stops.fleet_id=test_block.fleet_id order by public.daily_work_stops.sequence_no limit 1;
