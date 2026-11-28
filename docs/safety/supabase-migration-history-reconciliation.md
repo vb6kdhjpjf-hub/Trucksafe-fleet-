@@ -840,3 +840,16 @@ Candidate: `20261112160000_add_delivery_notes_and_proof_of_delivery.sql`.
 - [ ] Explicit user approval is obtained for each Production change, merge, and deployment.
 
 **Current disposition:** continue read-only inspection and isolated validation only. No Production changes, merge, or deployment.
+
+
+### Follow-up RPC grant-surface check — 28 November 2026
+
+A read-only privilege check was run against the eight public feature RPCs in Test:
+
+- All eight have `SECURITY DEFINER` and an empty pinned `search_path`.
+- All eight require authenticated execution; none is executable by `anon`.
+- Their ACLs show execution granted to `authenticated` and `service_role`, with ownership retained by `postgres`.
+- All eight function bodies contain an `auth.uid()` check and a fleet-role authorization check.
+- The delivery-completion, daily-load-operation, and shipment-stop-result functions also contain an explicit active-membership helper reference; other functions appear to be manager/role-scoped entry points based on this preliminary text-presence check.
+
+This does **not** prove that every query in each function is tenant-scoped or that role boundaries are correct. Before release, inspect each full function body and run positive/negative tests for at least two separate fleets, including a driver attempting another fleet's IDs, a non-member authenticated user, and each permitted manager role. Do not revoke authenticated EXECUTE from these workflow entry points based only on the Security Advisor warning.
