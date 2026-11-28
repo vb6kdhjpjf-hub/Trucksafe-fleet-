@@ -184,7 +184,7 @@ Gate: no unresolved high-severity authorization/data-integrity findings; all CI 
 - Test and Production migration histories remain divergent.
 - Production schema and Storage are unchanged by this review.
 - No Production migration, merge, deployment, data copy, routing activation or provider contact has been performed.
-- The next engineering task is to complete the per-migration SQL delta and security review, starting with the duplicate composite-key naming conflict and the exact lane-evidence migration source.
+- The next engineering task is to obtain canonical source for the later Test-only delivery-proof hardening, then complete the remaining RPC/RLS/storage and route fail-closed review. The duplicate composite-key conflict and lane-evidence migration order have now been documented from live catalog/source evidence.
 
 
 ## 5. Additional catalog findings from 2026-11-28
