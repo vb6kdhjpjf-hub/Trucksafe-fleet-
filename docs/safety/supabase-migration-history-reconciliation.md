@@ -899,3 +899,14 @@ The public GET handler returns only a boolean `configured` readiness value. This
 4. Keep the routing feature disabled until a separately verified authoritative licensed restrictions source exists. Current route validation explicitly states fleet-catalogue-only scope.
 
 **Review disposition:** no confirmed cross-tenant authorization bypass was identified in the inspected function bodies. This is not a security certification; runtime adversarial tests, complete Storage policy verification, and exact-candidate CI are still required. No code, Test DB, Production DB, merge, or deployment changes were made during this review.
+
+
+### Delivery-proof Storage policy inspection — 28 November 2026
+
+Read-only inspection of Test Storage policies found three authenticated-only policies for `delivery-proof-private`:
+
+- Upload: requires a four-segment object path, a matching fleet/shipment/stop relationship, and either owner/fleet-manager/dispatcher membership or the active assigned driver.
+- Read: requires the same fleet/shipment/stop path binding and allows owner/fleet-manager/dispatcher/safety-manager or the active assigned driver.
+- Delete: requires the same path binding, object ownership by the requesting user, an allowed manager/dispatcher role or active assigned driver, and that the object is not referenced by a delivery proof.
+
+No public/anon policy was found for this bucket. This is a favorable static policy review, not proof that every upload lifecycle is safe: before rollout, test malformed path segments, cross-fleet IDs, stop substitution, owner mismatch, safety-manager upload denial, referenced-object delete denial, and concurrent proof creation. Production still has no corresponding bucket or policies; no Production changes were made.
