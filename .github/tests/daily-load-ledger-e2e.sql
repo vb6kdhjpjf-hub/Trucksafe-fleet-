@@ -96,10 +96,37 @@ begin
 
   created_plan_id := public.create_daily_work_plan(
     fleet_id,current_date+1,driver_id,vehicle_id,
-    9000,26000,10000,21000,8500,now(),
-    'weighbridge_ticket','WB-INITIAL-PLAN',
-    '[{"operation_kind":"unload","address":"מרכז חלוקה א׳","planned_quantity_kg":2500},{"operation_kind":"load","address":"מרכז חלוקה ב׳","planned_quantity_kg":1500}]'::jsonb
+    9000,26000,10000,21000,8500,plan_measurement_at,
+    'weighbridge_ticket','WB-INITIAL-PLAN',plan_stops,plan_idempotency_key
   );
+  replayed_plan_id := public.create_daily_work_plan(
+    fleet_id,current_date+1,driver_id,vehicle_id,
+    9000,26000,10000,21000,8500,plan_measurement_at,
+    'weighbridge_ticket','WB-INITIAL-PLAN',plan_stops,plan_idempotency_key
+  );
+  if replayed_plan_id<>created_plan_id
+     or (select count(*) from public.daily_work_plans where fleet_id=test_block.fleet_id and measurement_reference='WB-INITIAL-PLAN')<>1 then
+    raise exception 'Repeated daily plan request did not return the original plan without duplication';
+  end if;
+  rejected:=false;
+  begin
+    perform public.create_daily_work_plan(
+      fleet_id,current_date+1,driver_id,vehicle_id,
+      9000,26000,10000,21000,8500,plan_measurement_at,
+      'weighbridge_ticket','WB-IDEMPOTENCY-CHANGED',plan_stops,plan_idempotency_key
+    );
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%different request%';
+  end;
+  if not rejected then raise exception 'Daily plan idempotency key accepted a different payload'; end if;
+  distinct_plan_id := public.create_daily_work_plan(
+    fleet_id,current_date+1,driver_id,vehicle_id,
+    9000,26000,10000,21000,8500,plan_measurement_at,
+    'weighbridge_ticket','WB-INITIAL-PLAN',plan_stops,'11000000-0000-4000-8000-000000000011'::uuid
+  );
+  if distinct_plan_id=created_plan_id then raise exception 'A different daily plan idempotency key did not create a distinct plan'; end if;
+  insert into pg_temp.daily_load_test_results values('daily plan creation replays same key, rejects changed payload and separates distinct keys','PASS');
   select count(*) into created_stop_count from public.daily_work_stops where public.daily_work_stops.plan_id=created_plan_id;
   if created_stop_count <> 2
      or (select status from public.daily_work_plans where id=created_plan_id) <> 'planned' then
@@ -324,8 +351,10 @@ begin
      or not has_table_privilege('authenticated','public.daily_load_events','SELECT')
      or not has_function_privilege('authenticated','public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)','EXECUTE')
      or has_function_privilege('anon','public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)','EXECUTE')
-     or not has_function_privilege('authenticated','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)','EXECUTE')
+     or has_function_privilege('authenticated','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)','EXECUTE')
+     or not has_function_privilege('authenticated','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb,uuid)','EXECUTE')
      or has_function_privilege('anon','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)','EXECUTE')
+     or has_function_privilege('anon','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb,uuid)','EXECUTE')
      or not has_function_privilege('authenticated','public.activate_daily_work_plan(uuid,uuid)','EXECUTE')
      or has_function_privilege('anon','public.activate_daily_work_plan(uuid,uuid)','EXECUTE') then
     raise exception 'Daily load ledger privileges are not safely scoped';
