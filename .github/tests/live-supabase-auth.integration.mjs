@@ -829,6 +829,57 @@ async function main() {
       throw new Error("The existing fleet-owner membership trigger did not create the expected owner row.");
     }
 
+    // Exercise the durable idempotency boundary through real signed Auth sessions
+    // and simultaneous HTTP RPC requests, not a synthetic SQL JWT claim.
+    const concurrentIdempotencyKey = randomUUID();
+    const concurrentShipmentArgs = {
+      p_fleet_id: createdFleet.id,
+      p_customer_name: "Concurrent idempotency fixture",
+      p_customer_reference: "IDEMPOTENCY-" + runId,
+      p_delivery_reference: "IDEMPOTENCY-" + runId,
+      p_scheduled_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      p_assigned_driver_id: null,
+      p_assigned_vehicle_id: null,
+      p_notes: null,
+      p_lines: [{ description: "Synthetic cargo", unit: "pallet", planned_quantity: 1 }],
+      p_stops: [{
+        address: "Synthetic concurrent test stop",
+        stop_type: "delivery",
+        items: [{ line_index: 0, planned_quantity: 1 }]
+      }],
+      p_idempotency_key: concurrentIdempotencyKey
+    };
+    const concurrentCreates = await Promise.all(
+      Array.from({ length: 5 }, () => ownerSession.client.rpc("create_shipment", concurrentShipmentArgs))
+    );
+    for (const result of concurrentCreates) {
+      if (result.error || typeof result.data !== "string") {
+        throw new Error("Concurrent create_shipment retries did not all return a shipment ID: " +
+          String(result.error?.message ?? "missing result").slice(0, 240));
+      }
+    }
+    const concurrentShipmentIds = new Set(concurrentCreates.map(result => result.data));
+    if (concurrentShipmentIds.size !== 1) {
+      throw new Error("Concurrent retries with one idempotency key created more than one shipment ID.");
+    }
+    const { count: concurrentShipmentCount, error: concurrentCountError } = await admin
+      .from("shipments")
+      .select("id", { count: "exact", head: true })
+      .eq("fleet_id", createdFleet.id)
+      .eq("customer_reference", "IDEMPOTENCY-" + runId);
+    if (concurrentCountError || concurrentShipmentCount !== 1) {
+      throw new Error("Concurrent idempotency test did not leave exactly one shipment row.");
+    }
+    const changedPayloadRetry = await ownerSession.client.rpc("create_shipment", {
+      ...concurrentShipmentArgs,
+      p_customer_name: "Changed concurrent payload"
+    });
+    if (!changedPayloadRetry.error ||
+        !/different request/i.test(changedPayloadRetry.error.message || "")) {
+      throw new Error("A reused shipment idempotency key was not rejected for a changed request payload.");
+    }
+    process.stdout.write("PASS: five concurrent signed-session shipment retries created exactly one row and rejected payload mismatch.\\n");
+
     const ambiguous = fixtures.find(item => item.role === "ambiguous");
     const secondFleetName = FIXTURE_FLEET_PREFIX + runId + "-ambiguous";
     const { data: secondFleet, error: secondFleetError } = await admin
