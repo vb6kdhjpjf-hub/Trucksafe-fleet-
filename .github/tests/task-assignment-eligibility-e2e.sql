@@ -133,6 +133,39 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Rejected assignment update changed the previously valid task';
   END IF;
+
+  -- Once work has started, even a fleet manager cannot rewrite the historical
+  -- driver/vehicle assignment through a direct table update.
+  UPDATE public.tasks SET status = 'in_progress' WHERE id = valid_task;
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET assigned_vehicle_id = %L WHERE id = %L',
+      'bd000000-0000-4000-8000-000000000002', valid_task),
+    'vehicle reassignment after task start');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tasks
+    WHERE id = valid_task
+      AND status = 'in_progress'
+      AND assigned_driver_id = 'bc000000-0000-4000-8000-000000000001'
+      AND assigned_vehicle_id = 'bd000000-0000-4000-8000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'Started task assignment changed after rejected reassignment';
+  END IF;
+
+  -- Completion must preserve the same audit trail as an in-progress task.
+  UPDATE public.tasks SET status = 'completed' WHERE id = valid_task;
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET assigned_driver_id = %L WHERE id = %L',
+      'bc000000-0000-4000-8000-000000000002', valid_task),
+    'driver reassignment after task completion');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tasks
+    WHERE id = valid_task
+      AND status = 'completed'
+      AND assigned_driver_id = 'bc000000-0000-4000-8000-000000000001'
+      AND assigned_vehicle_id = 'bd000000-0000-4000-8000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'Completed task assignment changed after rejected reassignment';
+  END IF;
 END
 $test$;
 
