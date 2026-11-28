@@ -18,6 +18,11 @@ declare
   vehicle_id uuid := 'd1000000-0000-4000-8000-000000000001';
   plan_id uuid := 'e1000000-0000-4000-8000-000000000001';
   created_plan_id uuid;
+  replayed_plan_id uuid;
+  distinct_plan_id uuid;
+  plan_idempotency_key uuid := '11000000-0000-4000-8000-000000000010';
+  plan_measurement_at timestamptz := now();
+  plan_stops jsonb := '[{"operation_kind":"unload","address":"מרכז חלוקה א׳","planned_quantity_kg":2500},{"operation_kind":"load","address":"מרכז חלוקה ב׳","planned_quantity_kg":1500}]'::jsonb;
   created_stop_count integer;
   created_stop_id uuid;
   stop_unload uuid := 'f1000000-0000-4000-8000-000000000001';
