@@ -766,7 +766,7 @@ Nine feature RPCs inspected in Test (daily-plan, load-ledger, shipment and deliv
 **Gate 1 — tenant keys and shared prerequisites**
 1. Establish canonical unique keys on `drivers(fleet_id,id)` and `vehicles(fleet_id,id)`.
 2. Ensure cross-table FKs are tenant-scoped composite FKs where required.
-3. Resolve duplicate/redundant unique indexes before rollout. Current Test inspection found overlapping unique indexes/constraints on the same `(fleet_id,id)` keys. The daily-work and shipment migrations each contain prerequisite key creation logic, and a later vehicle-key migration adds another named constraint. Do not blindly apply all three forms.
+3. Resolve overlapping unique-key creation paths before rollout. Current Test catalog inspection shows one unique composite key index on `drivers(fleet_id,id)` and one on `vehicles(fleet_id,id)`. However, the daily-work and shipment migrations each contain prerequisite key creation logic, and a later vehicle-key migration adds another named constraint. Do not blindly apply all three forms; consolidate the intended key into one canonical migration and verify no duplicate index is created on a clean replay.
 4. Verify indexes for every new FK and expected query plans.
 
 **Gate 2 — vehicle profile and road-restriction evidence**
