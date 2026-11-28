@@ -968,3 +968,19 @@ The four map/history RPC grant change remains Test-only:
 `get_trip_history_data(uuid, uuid[])`. The SQL regression locks down the intended grants for `anon` and `authenticated`.
 
 **Disposition:** the newly covered Fleet B-owner-to-Fleet A-trip substitution is rejected, and the current CI suite passes. The broader two-fleet matrix is not exhaustive for every RPC/role combination; remaining work includes targeted dispatcher/manager boundaries and stale-assignment adversarial cases, real-device GPS validation, and the separate routing-data-source gate. Routing remains disabled. No Production DB change, merge, or deployment was performed.
+
+
+
+### Follow-up verification — 28 November 2026 (candidate `0d1e412785328d0fcb4e6a8036dbdc4be418bc08`)
+
+GitHub Actions run [46176769831](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46176769831) completed with overall conclusion `success`. All three jobs passed:
+
+- `validate`: success — CI validation, Next.js production build, and isolated concurrent application smoke tests.
+- `database-integration`: success — rollback-only Test database integration suite, including daily-work-plan idempotency and the dispatcher activation regression. The dispatcher test confirms the existing intended policy: a same-fleet dispatcher may activate a verified daily work plan. It does not change the authorization policy.
+- `auth-integration`: success — seven signed Test identities, RLS visibility, actual route and local HTTP authorization, invalid-token denial, immediate membership revocation, immediate manager-role demotion, and resistance to user-editable `user_metadata` privilege claims.
+
+The same Auth run also passed the concurrent shipment idempotency test (five signed-session retries created exactly one row and rejected payload mismatch), browser E2E checks, live cross-fleet BOLA checks for vehicle/incident/maintenance records, and private Storage upload/read/delete policy checks. The Auth job's fixture cleanup completed successfully and removed seven marked disposable Auth users and their fleets; the follow-up cleanup-only step also succeeded. The exact legacy Test fleet and its two required Auth identities were retained.
+
+A non-blocking Node module-type warning remains for `app/api/ptv-profile-check/route.js`; it did not fail the build or integration tests and should be assessed separately before changing package module semantics.
+
+**Disposition:** this candidate's three CI jobs passed and disposable fixture cleanup was verified. This is evidence for the dedicated Test candidate only, not production certification. The Test/Production migration-history divergence and the release gates documented above remain unresolved. Routing stays disabled pending authoritative licensed truck-restriction coverage. No Production DB change, merge, or deployment was performed.
