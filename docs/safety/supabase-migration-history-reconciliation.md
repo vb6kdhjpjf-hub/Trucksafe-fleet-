@@ -713,3 +713,130 @@ The successful clean local replay of the 46 tracked files remains useful evidenc
 6. Before release, add/verify report-only CSP against the actual Supabase, mapping, and upload origins; run real-device GPS and end-to-end Storage evidence tests.
 
 No merge or deployment is authorized by this checkpoint.
+
+
+## Ordered Production rollout plan — 28 November 2026
+
+Status: **planning only / no Production changes authorized**.
+
+### Safety boundary
+
+- This is a read-only rollout plan. It does not authorize a database change, merge, deployment, Storage mutation, Auth configuration change, or provider contact.
+- Keep Production unchanged. Do not run `supabase db push`, replay the tracked migration directory, copy migration-history rows, or restore the Test schema to Production.
+- Test-only repair migrations are not part of the Production feature rollout.
+- Do not enable truck routing until a maintained, authoritative, licensed restrictions source and its geographic/vehicle coverage are verified. Routing remains fail-closed.
+
+### Verified starting point
+
+| Catalog item | Test | Production |
+|---|---:|---:|
+| Public tables | 25 | 12 |
+| Public tables with RLS enabled | 25 | 12 |
+| Public RLS policies | 48 | 32 |
+| Public triggers | 42 | 21 |
+| Public constraints | 240 | 98 |
+| Public indexes | 144 | 49 |
+| Public functions | 24 | 14 |
+| Private Storage buckets | 3 | 2 |
+| Migration-history rows | 65 | 35 |
+
+Thirteen Test-only tables:
+- Vehicle profile: `vehicle_special_equipment`
+- Daily work/load: `daily_work_plans`, `daily_work_stops`, `daily_load_events`
+- Shipments/cargo: `shipments`, `shipment_lines`, `shipment_stops`, `shipment_stop_lines`, `shipment_stop_events`
+- Delivery documents: `delivery_note_settings`, `delivery_proofs`, `delivery_notes`, `delivery_note_adjustments`
+
+Test also has vehicle body-type and road-restriction measured/posted-clearance evidence fields not present in Production. The exact column/constraint inventory must be generated from the final reviewed migration set before approval.
+
+The `delivery-proof-private` bucket exists only in Test. It is private, limited to 10 MiB, and accepts PNG/JPEG/WebP. Test has scoped authenticated upload/read policies and owner-only deletion for unreferenced proof objects. Production has no bucket or corresponding policies. Recreate neither until the complete object-path contract and access tests are reviewed.
+
+All public tables in both environments have RLS enabled. Neither environment has a public RLS policy targeting `anon`. This is a baseline, not a substitute for per-policy authorization tests.
+
+Nine feature RPCs inspected in Test (daily-plan, load-ledger, shipment and delivery-note operations) use `SECURITY DEFINER` with an empty pinned search path. This is only a preliminary configuration check: each function still requires body-level tenant authorization, EXECUTE-grant review, negative cross-fleet tests, idempotency tests, and trigger/immutability regression coverage.
+
+### Correct dependency order (plan only)
+
+**Gate 0 — provenance and freeze**
+1. Freeze the candidate migration list and keep Production untouched.
+2. Establish the authoritative pre-migration bootstrap baseline.
+3. Reconcile each migration by version, name, and content against both hosted histories; resolve duplicate/renamed/replaced migrations on paper only.
+4. Exclude Test-only repair artifacts and test harness SQL from the Production package.
+5. Replay the candidate chain in a disposable local Supabase stack from the recovered schema-only baseline and record every incompatibility.
+
+**Gate 1 — tenant keys and shared prerequisites**
+1. Establish canonical unique keys on `drivers(fleet_id,id)` and `vehicles(fleet_id,id)`.
+2. Ensure cross-table FKs are tenant-scoped composite FKs where required.
+3. Resolve duplicate/redundant unique indexes before rollout. Current Test inspection found overlapping unique indexes/constraints on the same `(fleet_id,id)` keys. The daily-work and shipment migrations each contain prerequisite key creation logic, and a later vehicle-key migration adds another named constraint. Do not blindly apply all three forms.
+4. Verify indexes for every new FK and expected query plans.
+
+**Gate 2 — vehicle profile and road-restriction evidence**
+1. Add body-type constraints and special-equipment profiles only after fleet keys are canonical.
+2. Add measured/posted clearance evidence and verification guards only after the road-restriction baseline and verification workflow are reconciled.
+3. Test that edits invalidate stale verification and that verified height restrictions have complete current evidence.
+4. Review reviewer-role RPC authorization and evidence-document access.
+
+Candidate files: `20261113100000_add_vehicle_fleet_composite_key.sql` (prerequisite only; reconcile with the canonical key plan), `20261113101000_add_vehicle_special_equipment_profiles.sql`, `20261110093000_add_measured_and_posted_height_clearance_evidence.sql` plus dependent verification/hardening migrations.
+
+**Gate 3 — daily work and measured load ledger**
+1. Create daily work plans, then plan stops and append-only load events.
+2. Add tenant-scoped FKs, status/weight/measurement constraints, RLS and RPCs.
+3. Verify the deferred driver-state guard prevents deactivation while an active trip or active daily plan exists.
+4. Test idempotency keys, expected-revision conflicts, immutable event history, load bounds, and cross-fleet denial.
+
+Candidate: `20261112140000_add_daily_work_and_load_ledger.sql`.
+
+**Gate 4 — shipments and cargo operations**
+1. Create shipments after fleet, driver, and vehicle composite keys exist.
+2. Create shipment lines, stops, stop lines, and stop events in dependency order.
+3. Add RLS and scoped RPCs; test assigned-driver membership and manager/dispatcher/safety-manager access separately.
+4. Test quantity arithmetic, partial delivery, exceptions, idempotency, and cross-tenant FK isolation.
+
+Candidate: `20261112150000_add_shipments_and_cargo_operations.sql`.
+
+**Gate 5 — delivery notes, proof of delivery, and private Storage**
+1. Create delivery-note settings.
+2. Create immutable delivery proofs and notes only after shipment stops exist.
+3. Create adjustment/audit records and verify immutable-record triggers.
+4. Provision the private `delivery-proof-private` bucket with the reviewed size/MIME contract.
+5. Add Storage policies only after verifying path format, fleet/shipment/stop binding, active assigned-driver checks, manager roles, and owner-only deletion of unreferenced files.
+6. Test signed proof and authorized-exception flows, GPS pair validation, cross-fleet upload/read denial, referenced-object deletion denial, and retries.
+
+Candidate: `20261112160000_add_delivery_notes_and_proof_of_delivery.sql`.
+
+**Gate 6 — application compatibility and security**
+1. Compare every app query, server action, API route, and UI dependency with target schema and feature flags.
+2. Verify RPC EXECUTE grants are minimal and intentional; do not bulk-revoke required authenticated workflow RPCs.
+3. Test RLS with at least two fleets and roles: unauthenticated, authenticated non-member, driver, dispatcher, manager, owner.
+4. Verify signed URLs/uploads do not bypass private Storage policies.
+5. Prepare CSP in report-only mode only after enumerating actual Supabase, mapping, and upload origins. Do not enforce a guessed allowlist.
+6. Run mobile/browser, GPS permission, upload, accessibility, and regression tests.
+
+**Gate 7 — routing and release**
+1. Keep routing disabled/fail-closed until an authoritative licensed truck-restriction provider is selected and coverage, update cadence, vehicle dimensions, time restrictions, provenance, and limitations are documented.
+2. Validate data freshness and fail-closed behavior in isolated tests.
+3. Require release checklist, backup/restore rehearsal, monitoring, rollback plan, and explicit user approval before any Production migration, merge, or deployment.
+
+### Remaining release blockers
+
+- Hosted migration histories differ materially; do not reconcile by copying version rows or replaying the tracked folder.
+- Production lacks the 13 feature tables and private delivery-proof bucket.
+- Canonical tenant-key migration order needs de-duplication review because multiple migrations introduce overlapping unique keys.
+- Security Advisor reports authenticated-callable `SECURITY DEFINER` RPCs and disabled leaked-password protection. Review per function; do not bulk-revoke required RPCs. Auth configuration changes need a password-reset regression window.
+- Production has two unindexed FK notices (`road_restrictions_verified_by_fkey`, `vehicles_registration_verified_by_fkey`); validate definitions and query plans before a separate migration.
+- No CSP is currently configured; report-only CSP requires a verified origin inventory.
+- No authoritative licensed truck-restriction source is approved; routing remains disabled.
+
+### Acceptance checklist before Production approval
+
+- [ ] Disposable local replay from authoritative baseline succeeds.
+- [ ] Migration provenance, history, and duplicate versions/names are reconciled on paper.
+- [ ] One canonical tenant composite-key plan is approved.
+- [ ] Every table, column, constraint, index, trigger, RLS policy, grant, RPC, and Storage policy has an owner and test.
+- [ ] Cross-fleet and least-privilege negative tests pass.
+- [ ] Immutable delivery-record and proof-object lifecycle tests pass.
+- [ ] Test CI is green on the exact candidate commit.
+- [ ] Production backup and restore rehearsal is verified.
+- [ ] Routing remains disabled unless its separate data-source gate passes.
+- [ ] Explicit user approval is obtained for each Production change, merge, and deployment.
+
+**Current disposition:** continue read-only inspection and isolated validation only. No Production changes, merge, or deployment.
