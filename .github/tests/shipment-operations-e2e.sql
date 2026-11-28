@@ -57,6 +57,23 @@ begin
   rejected:=msg ilike '%different request%';
  end;
  if not rejected then raise exception 'Shipment idempotency key accepted a different payload'; end if;
+ update public.fleet_members set role='dispatcher'
+ where fleet_id=shipment_test_block.fleet_id and user_id=shipment_test_block.driver_user_id;
+ perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+   shipment_lines,shipment_stops,shipment_key
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%different user%';
+ end;
+ if not rejected then raise exception 'A different fleet member reused another actor idempotency key'; end if;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ update public.fleet_members set role='driver'
+ where fleet_id=shipment_test_block.fleet_id and user_id=shipment_test_block.driver_user_id;
  distinct_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000011'::uuid
@@ -165,6 +182,9 @@ begin
   or not has_function_privilege('authenticated','public.record_shipment_stop_result(uuid,uuid,uuid,uuid,jsonb,text)','EXECUTE')
   or has_function_privilege('anon','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb)','EXECUTE')
   or has_function_privilege('anon','public.create_shipment(uuid,text,text,text,timestamptz,uuid,uuid,text,jsonb,jsonb,uuid)','EXECUTE')
+  or has_table_privilege('authenticated','private.create_request_idempotency','SELECT')
+  or has_table_privilege('anon','private.create_request_idempotency','SELECT')
+  or has_table_privilege('service_role','private.create_request_idempotency','SELECT')
   or has_function_privilege('anon','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE')
   or not has_function_privilege('authenticated','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE') then
   raise exception 'Shipment write privileges are not safely scoped';
