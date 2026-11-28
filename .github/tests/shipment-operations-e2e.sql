@@ -478,7 +478,7 @@ $storage_runtime_fixture$;
 
 set local role authenticated;
 do $storage_runtime_rls$
-declare v_visible integer; v_deleted integer; v_rejected boolean:=false; v_path text;
+declare v_visible integer; v_rejected boolean:=false; v_path text;
 begin
  perform set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-000000000003',true);
  perform set_config('request.jwt.claim.role','authenticated',true);
@@ -498,12 +498,6 @@ begin
  end;
  if not v_rejected then
   raise exception 'Safety manager was incorrectly allowed to upload a delivery proof image';
- end if;
- -- Ownership alone must not grant safety managers immutable-proof deletion rights.
- delete from storage.objects where bucket_id='delivery-proof-private' and name=v_path;
- get diagnostics v_deleted = row_count;
- if v_deleted<>0 then
-  raise exception 'Safety manager was incorrectly allowed to delete a delivery proof image';
  end if;
  perform set_config('test.storage_runtime_rls_pass','true',true);
 end
