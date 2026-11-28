@@ -910,3 +910,19 @@ Read-only inspection of Test Storage policies found three authenticated-only pol
 - Delete: requires the same path binding, object ownership by the requesting user, an allowed manager/dispatcher role or active assigned driver, and that the object is not referenced by a delivery proof.
 
 No public/anon policy was found for this bucket. This is a favorable static policy review, not proof that every upload lifecycle is safe: before rollout, test malformed path segments, cross-fleet IDs, stop substitution, owner mismatch, safety-manager upload denial, referenced-object delete denial, and concurrent proof creation. Production still has no corresponding bucket or policies; no Production changes were made.
+
+### Runtime Storage role-boundary verification and create-request safeguards — 28 November 2026
+
+The exact Test branch candidate `0cc51f26da6a824289a39328f5ea9de53a1a761f` completed all three CI jobs successfully in GitHub Actions run `46170260224`:
+
+- `validate`: success.
+- `database-integration`: success; rollback-only SQL suite passed, including `.github/tests/shipment-operations-e2e.sql`.
+- `auth-integration`: success; signed Auth sessions, live Storage API checks, cross-fleet isolation, membership revocation/demotion, and the local HTTP/browser checks completed. Disposable Auth and Storage fixtures were cleaned successfully.
+
+The live Storage test now gives the safety-manager fixture temporary dispatcher membership to upload a synthetic object, then changes the same membership to `safety_manager`. With that same object still owned by the user, the test verifies that the safety manager can read it but cannot delete it; a separate upload attempt is also denied. This isolates the role boundary from object ownership and uses the Storage API rather than direct SQL deletion, which Supabase's `storage.protect_delete()` trigger intentionally blocks.
+
+The shipment-creation and daily-work-plan screens now each hold a per-page in-flight guard in addition to the visible busy state. The guard prevents duplicate submissions while the same create request is pending and is cleared when the request completes or the authenticated user context is reset. This is a useful UI-level safeguard, not durable idempotency: it does not protect a retry after a lost response, browser reload, or a request that committed on the server before the client timed out.
+
+The `create_shipment` and `create_daily_work_plan` RPCs still have no durable request idempotency key. A robust fix needs a reviewed Test-only schema/RPC change (fleet-scoped key, payload hash, atomic create, and replay of the original result). No such migration was applied. Obtain explicit approval for that separate Test-only migration before implementing it; do not change Production or replay the divergent migration history.
+
+No merge, Production mutation, or deployment was performed.
