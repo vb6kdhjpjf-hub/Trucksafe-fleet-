@@ -125,6 +125,24 @@ begin
     rejected:=msg ilike '%different request%';
   end;
   if not rejected then raise exception 'Daily plan idempotency key accepted a different payload'; end if;
+  update public.fleet_members set role='dispatcher'
+  where fleet_id=test_block.fleet_id and user_id=test_block.driver_user_id;
+  perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
+  rejected:=false;
+  begin
+    perform public.create_daily_work_plan(
+      fleet_id,current_date+1,driver_id,vehicle_id,
+      9000,26000,10000,21000,8500,plan_measurement_at,
+      'weighbridge_ticket','WB-INITIAL-PLAN',plan_stops,plan_idempotency_key
+    );
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%different user%';
+  end;
+  if not rejected then raise exception 'A different fleet member reused another daily plan idempotency key'; end if;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  update public.fleet_members set role='driver'
+  where fleet_id=test_block.fleet_id and user_id=test_block.driver_user_id;
   distinct_plan_id := public.create_daily_work_plan(
     fleet_id,current_date+1,driver_id,vehicle_id,
     9000,26000,10000,21000,8500,plan_measurement_at,
@@ -360,6 +378,9 @@ begin
      or not has_function_privilege('authenticated','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb,uuid)','EXECUTE')
      or has_function_privilege('anon','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)','EXECUTE')
      or has_function_privilege('anon','public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb,uuid)','EXECUTE')
+     or has_table_privilege('authenticated','private.create_request_idempotency','SELECT')
+     or has_table_privilege('anon','private.create_request_idempotency','SELECT')
+     or has_table_privilege('service_role','private.create_request_idempotency','SELECT')
      or not has_function_privilege('authenticated','public.activate_daily_work_plan(uuid,uuid)','EXECUTE')
      or has_function_privilege('anon','public.activate_daily_work_plan(uuid,uuid)','EXECUTE') then
     raise exception 'Daily load ledger privileges are not safely scoped';
