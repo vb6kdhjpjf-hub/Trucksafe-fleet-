@@ -732,6 +732,30 @@ begin
 end
 $rpc_cross_fleet_check$;
 
+-- A valid owner of Fleet B is still a non-member of Fleet A. Do not let a
+-- privileged role in one tenant substitute Fleet A UUIDs into a trip RPC.
+select set_config('request.jwt.claim.sub','f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf55',true);
+do $rpc_non_member_check$
+begin
+  begin
+    perform public.start_trip_with_inspection(
+      'b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51',
+      'a3d0f66b-52e6-4e7e-a641-5c0f2f8eaf54',
+      'd1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54',
+      'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51',
+      'A','B','{}'::jsonb
+    );
+    raise exception 'Fleet B owner unexpectedly started a trip in Fleet A';
+  exception when others then
+    if sqlerrm not ilike '%רק חבר צי פעיל%' then
+      raise;
+    end if;
+  end;
+end
+$rpc_non_member_check$;
+
+select set_config('request.jwt.claim.sub','f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf54',true);
+
 select set_config(
   'trucksafe.test_driver_trip_id',
   public.start_trip_with_inspection(
