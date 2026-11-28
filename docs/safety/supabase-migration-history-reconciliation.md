@@ -930,11 +930,11 @@ No merge, Production mutation, or deployment was performed.
 
 ### Durable create-request idempotency — 28 November 2026
 
-The dedicated Test project (yxxrgblpqzhnnyojbwcr) now has the Test-only migration 20261128173715_add_create_request_idempotency.sql applied. Production (jqebxlhhffwiebijiug) was not changed.
+The dedicated Test project (yxxrgblpqzhnnyojbwcr) now has three Test-only migrations applied: 20261128173715_add_create_request_idempotency.sql, 20261128174219_index_create_request_idempotency_actor.sql, and 20261128174259_revoke_service_role_keyed_create_rpc.sql. Production (jqebxlhhffwiebijiug) was not changed.
 
 - A private private.create_request_idempotency ledger scopes keys by fleet, operation, and UUID key; binds each key to the authenticated actor; and stores a SHA-256 digest of the canonical JSONB request arguments.
 - The keyed create_shipment and create_daily_work_plan SECURITY DEFINER entry points atomically record the key and create the entity in one transaction. A retry with the same actor, key, and payload returns the original entity ID. Reusing a key with a changed payload or a different actor is rejected. A different key creates a separate entity.
-- The ledger has forced RLS and no table privileges for browser roles or service_role. The former unkeyed RPC signatures are no longer executable by authenticated; they remain available only to trusted service_role callers. Browser clients must use the keyed signatures.
+- The ledger has forced RLS, no direct table privileges for browser roles or service_role, and an index covering its actor foreign key. The former unkeyed RPC signatures are no longer executable by authenticated; they remain available only to trusted service_role callers. The keyed RPC signatures are executable by authenticated user sessions only. Browser clients must use the keyed signatures.
 - The shipment and daily-work screens persist only a SHA-256 request fingerprint, UUID key, and (for daily work) the original measurement timestamp in user/fleet-scoped browser storage. This allows an unchanged pending request to reuse its key after a reload; pending keys expire locally after 30 days and are cleared after a confirmed success. The database ledger itself has no expiry.
 - Rollback-only SQL coverage now checks replay, changed-payload rejection, actor binding, distinct-key behavior, and that the ledger is not directly readable. Live Auth integration sends five simultaneous signed-session shipment RPC requests with one key and verifies exactly one shipment row and one returned ID.
 
