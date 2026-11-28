@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
 import { normalizeDeliveryGpsCoordinates } from "../../lib/delivery-gps.mjs";
+import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
 
 const units = [
@@ -263,6 +264,7 @@ export default function ShipmentsPage(){
   const authGenerationRef=useRef(0);
   const authUserIdRef=useRef(null);
   const createShipmentInFlightRef=useRef(false);
+  const createShipmentAttemptRef=useRef(null);
   const role=fleet?.role||"";
   const canManage=["owner","fleet_manager","dispatcher"].includes(role);
   const canOverride=["owner","fleet_manager"].includes(role);
@@ -311,7 +313,7 @@ export default function ShipmentsPage(){
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());
-      createShipmentInFlightRef.current=false;
+      createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
       setBusy(false);setMessage("");setLoading(false);
     };
     const initialAuthGeneration=authGenerationRef.current;
@@ -365,17 +367,33 @@ export default function ShipmentsPage(){
     const actionAuthGeneration=authGenerationRef.current;
     createShipmentInFlightRef.current=true;
     setBusy(true);
+    let storage=null;
+    try{if(typeof window!=="undefined")storage=window.localStorage;}catch{}
+    let attempt=null;
     try{
-      const {data,error}=await supabase.rpc("create_shipment",{
+      const rpcArgs={
         p_fleet_id:fleet.id,p_customer_name:form.customer_name.trim(),p_customer_reference:form.customer_reference.trim()||null,
         p_delivery_reference:form.delivery_reference.trim()||null,p_scheduled_at:form.scheduled_at?new Date(form.scheduled_at).toISOString():null,
         p_assigned_driver_id:form.assigned_driver_id||null,p_assigned_vehicle_id:form.assigned_vehicle_id||null,
         p_notes:form.notes.trim()||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:"delivery",items:s.items}))
-      });
+      };
+      const fingerprint=await fingerprintCreateRequest(rpcArgs);
+      if(actionAuthGeneration!==authGenerationRef.current)return;
+      const storageKey=createRequestStorageKey("create_shipment",fleet.id,user.id);
+      attempt=createShipmentAttemptRef.current;
+      if(!attempt||attempt.fingerprint!==fingerprint){
+        attempt=getOrCreateCreateRequestAttempt({storage,storageKey,fingerprint});
+        createShipmentAttemptRef.current={...attempt,storageKey};
+      }else if(!attempt.storageKey){
+        attempt.storageKey=storageKey;
+      }
+      const {data,error}=await supabase.rpc("create_shipment",{...rpcArgs,p_idempotency_key:attempt.key});
       if(actionAuthGeneration!==authGenerationRef.current)return;
       if(error)throw error;
+      clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
+      createShipmentAttemptRef.current=null;
       setForm(emptyForm());setShowForm(false);notify("המשלוח נוצר ונשמר בהצלחה.","success");await loadData(user,actionAuthGeneration);
-    }catch(error){if(actionAuthGeneration===authGenerationRef.current)notify("לא ניתן ליצור משלוח: "+error.message,"error");}
+    }catch(error){if(actionAuthGeneration===authGenerationRef.current)notify("לא ניתן ליצור משלוח: "+error.message+" אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור משלוח כפול.","error");}
     finally{if(actionAuthGeneration===authGenerationRef.current){createShipmentInFlightRef.current=false;setBusy(false);}}
   }
   async function recordStop(shipment,stop){
