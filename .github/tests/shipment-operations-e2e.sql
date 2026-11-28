@@ -58,7 +58,7 @@ begin
  end;
  if not rejected then raise exception 'Shipment idempotency key accepted a different payload'; end if;
  update public.fleet_members set role='dispatcher'
- where fleet_id=shipment_test_block.fleet_id and user_id=shipment_test_block.driver_user_id;
+ where public.fleet_members.fleet_id=shipment_test_block.fleet_id and public.fleet_members.user_id=shipment_test_block.driver_user_id;
  perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
  rejected:=false;
  begin
@@ -73,7 +73,7 @@ begin
  if not rejected then raise exception 'A different fleet member reused another actor idempotency key'; end if;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
  update public.fleet_members set role='driver'
- where fleet_id=shipment_test_block.fleet_id and user_id=shipment_test_block.driver_user_id;
+ where public.fleet_members.fleet_id=shipment_test_block.fleet_id and public.fleet_members.user_id=shipment_test_block.driver_user_id;
  distinct_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000011'::uuid
