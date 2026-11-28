@@ -853,3 +853,49 @@ A read-only privilege check was run against the eight public feature RPCs in Tes
 - The delivery-completion, daily-load-operation, and shipment-stop-result functions also contain an explicit active-membership helper reference; other functions appear to be manager/role-scoped entry points based on this preliminary text-presence check.
 
 This does **not** prove that every query in each function is tenant-scoped or that role boundaries are correct. Before release, inspect each full function body and run positive/negative tests for at least two separate fleets, including a driver attempting another fleet's IDs, a non-member authenticated user, and each permitted manager role. Do not revoke authenticated EXECUTE from these workflow entry points based only on the Security Advisor warning.
+
+
+## Follow-up authorization and routing code review — 28 November 2026
+
+### Functions and tenant authorization inspected (read-only)
+
+The Test database definitions were reviewed for the feature RPCs and trip lifecycle entry points. All inspected public entry points are `SECURITY DEFINER`, pin `search_path` to the empty string, require a non-null `auth.uid()`, and are executable by `authenticated`/ `service_role` but not `anon`. The private helper `has_fleet_role` checks the exact `fleet_id`, `auth.uid()`, and an explicit allowed-role list. The private helper `is_active_assigned_fleet_driver` additionally binds the authenticated user to the driver record, requires the `driver` fleet role, and requires driver status `active`.
+
+Reviewed behavior:
+
+- `create_daily_work_plan`: restricted to owner/fleet-manager/dispatcher; verifies driver and vehicle belong to the same fleet, driver is active, vehicle is available, registration/weight profile is verified, submitted limits match the verified profile, and initial measurement is recent (24 hours) and referenced.
+- `activate_daily_work_plan`: manager-only; locks plan, driver, and vehicle; rechecks assignment, active driver, verified vehicle profile, and existence of stops.
+- `record_daily_load_operation`: manager or active assigned driver; locks plan/vehicle/stop, checks fleet-scoped identifiers, revision, measurement recency, expected gross weight, axle limits, and stop operation/quantity.
+- `create_shipment`: owner/fleet-manager/dispatcher only; verifies assigned driver/vehicle within the same fleet and validates cargo lines, stop allocations, and exact allocation totals.
+- `record_shipment_stop_result`: manager or active assigned driver; locks shipment/stop/line rows and validates every line, quantities, shortage reason, and state transitions.
+- `complete_delivery_document`: dispatcher/manager roles or the active assigned driver; validates shipment/stop state, GPS pair, object path scoped to fleet/shipment/stop, object existence, file type/size, signature/exception rules, and immutable proof/note creation.
+- `update_delivery_note_settings`: owner/fleet-manager only.
+- `add_delivery_note_adjustment`: owner/fleet-manager only; records corrections/cancellations as append-only adjustment events and checks idempotency-key reuse.
+- `start_trip_with_inspection` and `finish_trip`: both require a fleet membership row, then restrict the action to the relevant manager roles or the driver assigned to that task/trip. Start also checks driver and vehicle document validity, safety incidents, inspection completion, and active-trip conflicts; finish revalidates locked parent/child rows before completing.
+
+The `fleet_members` table has no separate active/status column; current membership is represented by the existence of the fleet/user row. Do not describe a membership row as active/inactive based on a nonexistent field. Removal of membership is the current revocation mechanism.
+
+### Routing API review
+
+The `app/api/truck-route/route.js` handler:
+
+- Requires a Bearer token and uses `resolveFleetApiAccess` before accessing fleet data.
+- Uses the caller-scoped Supabase client and does not use a service-role key.
+- Restricts vehicle lookup by both vehicle ID and the resolved fleet ID.
+- Requires vehicle-document compliance and verified dimensions/weight profile; special vehicles require a special-equipment evidence profile.
+- Applies a bounded 16 KB JSON body reader and no-store response headers.
+- Enforces route quota before paid HERE geocoding/routing calls and fails closed if quota service is unavailable.
+- Requires separate explicit environment approvals for restriction coverage and provider use before making any paid provider call.
+- Fails closed if the fleet restriction catalogue cannot be loaded or if no candidate passes the independent restriction check.
+- Reports the validation scope as `fleet_catalogue_only`; this is not national road coverage and must never be presented as a universal guarantee.
+
+The public GET handler returns only a boolean `configured` readiness value. This is low-sensitivity configuration metadata, but it should be revisited if readiness endpoints are consolidated. No routing activation or provider configuration was changed.
+
+### Remaining reliability/security work — not yet passed
+
+1. Add or formally accept an idempotency contract for shipment creation and daily-plan creation. Their current RPC signatures do not accept a request idempotency key; network retries may create duplicate parent records unless the caller prevents retries or a future schema/API change adds a durable key.
+2. Add two-fleet adversarial integration tests for each RPC, including cross-fleet UUID substitution, non-member callers, driver-to-other-driver attempts, dispatcher-vs-manager boundaries, stale assignments, and concurrent retries. Static inspection is not a substitute for these runtime tests.
+3. Verify Storage object policies against the exact path convention and the same two-fleet adversarial matrix.
+4. Keep the routing feature disabled until a separately verified authoritative licensed restrictions source exists. Current route validation explicitly states fleet-catalogue-only scope.
+
+**Review disposition:** no confirmed cross-tenant authorization bypass was identified in the inspected function bodies. This is not a security certification; runtime adversarial tests, complete Storage policy verification, and exact-candidate CI are still required. No code, Test DB, Production DB, merge, or deployment changes were made during this review.
