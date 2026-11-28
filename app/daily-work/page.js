@@ -39,6 +39,7 @@ export default function DailyWorkPage() {
   const [messageKind, setMessageKind] = useState("info");
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
+  const createPlanInFlightRef = useRef(false);
 
   const canManage = ["owner", "fleet_manager", "dispatcher"].includes(fleet?.role);
   const canRead = Boolean(fleet?.id);
@@ -88,7 +89,7 @@ export default function DailyWorkPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
-      setForm(blankForm()); setMeasurements({}); setShowForm(false); setBusy(false); setMessage(""); setMessageKind("info");
+      setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; setBusy(false); setMessage(""); setMessageKind("info");
     };
     const initialAuthGeneration = authGenerationRef.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -125,7 +126,7 @@ export default function DailyWorkPage() {
 
   async function createPlan(event) {
     event.preventDefault();
-    if (!canManage || !fleet || busy) return;
+    if (!canManage || !fleet || busy || createPlanInFlightRef.current) return;
     const actionAuthGeneration = authGenerationRef.current;
     const f = form;
     if (!f.driver_id || !f.vehicle_id || !f.work_date || !f.measurement_reference.trim()) {
@@ -138,6 +139,7 @@ export default function DailyWorkPage() {
     if (numeric.some(key => !Number.isSafeInteger(Number(f[key])) || Number(f[key]) <= 0)) {
       notify("יש להזין משקלים שלמים וחיוביים בקילוגרמים.", "error"); return;
     }
+    createPlanInFlightRef.current = true;
     setBusy(true); notify("");
     try {
       const { data, error } = await supabase.rpc("create_daily_work_plan", {
@@ -166,7 +168,7 @@ export default function DailyWorkPage() {
       if (actionAuthGeneration === authGenerationRef.current) notify("תוכנית העבודה ותחנותיה נשמרו יחד בהצלחה. התוכנית ממתינה להפעלה.", "success");
     } catch (error) {
       if (actionAuthGeneration === authGenerationRef.current) notify("יצירת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה"), "error");
-    } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
+    } finally { if (actionAuthGeneration === authGenerationRef.current) { createPlanInFlightRef.current = false; setBusy(false); } }
   }
 
   async function activatePlan(plan) {
