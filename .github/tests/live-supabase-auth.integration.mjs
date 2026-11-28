@@ -913,7 +913,18 @@ async function main() {
     }
     const deliveryDriverSession = await signInFixtureUser(url, anonKey, deliveryDriverFixture.user, deliveryDriverFixture.password);
     sessionsByUserId.set(deliveryDriverFixture.user.id, deliveryDriverSession);
- 
+
+    // Safety managers may read same-fleet proof but cannot upload or delete it.
+    const safetyManagerFixture = fixtures.find(item => item.role === "safety_manager");
+    const { error: safetyManagerMembershipError } = await admin.from("fleet_members").insert({
+      fleet_id: createdFleet.id, user_id: safetyManagerFixture.user.id, role: "safety_manager"
+    });
+    if (safetyManagerMembershipError) {
+      throw new Error("Unable to create the marked safety-manager membership for delivery-proof Storage.");
+    }
+    const safetyManagerSession = await signInFixtureUser(url, anonKey, safetyManagerFixture.user, safetyManagerFixture.password);
+    sessionsByUserId.set(safetyManagerFixture.user.id, safetyManagerSession);
+
     // Real delivery-proof Storage integration: create a marked shipment and
     // stop in Fleet A, upload private signature/photo objects, and prove Fleet B
     // cannot read, upload or delete Fleet A proof objects. Keep this Auth/Storage
@@ -994,6 +1005,23 @@ async function main() {
     if (ownerDeliveryUrl.error || !ownerDeliveryUrl.data?.signedUrl) {
       throw new Error("Fleet A owner could not create a short-lived URL for its own delivery signature.");
     }
+    const safetyManagerDeliveryUrl = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").createSignedUrl(deliverySignaturePath, 60);
+    if (safetyManagerDeliveryUrl.error || !safetyManagerDeliveryUrl.data?.signedUrl) {
+      throw new Error("Fleet A safety manager must be able to read same-fleet delivery proof.");
+    }
+    const safetyManagerUploadPath = deliveryPrefix + runId + "-safety-manager.png";
+    deliveryProofFixturePaths.push(safetyManagerUploadPath);
+    const safetyManagerUpload = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").upload(safetyManagerUploadPath, proofBytes, {
+        contentType: "image/png", upsert: false
+      });
+    assert.ok(safetyManagerUpload.error, "Safety manager must not upload delivery-proof objects");
+    const safetyManagerDelete = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").remove([deliverySignaturePath]);
+    assert.equal(safetyManagerDelete.error, null);
+    assert.deepEqual(safetyManagerDelete.data, [], "Safety manager must not delete delivery-proof objects");
+
     const fleetBDeliveryUrl = await secondFleetOwnerSession.client.storage
       .from("delivery-proof-private").createSignedUrl(deliverySignaturePath, 60);
     assert.ok(fleetBDeliveryUrl.error, "Fleet B owner must not read Fleet A delivery proof by guessed object path");
