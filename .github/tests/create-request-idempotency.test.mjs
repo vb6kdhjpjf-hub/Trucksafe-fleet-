@@ -44,6 +44,24 @@ test("pending attempt is reused for the same request across reloads and stored w
   assert.equal(storage.getItem(storageKey).includes("Private"), false);
 });
 
+test("daily measurement metadata is retained with the pending key across reloads", () => {
+  const storage = memoryStorage();
+  const storageKey = createRequestStorageKey("create_daily_work_plan", "fleet-a", "user-a");
+  const fingerprint = "e".repeat(64);
+  const first = getOrCreateCreateRequestAttempt({
+    storage, storageKey, fingerprint, now: 1000,
+    createKey: () => "123e4567-e89b-42d3-a456-426614174000",
+    metadata: { measurementAt: "2026-11-28T17:00:00.000Z" }
+  });
+  const reloaded = getOrCreateCreateRequestAttempt({
+    storage, storageKey, fingerprint, now: 2000,
+    createKey: () => "123e4567-e89b-42d3-a456-426614174001",
+    metadata: { measurementAt: "2026-11-28T17:01:00.000Z" }
+  });
+  assert.equal(reloaded.key, first.key);
+  assert.equal(reloaded.metadata.measurementAt, "2026-11-28T17:00:00.000Z");
+});
+
 test("different request fingerprints keep distinct pending keys and clear independently", () => {
   const storage = memoryStorage();
   const storageKey = createRequestStorageKey("create_daily_work_plan", "fleet-a", "user-a");
