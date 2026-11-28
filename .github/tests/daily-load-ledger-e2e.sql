@@ -105,7 +105,7 @@ begin
     'weighbridge_ticket','WB-INITIAL-PLAN',plan_stops,plan_idempotency_key
   );
   if replayed_plan_id<>created_plan_id
-     or (select count(*) from public.daily_work_plans where fleet_id=test_block.fleet_id and measurement_reference='WB-INITIAL-PLAN')<>1 then
+     or (select count(*) from public.daily_work_plans where public.daily_work_plans.fleet_id=test_block.fleet_id and public.daily_work_plans.measurement_reference='WB-INITIAL-PLAN')<>1 then
     raise exception 'Repeated daily plan request did not return the original plan without duplication';
   end if;
   rejected:=false;
