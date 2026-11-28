@@ -939,3 +939,32 @@ The dedicated Test project (yxxrgblpqzhnnyojbwcr) now has three Test-only migrat
 - Rollback-only SQL coverage now checks replay, changed-payload rejection, actor binding, distinct-key behavior, and that the ledger is not directly readable. Live Auth integration sends five simultaneous signed-session shipment RPC requests with one key and verifies exactly one shipment row and one returned ID.
 
 The migrations were applied only to Test. Candidate 8e024489cae4844c929b86b9a60e8155a4077462 completed all three CI jobs successfully in GitHub Actions run 46173047118: validate, database-integration, and auth-integration. The validation suite included the new browser-persistence/idempotency helper tests and the production Next.js build; rollback-only SQL tests passed for shipment and daily-plan replay, actor binding, changed-payload rejection, and distinct keys; signed Auth integration verified five concurrent shipment retries returned one ID and created one row, rejected a changed payload, passed browser/Storage/cross-fleet checks, and cleaned disposable fixtures. The Test idempotency ledger was empty after cleanup. A read-only Production check confirmed the table and all three migration records are absent there. No merge, Production mutation, or deployment was performed.
+
+
+### Latest two-fleet authorization and Auth/browser verification — 28 November 2026
+
+The exact candidate containing commit `7711a03f433fbb5dfab170b55b75ab4b43677d0e` completed GitHub Actions run `46174053635` successfully. All three jobs passed:
+
+- `validate`: success — application/safety/workflow tests, production dependency audit, Next.js production build, and isolated concurrent smoke tests.
+- `database-integration`: success — rollback-only SQL suite, including the new regression assertion that `anon` cannot execute the four trip map/history RPCs while `authenticated` retains execute permission.
+- `auth-integration`: success — signed sessions against the dedicated Test project, real local Next.js HTTP server, Chromium browser checks, live Storage policy checks, and fixture cleanup.
+
+The added SQL regression in `.github/tests/road-vehicle-security-e2e.sql` verifies that an owner of a separately created Fleet B cannot substitute Fleet A driver/vehicle identifiers to start a Fleet A trip. The request must fail because the caller is not an active member of Fleet A. The existing assigned-driver trip test remains in place.
+
+The live Auth/browser run also passed the current suite's role and tenant-boundary checks, including:
+- signed owner, fleet-manager, dispatcher, safety-manager, assigned-driver, ambiguous-membership, and unassigned-user identities;
+- manager-only route authorization versus ordinary fleet membership, with disabled provider/coverage gates kept closed;
+- Fleet A private Storage isolation against a second fleet, including unauthorized signed reads/deletes/uploads;
+- immutable delivery-proof object protection and same-user cleanup of unreferenced uploads;
+- five simultaneous signed-session shipment-create retries returning one ID and creating exactly one row, with changed-payload reuse rejected;
+- real Chromium owner sign-in/reload and shipment rendering, driver read-only UI, and unassigned-user no-auto-provision behavior;
+- actual local HTTP route authorization and fail-closed behavior.
+
+The disposable Auth/Storage fixtures were swept by the post-test cleanup step, and the full workflow concluded `success`. This is a successful run of the exact Test branch candidate, not a production certification. The migration history remains intentionally divergent; do not replay or reconcile it by copying Test state into Production.
+
+The four map/history RPC grant change remains Test-only:
+`get_active_trip_map_data(uuid)`, `get_latest_trip_locations(uuid)`,
+`get_trip_distance_summaries(uuid, uuid[])`, and
+`get_trip_history_data(uuid, uuid[])`. The SQL regression locks down the intended grants for `anon` and `authenticated`.
+
+**Disposition:** the newly covered Fleet B-owner-to-Fleet A-trip substitution is rejected, and the current CI suite passes. The broader two-fleet matrix is not exhaustive for every RPC/role combination; remaining work includes targeted dispatcher/manager boundaries and stale-assignment adversarial cases, real-device GPS validation, and the separate routing-data-source gate. Routing remains disabled. No Production DB change, merge, or deployment was performed.
