@@ -126,7 +126,7 @@ begin
                  and p.created_by=owner_id
                  and p.measurement_reference='WB-CROSS-FLEET-CREATE')
      or exists(select 1 from public.daily_work_plans p
-               where p.fleet_id=fleet_id
+               where p.fleet_id=test_block.fleet_id
                  and p.measurement_reference='WB-CROSS-FLEET-CREATE') then
     raise exception 'Cross-fleet daily plan creation with foreign fleet UUIDs was not rejected without side effects';
   end if;
