@@ -458,5 +458,60 @@ begin
 end
 $storage_policy_test$;
 
+-- Exercise actual Storage RLS as an authenticated safety manager, not only
+-- inspect policy definitions. Safety managers may read proof images but may
+-- not upload them; the fixture and attempted write remain rollback-only.
+do $storage_runtime_fixture$
+declare f record; v_path text;
+begin
+ select * into f from pg_temp.shipment_test_fixture;
+ insert into public.fleet_members(fleet_id,user_id,role)
+ values(f.fleet_id,'a2000000-0000-4000-8000-000000000003'::uuid,'safety_manager')
+ on conflict(fleet_id,user_id) do update set role='safety_manager';
+ v_path:=f.fleet_id::text||'/'||f.shipment_id::text||'/'||f.stop_id::text||'/'||gen_random_uuid()::text||'.jpg';
+ perform set_config('test.storage_runtime_path',v_path,true);
+ insert into storage.objects(bucket_id,name,owner,metadata)
+ values('delivery-proof-private',v_path,f.owner_id,
+  jsonb_build_object('mimetype','image/jpeg','size','1024'));
+end
+$storage_runtime_fixture$;
+
+set local role authenticated;
+do $storage_runtime_rls$
+declare v_visible integer; v_rejected boolean:=false; v_path text;
+begin
+ perform set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-000000000003',true);
+ perform set_config('request.jwt.claim.role','authenticated',true);
+ v_path:=current_setting('test.storage_runtime_path');
+ select count(*) into v_visible from storage.objects
+ where bucket_id='delivery-proof-private' and name=v_path;
+ if v_visible<>1 then
+  raise exception 'Safety manager could not read an authorized same-fleet delivery proof image';
+ end if;
+ begin
+  insert into storage.objects(bucket_id,name,owner,metadata)
+  values('delivery-proof-private',v_path||'.unauthorized.jpg',
+   'a2000000-0000-4000-8000-000000000003'::uuid,
+   jsonb_build_object('mimetype','image/jpeg','size','1024'));
+ exception when insufficient_privilege then
+  v_rejected:=true;
+ end;
+ if not v_rejected then
+  raise exception 'Safety manager was incorrectly allowed to upload a delivery proof image';
+ end if;
+ perform set_config('test.storage_runtime_rls_pass','true',true);
+end
+$storage_runtime_rls$;
+reset role;
+do $storage_runtime_result$
+begin
+ if current_setting('test.storage_runtime_rls_pass',true) is distinct from 'true' then
+  raise exception 'Storage runtime RLS assertions did not complete';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('Storage RLS allows safety-manager proof reads but denies proof uploads','PASS');
+end
+$storage_runtime_result$;
+
 select scenario,outcome from pg_temp.shipment_test_results order by scenario;
 rollback;
