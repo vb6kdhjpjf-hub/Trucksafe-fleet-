@@ -64,7 +64,7 @@ Required keys:
 - `vehicles(fleet_id,id)`
 - `drivers(fleet_id,id)`
 
-Important conflict to resolve before authoring a Production migration: the standalone vehicle-key migration uses constraint name `vehicles_fleet_id_id_unique`, while the guarded shipment migration checks/creates `vehicles_fleet_id_id_key`. Both represent the same logical key. Do not apply both blindly or create duplicate equivalent unique constraints. Choose one canonical constraint name after inspecting Production and make the migration idempotent against the actual catalog.
+Live catalog result (2026-11-28): Test has `vehicles_fleet_id_id_unique` and `drivers_fleet_id_id_key`; Production already has `drivers_fleet_id_id_key` but has no `vehicles(fleet_id,id)` unique key. The guarded shipment migration checks/creates `vehicles_fleet_id_id_key`, while the standalone vehicle-key migration uses `vehicles_fleet_id_id_unique`. The Test catalog currently has only the `_unique` vehicle key, so blindly replaying the shipment preamble would create a second equivalent unique constraint. Production rollout must add one canonical vehicle key (prefer the Test-canonical `_unique` name) and must not also execute the `_key` preamble unchanged. Rewrite the precondition to detect an equivalent unique key by columns, not only by name.
 
 Gate: uniqueness and dependent foreign-key checks pass, with no cross-fleet references.
 
@@ -138,9 +138,13 @@ Gate: signed and authorized-exception flows, evidence ownership, scoped readback
 
 ### Phase 6 — road restriction evidence extension
 
-Sources to reconcile:
+Sources to reconcile, in order:
 - `supabase/migrations/20261110093000_add_measured_and_posted_height_clearance_evidence.sql` (Production already has its six measured-evidence columns; do not replay those blindly).
-- The later Test migration(s) that add lane/structure and posted-clearance evidence. Exact source SQL and constraints must be identified and reviewed before a Production delta is authored.
+- `supabase/migrations/20261115050950_add_lane_level_bridge_clearance_evidence.sql` adds the eight lane/posted-clearance fields and initial checks.
+- `supabase/migrations/20261115051108_harden_verified_bridge_clearance_not_null_guards.sql` closes PostgreSQL CHECK-NULL loopholes by requiring explicit non-null fields.
+- `supabase/migrations/20261115051529_require_complete_verified_bridge_measurements.sql` strengthens the verified-evidence contract with country, source, provenance, measurement and coverage requirements.
+
+Production delta should be based on the three latter files only after reconciling their constraints with the existing Production checks. Keep the three migrations in this order; the hardening files replace the same named check constraint and must not be reordered.
 
 Test-only delta confirmed:
 - `structure_id`, `road_segment_id`, `lane_id`, `passage_length_m`, `posted_clearance_status`, `posted_clearance_m`, `surveyor`, `measurement_coverage`.
@@ -181,3 +185,11 @@ Gate: no unresolved high-severity authorization/data-integrity findings; all CI 
 - Production schema and Storage are unchanged by this review.
 - No Production migration, merge, deployment, data copy, routing activation or provider contact has been performed.
 - The next engineering task is to complete the per-migration SQL delta and security review, starting with the duplicate composite-key naming conflict and the exact lane-evidence migration source.
+
+
+## 5. Additional catalog findings from 2026-11-28
+
+- Composite unique keys: Test has `vehicles_fleet_id_id_unique` and `drivers_fleet_id_id_key`; Production has the driver key but lacks the vehicle composite key. This confirms the Phase 1 action and the duplicate-name hazard.
+- The three lane-level bridge migrations are present in the candidate branch and were inspected. Their order is schema/initial constraints, explicit NOT NULL hardening, then complete verified-measurement contract.
+- Test migration history also includes later Test-only repair entries such as `test_remove_duplicate_vehicles_composite_unique`, shipment membership hardening and delivery proof file-limit/cleanup changes. The corresponding guessed migration file paths were not found in the branch. Treat these as hosted Test history evidence, not as available source SQL; do not reconstruct or copy them from their names.
+- Before any future delivery proof rollout, retrieve or author a canonical reviewed source for the later Test-only file-size and cleanup hardening. The base delivery migration alone is not enough to claim parity with current Test behavior.
