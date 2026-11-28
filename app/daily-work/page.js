@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
 const blankStop = () => ({ operation_kind: "unload", address: "", planned_quantity_kg: "" });
@@ -40,6 +41,7 @@ export default function DailyWorkPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const createPlanInFlightRef = useRef(false);
+  const createPlanAttemptRef = useRef(null);
 
   const canManage = ["owner", "fleet_manager", "dispatcher"].includes(fleet?.role);
   const canRead = Boolean(fleet?.id);
@@ -89,7 +91,7 @@ export default function DailyWorkPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
-      setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; setBusy(false); setMessage(""); setMessageKind("info");
+      setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info");
     };
     const initialAuthGeneration = authGenerationRef.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -141,8 +143,11 @@ export default function DailyWorkPage() {
     }
     createPlanInFlightRef.current = true;
     setBusy(true); notify("");
+    let storage = null;
+    try { if (typeof window !== "undefined") storage = window.localStorage; } catch {}
+    let attempt = null;
     try {
-      const { data, error } = await supabase.rpc("create_daily_work_plan", {
+      const requestArgs = {
         p_fleet_id: fleet.id,
         p_work_date: f.work_date,
         p_driver_id: f.driver_id,
@@ -152,7 +157,6 @@ export default function DailyWorkPage() {
         p_registered_axle_limit_kg: Number(f.registered_axle_limit_kg),
         p_initial_gross_weight_kg: Number(f.initial_gross_weight_kg),
         p_initial_heaviest_axle_kg: Number(f.initial_heaviest_axle_kg),
-        p_measurement_at: new Date().toISOString(),
         p_measurement_source: f.measurement_source,
         p_measurement_reference: f.measurement_reference.trim(),
         p_stops: f.stops.map(stop => ({
@@ -160,14 +164,34 @@ export default function DailyWorkPage() {
           address: stop.address.trim(),
           planned_quantity_kg: Number(stop.planned_quantity_kg)
         }))
+      };
+      const fingerprint = await fingerprintCreateRequest(requestArgs);
+      if (actionAuthGeneration !== authGenerationRef.current) return;
+      const storageKey = createRequestStorageKey("create_daily_work_plan", fleet.id, session.user.id);
+      attempt = createPlanAttemptRef.current;
+      if (!attempt || attempt.fingerprint !== fingerprint) {
+        attempt = getOrCreateCreateRequestAttempt({
+          storage, storageKey, fingerprint,
+          metadata: { measurementAt: new Date().toISOString() }
+        });
+        createPlanAttemptRef.current = { ...attempt, storageKey };
+      } else if (!attempt.storageKey) {
+        attempt.storageKey = storageKey;
+      }
+      const { data, error } = await supabase.rpc("create_daily_work_plan", {
+        ...requestArgs,
+        p_measurement_at: attempt.metadata?.measurementAt || new Date().toISOString(),
+        p_idempotency_key: attempt.key
       });
       if (actionAuthGeneration !== authGenerationRef.current) return;
-      if (error) { notify("לא ניתן ליצור תוכנית עבודה: " + error.message, "error"); return; }
+      if (error) { notify("לא ניתן ליצור תוכנית עבודה: " + error.message + " אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור תוכנית כפולה.", "error"); return; }
+      clearCreateRequestAttempt({ storage, storageKey: attempt.storageKey, key: attempt.key });
+      createPlanAttemptRef.current = null;
       setForm(blankForm()); setShowForm(false);
       await loadData(session.user, actionAuthGeneration);
       if (actionAuthGeneration === authGenerationRef.current) notify("תוכנית העבודה ותחנותיה נשמרו יחד בהצלחה. התוכנית ממתינה להפעלה.", "success");
     } catch (error) {
-      if (actionAuthGeneration === authGenerationRef.current) notify("יצירת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה"), "error");
+      if (actionAuthGeneration === authGenerationRef.current) notify("יצירת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה") + " אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור תוכנית כפולה.", "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) { createPlanInFlightRef.current = false; setBusy(false); } }
   }
 
