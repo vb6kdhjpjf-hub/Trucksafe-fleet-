@@ -923,7 +923,7 @@ The live Storage test now gives the safety-manager fixture temporary dispatcher 
 
 The shipment-creation and daily-work-plan screens now each hold a per-page in-flight guard in addition to the visible busy state. The guard prevents duplicate submissions while the same create request is pending and is cleared when the request completes or the authenticated user context is reset. This is a useful UI-level safeguard, not durable idempotency: it does not protect a retry after a lost response, browser reload, or a request that committed on the server before the client timed out.
 
-The `create_shipment` and `create_daily_work_plan` RPCs still have no durable request idempotency key. A robust fix needs a reviewed Test-only schema/RPC change (fleet-scoped key, payload hash, atomic create, and replay of the original result). No such migration was applied. Obtain explicit approval for that separate Test-only migration before implementing it; do not change Production or replay the divergent migration history.
+At the time of this earlier review, the `create_shipment` and `create_daily_work_plan` RPCs did not yet have durable request idempotency. This gap was subsequently addressed by the three Test-only migrations documented below. The earlier in-flight UI guards remain complementary client-side protection; the private database ledger and keyed RPCs provide the durable transaction boundary. Do not change Production or replay the divergent migration history.
 
 No merge, Production mutation, or deployment was performed.
 
