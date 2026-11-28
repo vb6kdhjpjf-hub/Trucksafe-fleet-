@@ -11,6 +11,7 @@ do $test$
 declare
   owner_id uuid := 'a1000000-0000-4000-8000-000000000001';
   driver_user_id uuid := 'a1000000-0000-4000-8000-000000000002';
+  dispatcher_user_id uuid := 'a1000000-0000-4000-8000-000000000004';
   other_owner_id uuid := 'a1000000-0000-4000-8000-000000000003';
   fleet_id uuid := 'b1000000-0000-4000-8000-000000000001';
   other_fleet_id uuid := 'b1000000-0000-4000-8000-000000000002';
@@ -40,6 +41,7 @@ declare
 begin
   -- @auth-fixture owner_id daily-owner@example.invalid
 -- @auth-fixture driver_user_id daily-driver@example.invalid
+-- @auth-fixture dispatcher_user_id daily-dispatcher@example.invalid
 -- @auth-fixture other_owner_id daily-other-owner@example.invalid
 
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -50,7 +52,8 @@ begin
         (other_fleet_id,'Other Daily Load Test Fleet',other_owner_id);
 
   insert into public.fleet_members(fleet_id,user_id,role)
-  values(fleet_id,owner_id,'owner'),(fleet_id,driver_user_id,'driver')
+  values(fleet_id,owner_id,'owner'),(fleet_id,driver_user_id,'driver'),
+        (fleet_id,dispatcher_user_id,'dispatcher')
   on conflict do nothing;
 
   insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
@@ -314,6 +317,20 @@ begin
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
   update public.daily_work_plans set status='completed' where id=plan_id;
+  -- Dispatchers are fleet members but cannot activate fleet work plans.
+  perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
+  rejected := false;
+  begin
+    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    rejected := msg ilike '%authorized fleet manager%';
+  end;
+  if not rejected then
+    raise exception 'Dispatcher was allowed to activate a daily work plan';
+  end if;
+  insert into pg_temp.daily_load_test_results values('dispatcher cannot activate fleet daily work plans','PASS');
+
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,created_plan_id));
   if result->>'plan_id' <> created_plan_id::text then
