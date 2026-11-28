@@ -8,10 +8,12 @@ do $test$
 declare
  owner_id uuid:='a2000000-0000-4000-8000-000000000001';
  driver_user_id uuid:='a2000000-0000-4000-8000-000000000002';
+ other_driver_user_id uuid:='a2000000-0000-4000-8000-000000000004';
  other_owner_id uuid:='a2000000-0000-4000-8000-000000000003';
  fleet_id uuid:='b2000000-0000-4000-8000-000000000001';
  other_fleet_id uuid:='b2000000-0000-4000-8000-000000000002';
  driver_id uuid:='c2000000-0000-4000-8000-000000000001';
+ other_driver_id uuid:='c2000000-0000-4000-8000-000000000003';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
  shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
  replayed_shipment_id uuid;
@@ -23,6 +25,7 @@ declare
 begin
  -- @auth-fixture owner_id shipment-owner@example.invalid
 -- @auth-fixture driver_user_id shipment-driver@example.invalid
+-- @auth-fixture other_driver_user_id shipment-other-driver@example.invalid
 -- @auth-fixture other_owner_id shipment-other@example.invalid
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
  perform set_config('request.jwt.claim.role','authenticated',true);
@@ -32,6 +35,10 @@ begin
  (fleet_id,owner_id,'owner'),(fleet_id,driver_user_id,'driver') on conflict do nothing;
  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
  values(driver_id,fleet_id,driver_user_id,'Shipment Test Driver',current_date+365,'active');
+ insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
+ values(other_driver_id,fleet_id,other_driver_user_id,'Other Shipment Test Driver',current_date+365,'active');
+ insert into public.fleet_members(fleet_id,user_id,role)
+ values(fleet_id,other_driver_user_id,'driver') on conflict do nothing;
  insert into public.vehicles(id,fleet_id,registration_number,make,model)
  values(vehicle_id,fleet_id,'CI-SHIPMENT-VEHICLE','Synthetic','Shipment Assignment Fixture');
  shipment_id:=public.create_shipment(
@@ -121,6 +128,35 @@ begin
  end if;
  insert into pg_temp.shipment_test_results
  values('shipment RPC rejects cross-fleet fleet_id substitution with same-fleet shipment and stop UUIDs and no side effects','PASS');
+
+ -- A different active driver in the same fleet is not the assigned driver.
+ -- Membership and active status alone must not grant write access to this stop.
+ perform set_config('request.jwt.claim.sub',other_driver_user_id::text,true);
+ select count(*) into initial_event_count
+ from public.shipment_stop_events e where e.shipment_id=shipment_test_block.shipment_id;
+ rejected:=false;
+ begin
+  perform public.record_shipment_stop_result(
+   fleet_id,shipment_id,stop_id,'12000000-0000-4000-8000-000000000098'::uuid,
+   (select jsonb_agg(jsonb_build_object('stop_line_id',id,'delivered_quantity',planned_quantity))
+    from public.shipment_stop_lines sl
+    where sl.shipment_id=shipment_test_block.shipment_id
+      and sl.stop_id=shipment_test_block.stop_id),
+   null
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%active assigned fleet driver%';
+ end;
+ select count(*) into final_event_count
+ from public.shipment_stop_events e where e.shipment_id=shipment_test_block.shipment_id;
+ if not rejected or final_event_count<>initial_event_count then
+  raise exception 'A different active same-fleet driver changed another driver shipment or created an event';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('same-fleet driver cannot record another driver shipment stop','PASS');
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+
  rejected:=false;
  begin
   perform public.record_shipment_stop_result(fleet_id,shipment_id,stop_id,'12000000-0000-4000-8000-000000000002'::uuid,
