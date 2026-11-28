@@ -917,7 +917,7 @@ async function main() {
     // Safety managers may read same-fleet proof but cannot upload or delete it.
     const safetyManagerFixture = fixtures.find(item => item.role === "safety_manager");
     const { error: safetyManagerMembershipError } = await admin.from("fleet_members").insert({
-      fleet_id: createdFleet.id, user_id: safetyManagerFixture.user.id, role: "safety_manager"
+      fleet_id: createdFleet.id, user_id: safetyManagerFixture.user.id, role: "dispatcher"
     });
     if (safetyManagerMembershipError) {
       throw new Error("Unable to create the marked safety-manager membership for delivery-proof Storage.");
@@ -995,6 +995,27 @@ async function main() {
       });
     assert.ok(rejectedOversizeUpload.error, "Delivery-proof bucket must enforce its 10 MiB per-object limit");
 
+    // First upload as dispatcher, then downgrade the same identity to safety_manager.
+    // This gives the safety manager ownership of an object while proving that role
+    // restrictions still prevent deleting it through the real Storage API.
+    const safetyManagerOwnedProofPath = deliveryPrefix + runId + "-safety-manager-owned.png";
+    deliveryProofFixturePaths.push(safetyManagerOwnedProofPath);
+    const safetyManagerOwnedUpload = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").upload(safetyManagerOwnedProofPath, proofBytes, {
+        contentType: "image/png", upsert: false
+      });
+    if (safetyManagerOwnedUpload.error) {
+      throw new Error("Temporary dispatcher fixture could not upload the safety-manager ownership test object: " + safetyManagerOwnedUpload.error.message);
+    }
+    const { data: safetyManagerRoleRows, error: safetyManagerRoleUpdateError } = await admin.from("fleet_members")
+      .update({ role: "safety_manager" })
+      .eq("fleet_id", createdFleet.id)
+      .eq("user_id", safetyManagerFixture.user.id)
+      .select("role");
+    if (safetyManagerRoleUpdateError || safetyManagerRoleRows?.length !== 1 || safetyManagerRoleRows[0]?.role !== "safety_manager") {
+      throw new Error("Unable to change the marked fixture membership to safety_manager for Storage policy verification.");
+    }
+
     const driverDeliveryUrl = await deliveryDriverSession.client.storage
       .from("delivery-proof-private").createSignedUrl(deliverySignaturePath, 60);
     if (driverDeliveryUrl.error || !driverDeliveryUrl.data?.signedUrl) {
@@ -1010,6 +1031,16 @@ async function main() {
     if (safetyManagerDeliveryUrl.error || !safetyManagerDeliveryUrl.data?.signedUrl) {
       throw new Error("Fleet A safety manager must be able to read same-fleet delivery proof.");
     }
+    const safetyManagerOwnedRead = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").createSignedUrl(safetyManagerOwnedProofPath, 60);
+    if (safetyManagerOwnedRead.error || !safetyManagerOwnedRead.data?.signedUrl) {
+      throw new Error("Safety manager must retain same-fleet read access to an object they uploaded before role change.");
+    }
+    const safetyManagerDelete = await safetyManagerSession.client.storage
+      .from("delivery-proof-private").remove([safetyManagerOwnedProofPath]);
+    assert.equal(safetyManagerDelete.error, null);
+    assert.deepEqual(safetyManagerDelete.data, [], "Safety manager must not delete even an object they own");
+
     const safetyManagerUploadPath = deliveryPrefix + runId + "-safety-manager.png";
     deliveryProofFixturePaths.push(safetyManagerUploadPath);
     const safetyManagerUpload = await safetyManagerSession.client.storage
@@ -1017,10 +1048,6 @@ async function main() {
         contentType: "image/png", upsert: false
       });
     assert.ok(safetyManagerUpload.error, "Safety manager must not upload delivery-proof objects");
-    const safetyManagerDelete = await safetyManagerSession.client.storage
-      .from("delivery-proof-private").remove([deliverySignaturePath]);
-    assert.equal(safetyManagerDelete.error, null);
-    assert.deepEqual(safetyManagerDelete.data, [], "Safety manager must not delete delivery-proof objects");
 
     const fleetBDeliveryUrl = await secondFleetOwnerSession.client.storage
       .from("delivery-proof-private").createSignedUrl(deliverySignaturePath, 60);
