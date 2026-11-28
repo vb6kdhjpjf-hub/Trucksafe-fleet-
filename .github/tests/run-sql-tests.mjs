@@ -369,6 +369,19 @@ try {
   }
 } catch (error) {
   console.error("Database integration test failed:", error.message);
+  if (error.code || error.position || error.where || error.detail || error.hint) {
+    console.error("PostgreSQL diagnostic:", JSON.stringify({
+      code: error.code ?? null,
+      position: error.position ?? null,
+      where: error.where ?? null,
+      detail: error.detail ?? null,
+      hint: error.hint ?? null,
+      schema: error.schema ?? null,
+      table: error.table ?? null,
+      column: error.column ?? null,
+      constraint: error.constraint ?? null
+    }));
+  }
   process.exitCode = 1;
 } finally {
   await client.end().catch(() => {});
