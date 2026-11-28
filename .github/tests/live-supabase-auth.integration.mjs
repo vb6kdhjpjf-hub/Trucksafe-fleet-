@@ -666,7 +666,7 @@ async function assertBrowserWorkspaceAccess({
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.getByText(shipmentCustomerName, { exact: true })
       .waitFor({ state: "visible", timeout: 30000 });
-    await ownerPage.getByText(shipmentItemName, { exact: true })
+    await ownerPage.getByText(shipmentItemName, { exact: true }).first()
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.locator(".shipment-stop-title b")
       .filter({ hasText: stopAddress })
@@ -682,7 +682,7 @@ async function assertBrowserWorkspaceAccess({
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.getByText(shipmentCustomerName, { exact: true })
       .waitFor({ state: "visible", timeout: 30000 });
-    await ownerPage.getByText(shipmentItemName, { exact: true })
+    await ownerPage.getByText(shipmentItemName, { exact: true }).first()
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.locator(".shipment-stop-title b")
       .filter({ hasText: stopAddress })
