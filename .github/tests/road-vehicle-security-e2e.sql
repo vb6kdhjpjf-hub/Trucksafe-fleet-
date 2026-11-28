@@ -132,6 +132,21 @@ begin
     raise exception 'Route quota privileges are not correctly scoped to authenticated users';
   end if;
 
+  if to_regprocedure('public.get_active_trip_map_data(uuid)') is null
+     or to_regprocedure('public.get_latest_trip_locations(uuid)') is null
+     or to_regprocedure('public.get_trip_distance_summaries(uuid,uuid[])') is null
+     or to_regprocedure('public.get_trip_history_data(uuid,uuid[])') is null
+     or has_function_privilege('anon','public.get_active_trip_map_data(uuid)','EXECUTE')
+     or has_function_privilege('anon','public.get_latest_trip_locations(uuid)','EXECUTE')
+     or has_function_privilege('anon','public.get_trip_distance_summaries(uuid,uuid[])','EXECUTE')
+     or has_function_privilege('anon','public.get_trip_history_data(uuid,uuid[])','EXECUTE')
+     or not has_function_privilege('authenticated','public.get_active_trip_map_data(uuid)','EXECUTE')
+     or not has_function_privilege('authenticated','public.get_latest_trip_locations(uuid)','EXECUTE')
+     or not has_function_privilege('authenticated','public.get_trip_distance_summaries(uuid,uuid[])','EXECUTE')
+     or not has_function_privilege('authenticated','public.get_trip_history_data(uuid,uuid[])','EXECUTE') then
+    raise exception 'Trip map/history RPC grants must deny anon and retain authenticated execution';
+  end if;
+
   select count(*) into bad_tables
   from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where n.nspname='public' and c.relkind in ('r','p') and not c.relrowsecurity;
