@@ -13,7 +13,7 @@ declare
  other_fleet_id uuid:='b2000000-0000-4000-8000-000000000002';
  driver_id uuid:='c2000000-0000-4000-8000-000000000001';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
- shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text;
+ shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
 begin
  -- @auth-fixture owner_id shipment-owner@example.invalid
 -- @auth-fixture driver_user_id shipment-driver@example.invalid
@@ -47,6 +47,33 @@ begin
  exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%authorized dispatcher%'; end;
  if not rejected then raise exception 'Driver was allowed to create a shipment'; end if;
  insert into pg_temp.shipment_test_results values('driver cannot create or reassign shipments','PASS');
+
+ -- A valid Fleet A driver must not be able to substitute Fleet B's fleet_id
+ -- while reusing Fleet A shipment/stop UUIDs in an authenticated RPC call.
+ select count(*) into initial_event_count
+ from public.shipment_stop_events e
+ where e.shipment_id=shipment_test_block.shipment_id;
+ rejected:=false;
+ begin
+  perform public.record_shipment_stop_result(
+   other_fleet_id,shipment_id,stop_id,'12000000-0000-4000-8000-000000000099'::uuid,
+   (select jsonb_agg(jsonb_build_object('stop_line_id',id,'delivered_quantity',planned_quantity))
+    from public.shipment_stop_lines sl
+    where sl.shipment_id=shipment_test_block.shipment_id
+      and sl.stop_id=shipment_test_block.stop_id),
+   null
+  );
+ exception when others then
+  rejected:=true;
+ end;
+ select count(*) into final_event_count
+ from public.shipment_stop_events e
+ where e.shipment_id=shipment_test_block.shipment_id;
+ if not rejected or final_event_count<>initial_event_count then
+  raise exception 'Cross-fleet shipment/stop UUID substitution was not rejected without side effects';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('shipment RPC rejects cross-fleet fleet_id substitution with same-fleet shipment and stop UUIDs and no side effects','PASS');
  rejected:=false;
  begin
   perform public.record_shipment_stop_result(fleet_id,shipment_id,stop_id,'12000000-0000-4000-8000-000000000002'::uuid,
