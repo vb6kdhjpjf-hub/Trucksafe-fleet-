@@ -37,7 +37,7 @@ begin
   shipment_lines,shipment_stops,shipment_key
  );
  if replayed_shipment_id<>shipment_id
-    or (select count(*) from public.shipments where fleet_id=fleet_id and customer_reference='PO-100')<>1 then
+    or (select count(*) from public.shipments where public.shipments.fleet_id=shipment_test_block.fleet_id and public.shipments.customer_reference='PO-100')<>1 then
   raise exception 'Repeated shipment request did not return the original shipment without duplication';
  end if;
  rejected:=false;
