@@ -8,6 +8,7 @@ do $test$
 declare
  owner_id uuid:='a2000000-0000-4000-8000-000000000001';
  driver_user_id uuid:='a2000000-0000-4000-8000-000000000002';
+ dispatcher_user_id uuid:='a2000000-0000-4000-8000-000000000005';
  other_driver_user_id uuid:='a2000000-0000-4000-8000-000000000004';
  other_owner_id uuid:='a2000000-0000-4000-8000-000000000003';
  fleet_id uuid:='b2000000-0000-4000-8000-000000000001';
@@ -25,6 +26,7 @@ declare
 begin
  -- @auth-fixture owner_id shipment-owner@example.invalid
 -- @auth-fixture driver_user_id shipment-driver@example.invalid
+-- @auth-fixture dispatcher_user_id shipment-dispatcher@example.invalid
 -- @auth-fixture other_driver_user_id shipment-other-driver@example.invalid
 -- @auth-fixture other_owner_id shipment-other@example.invalid
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -32,7 +34,7 @@ begin
  insert into public.fleets(id,name,owner_user_id) values
  (fleet_id,'Shipment Test Fleet',owner_id),(other_fleet_id,'Other Shipment Test Fleet',other_owner_id);
  insert into public.fleet_members(fleet_id,user_id,role) values
- (fleet_id,owner_id,'owner'),(fleet_id,driver_user_id,'driver') on conflict do nothing;
+ (fleet_id,owner_id,'owner'),(fleet_id,driver_user_id,'driver'),(fleet_id,dispatcher_user_id,'dispatcher') on conflict do nothing;
  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
  values(driver_id,fleet_id,driver_user_id,'Shipment Test Driver',current_date+365,'active');
  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
@@ -268,6 +270,20 @@ begin
 
  perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
  perform public.update_delivery_note_settings(f.fleet_id,'חברת בדיקה בע״מ','515000000','אזור תעשייה צפון','04-0000000','ops@example.invalid','TN');
+
+ -- Dispatchers coordinate shipments but must not alter fleet-wide legal issuer settings.
+ perform set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-000000000005',true);
+ rejected:=false;
+ begin
+  perform public.update_delivery_note_settings(f.fleet_id,'שינוי לא מורשה','515000000','כתובת חלופית','04-0000000','ops@example.invalid','TN');
+ exception when others then rejected:=true;
+ end;
+ if not rejected then
+  raise exception 'Dispatcher was allowed to change fleet-wide legal delivery-note issuer settings';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('dispatcher cannot change fleet-wide legal delivery-note issuer settings','PASS');
+ perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
  rejected:=false;
  begin
   perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
