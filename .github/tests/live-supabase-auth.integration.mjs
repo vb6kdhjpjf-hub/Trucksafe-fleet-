@@ -841,7 +841,7 @@ async function main() {
       p_assigned_driver_id: null,
       p_assigned_vehicle_id: null,
       p_notes: null,
-      p_lines: [{ description: "Synthetic cargo", unit: "pallet", planned_quantity: 1 }],
+      p_lines: [{ description: "Concurrent idempotency probe", unit: "pallet", planned_quantity: 1 }],
       p_stops: [{
         address: "Synthetic concurrent test stop",
         stop_type: "delivery",
