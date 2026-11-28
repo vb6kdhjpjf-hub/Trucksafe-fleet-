@@ -52,6 +52,11 @@ DO $test$
 DECLARE
   valid_task uuid;
 BEGIN
+  -- The trigger intentionally allows fleet managers to advance task state.
+  -- Bind the owner fixture as a real authenticated fleet member for these writes.
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000001',true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+
   INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status)
   VALUES ('bb000000-0000-4000-8000-000000000001','Valid assigned task',
     'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000001','assigned')
