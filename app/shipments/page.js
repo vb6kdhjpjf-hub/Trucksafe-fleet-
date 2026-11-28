@@ -262,6 +262,7 @@ export default function ShipmentsPage(){
   const [showSettings,setShowSettings]=useState(false);
   const authGenerationRef=useRef(0);
   const authUserIdRef=useRef(null);
+  const createShipmentInFlightRef=useRef(false);
   const role=fleet?.role||"";
   const canManage=["owner","fleet_manager","dispatcher"].includes(role);
   const canOverride=["owner","fleet_manager"].includes(role);
@@ -310,6 +311,7 @@ export default function ShipmentsPage(){
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());
+      createShipmentInFlightRef.current=false;
       setBusy(false);setMessage("");setLoading(false);
     };
     const initialAuthGeneration=authGenerationRef.current;
@@ -350,7 +352,7 @@ export default function ShipmentsPage(){
     setForm(old=>({...old,stops:old.stops.map((stop,i)=>i===stopIndex?{...stop,allocations:stop.allocations.map((q,j)=>j===lineIndex?value:q)}:stop)}));
   }
   async function createShipment(e){
-    e.preventDefault();if(!canManage||busy)return;
+    e.preventDefault();if(!canManage||busy||createShipmentInFlightRef.current)return;
     const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity)}));
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     if(!form.customer_name.trim()||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
@@ -360,6 +362,8 @@ export default function ShipmentsPage(){
       const total=stops.reduce((sum,s)=>sum+(s.items.find(x=>x.line_index===i)?.planned_quantity||0),0);
       if(Math.abs(total-lines[i].planned_quantity)>0.000001){notify("החלוקה בין התחנות חייבת להיות שווה לכמות הכוללת בפריט: "+lines[i].description,"error");return;}
     }
+    const actionAuthGeneration=authGenerationRef.current;
+    createShipmentInFlightRef.current=true;
     setBusy(true);
     try{
       const {data,error}=await supabase.rpc("create_shipment",{
@@ -368,10 +372,11 @@ export default function ShipmentsPage(){
         p_assigned_driver_id:form.assigned_driver_id||null,p_assigned_vehicle_id:form.assigned_vehicle_id||null,
         p_notes:form.notes.trim()||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:"delivery",items:s.items}))
       });
+      if(actionAuthGeneration!==authGenerationRef.current)return;
       if(error)throw error;
-      setForm(emptyForm());setShowForm(false);notify("המשלוח נוצר ונשמר בהצלחה.","success");await loadData(user);
-    }catch(error){notify("לא ניתן ליצור משלוח: "+error.message,"error");}
-    finally{setBusy(false);}
+      setForm(emptyForm());setShowForm(false);notify("המשלוח נוצר ונשמר בהצלחה.","success");await loadData(user,actionAuthGeneration);
+    }catch(error){if(actionAuthGeneration===authGenerationRef.current)notify("לא ניתן ליצור משלוח: "+error.message,"error");}
+    finally{if(actionAuthGeneration===authGenerationRef.current){createShipmentInFlightRef.current=false;setBusy(false);}}
   }
   async function recordStop(shipment,stop){
     if(busy)return;
