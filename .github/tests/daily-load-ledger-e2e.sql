@@ -317,26 +317,21 @@ begin
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
   update public.daily_work_plans set status='completed' where id=plan_id;
-  -- Dispatchers are fleet members but cannot activate fleet work plans.
+  -- Dispatchers are explicitly included in the activation policy; verify that
+  -- a same-fleet dispatcher can activate a separately created, verified plan.
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
-  rejected := false;
-  begin
-    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
-  exception when others then
-    get stacked diagnostics msg = message_text;
-    rejected := msg ilike '%authorized fleet manager%';
-  end;
-  if not rejected then
-    raise exception 'Dispatcher was allowed to activate a daily work plan';
+  result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,distinct_plan_id));
+  if result->>'plan_id' <> distinct_plan_id::text then
+    raise exception 'Authorized dispatcher could not activate a verified daily plan';
   end if;
-  insert into pg_temp.daily_load_test_results values('dispatcher cannot activate fleet daily work plans','PASS');
+  insert into pg_temp.daily_load_test_results values('same-fleet dispatcher can activate a verified daily work plan','PASS');
 
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,created_plan_id));
   if result->>'plan_id' <> created_plan_id::text then
-    raise exception 'Authorized manager could not activate a verified daily plan';
+    raise exception 'Authorized owner could not activate a verified daily plan';
   end if;
-  insert into pg_temp.daily_load_test_results values('manager activation rechecks the assigned driver and verified vehicle profile','PASS');
+  insert into pg_temp.daily_load_test_results values('owner activation rechecks the assigned driver and verified vehicle profile','PASS');
 
   select id into created_stop_id from public.daily_work_stops
   where public.daily_work_stops.plan_id=created_plan_id and public.daily_work_stops.fleet_id=test_block.fleet_id order by public.daily_work_stops.sequence_no limit 1;
