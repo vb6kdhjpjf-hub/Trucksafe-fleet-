@@ -13,7 +13,13 @@ declare
  other_fleet_id uuid:='b2000000-0000-4000-8000-000000000002';
  driver_id uuid:='c2000000-0000-4000-8000-000000000001';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
- shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;\n replayed_shipment_id uuid; distinct_shipment_id uuid; shipment_key uuid:='12000000-0000-4000-8000-000000000010';\n shipment_scheduled_at timestamptz:=now()+interval '1 day';\n shipment_lines jsonb:='[{\"description\":\"משטחי שתייה\",\"unit\":\"pallet\",\"planned_quantity\":12},{\"description\":\"קרטונים\",\"unit\":\"carton\",\"planned_quantity\":24},{\"description\":\"מוצר במשקל\",\"unit\":\"kg\",\"planned_quantity\":125.5}]'::jsonb;\n shipment_stops jsonb:='[{\"address\":\"מחסן צפון\",\"stop_type\":\"delivery\",\"items\":[{\"line_index\":0,\"planned_quantity\":12},{\"line_index\":1,\"planned_quantity\":24},{\"line_index\":2,\"planned_quantity\":125.5}]}]'::jsonb;
+ shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
+ replayed_shipment_id uuid;
+ distinct_shipment_id uuid;
+ shipment_key uuid:='12000000-0000-4000-8000-000000000010';
+ shipment_scheduled_at timestamptz:=now()+interval '1 day';
+ shipment_lines jsonb:='[{"description":"משטחי שתייה","unit":"pallet","planned_quantity":12},{"description":"קרטונים","unit":"carton","planned_quantity":24},{"description":"מוצר במשקל","unit":"kg","planned_quantity":125.5}]'::jsonb;
+ shipment_stops jsonb:='[{"address":"מחסן צפון","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":12},{"line_index":1,"planned_quantity":24},{"line_index":2,"planned_quantity":125.5}]}]'::jsonb;
 begin
  -- @auth-fixture owner_id shipment-owner@example.invalid
 -- @auth-fixture driver_user_id shipment-driver@example.invalid
