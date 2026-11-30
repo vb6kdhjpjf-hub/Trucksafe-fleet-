@@ -3,7 +3,9 @@
 BEGIN;
 
 \ir ../../supabase/migrations/20261118194500_guard_task_assignment_eligibility.sql
+\ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
+\ir ../../supabase/migrations/20261130210000_revalidate_task_driver_on_assignment_activation.sql
 
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
@@ -28,6 +30,7 @@ VALUES
  ('bd000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','TASK-GUARD-MAINT','maintenance',false),
  ('bd000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DEMO','available',true),
  ('bd000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','TASK-GUARD-TRIP','on_trip',false),
+ ('bd000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','TASK-GUARD-ACTIVATION','available',false),
  ('bd000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','TASK-GUARD-OTHER','available',false);
 
 CREATE FUNCTION pg_temp.assert_assignment_rejected(statement text, scenario text)
@@ -53,6 +56,7 @@ $assignment_guard$;
 DO $test$
 DECLARE
   valid_task uuid;
+  activation_task uuid;
   daily_plan_id uuid := 'be000000-0000-4000-8000-000000000001';
 BEGIN
   -- The trigger intentionally allows fleet managers to advance task state.
@@ -67,6 +71,49 @@ BEGIN
 
   INSERT INTO public.tasks (fleet_id,title,status)
   VALUES ('bb000000-0000-4000-8000-000000000001','Valid unassigned task','pending');
+
+  -- Assignment details can be stored while a task is pending. Recheck both
+  -- driver licence and vehicle state at the later pending -> assigned transition.
+  INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status)
+  VALUES ('bb000000-0000-4000-8000-000000000001','Delayed assignment activation',
+    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','pending')
+  RETURNING id INTO activation_task;
+
+  UPDATE public.drivers
+     SET license_expires_at=(now() at time zone 'Asia/Jerusalem')::date - 1
+   WHERE id='bc000000-0000-4000-8000-000000000001'
+     AND fleet_id='bb000000-0000-4000-8000-000000000001';
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET status = %L WHERE id = %L','assigned',activation_task),
+    'driver licence expires after pending task assignment but before activation');
+
+  UPDATE public.drivers
+     SET license_expires_at=(now() at time zone 'Asia/Jerusalem')::date + 30
+   WHERE id='bc000000-0000-4000-8000-000000000001'
+     AND fleet_id='bb000000-0000-4000-8000-000000000001';
+
+  UPDATE public.vehicles SET status='maintenance'
+   WHERE id='bd000000-0000-4000-8000-000000000005'
+     AND fleet_id='bb000000-0000-4000-8000-000000000001';
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET status = %L WHERE id = %L','assigned',activation_task),
+    'vehicle becomes unavailable after pending task assignment but before activation');
+
+  UPDATE public.vehicles SET status='available'
+   WHERE id='bd000000-0000-4000-8000-000000000005'
+     AND fleet_id='bb000000-0000-4000-8000-000000000001';
+
+  UPDATE public.tasks SET status='assigned' WHERE id=activation_task;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tasks
+    WHERE id=activation_task AND status='assigned'
+      AND assigned_driver_id='bc000000-0000-4000-8000-000000000001'
+      AND assigned_vehicle_id='bd000000-0000-4000-8000-000000000005'
+  ) THEN
+    RAISE EXCEPTION 'Eligible pending task could not be activated after driver and vehicle were restored';
+  END IF;
 
   -- A licence remains valid through its Israel-local expiry date, inclusive.
   INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status)
