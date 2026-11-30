@@ -1,6 +1,7 @@
 -- Rollback-only shipment and unit-safe cargo operation tests. Test project only.
 begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
+\ir ../../supabase/migrations/20261130150000_enforce_shipment_vehicle_eligibility.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -44,6 +45,10 @@ begin
  values(fleet_id,other_driver_user_id,'driver') on conflict do nothing;
  insert into public.vehicles(id,fleet_id,registration_number,make,model)
  values(vehicle_id,fleet_id,'CI-SHIPMENT-VEHICLE','Synthetic','Shipment Assignment Fixture');
+ insert into public.vehicles(id,fleet_id,registration_number,make,model,status,is_demo)
+ values
+ ('c2000000-0000-4000-8000-000000000010',fleet_id,'CI-SHIPMENT-DEMO','Synthetic','Demo Vehicle','available',true),
+ ('c2000000-0000-4000-8000-000000000011',fleet_id,'CI-SHIPMENT-MAINT','Synthetic','Maintenance Vehicle','maintenance',false);
  -- The database must reject an expired licence even when the UI is bypassed.
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
@@ -100,6 +105,44 @@ begin
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
  );
+
+ -- Direct table writes and the shipment RPC must reject demo or unavailable vehicles.
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח הדגמה','PO-DEMO-VEHICLE','DEL-DEMO-VEHICLE',shipment_scheduled_at,driver_id,
+   'c2000000-0000-4000-8000-000000000010'::uuid,'',shipment_lines,shipment_stops,
+   '12000000-0000-4000-8000-000000000015'::uuid
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Demo vehicles cannot be assigned%';
+ end;
+ if not rejected then raise exception 'Shipment creation accepted a demo vehicle'; end if;
+ insert into pg_temp.shipment_test_results values('shipment creation rejects demo vehicles at the database boundary','PASS');
+
+ rejected:=false;
+ begin
+  update public.shipments set assigned_vehicle_id='c2000000-0000-4000-8000-000000000010'::uuid
+  where id=shipment_id and fleet_id=fleet_id;
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Demo vehicles cannot be assigned%';
+ end;
+ if not rejected then raise exception 'Direct shipment update accepted a demo vehicle'; end if;
+ insert into pg_temp.shipment_test_results values('direct shipment updates reject demo vehicle assignments','PASS');
+
+ rejected:=false;
+ begin
+  update public.shipments set assigned_vehicle_id='c2000000-0000-4000-8000-000000000011'::uuid
+  where id=shipment_id and fleet_id=fleet_id;
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%not available%';
+ end;
+ if not rejected then raise exception 'Direct shipment update accepted a maintenance vehicle'; end if;
+ insert into pg_temp.shipment_test_results values('direct shipment updates reject maintenance vehicle assignments','PASS');
+
  replayed_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
