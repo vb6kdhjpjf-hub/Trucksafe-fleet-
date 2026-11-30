@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
-import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
+import { getIsraelCalendarDate, addIsraelCalendarDays } from "../../lib/israel-date.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 const kmBetween = (a, b) => {
@@ -121,16 +121,24 @@ export default function ReportsPage() {
     return () => { alive = false; authGenerationRef.current += 1; reportRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
 
+  const cutoffDate = addIsraelCalendarDays(getIsraelCalendarDate(), -Number(period));
+  const toIsraelDateKey = value => {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (!Number.isFinite(parsed.getTime())) return null;
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(parsed);
+    const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return fields.year + "-" + fields.month + "-" + fields.day;
+  };
   const filtered = useMemo(() => {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - Number(period));
-    return trips.filter(t => (!t.started_at || new Date(t.started_at) >= cutoff) &&
+    return trips.filter(t => (!t.started_at || (toIsraelDateKey(t.started_at) || "") >= cutoffDate) &&
       (driverFilter === "all" || t.driver_id === driverFilter) &&
       (vehicleFilter === "all" || t.vehicle_id === vehicleFilter));
-  }, [trips, period, driverFilter, vehicleFilter]);
-  const cutoffDate = new Date(); cutoffDate.setDate(cutoffDate.getDate() - Number(period));
-  const filteredMaintenance = maintenance.filter(r => (!r.completed_at || new Date(r.completed_at+"T00:00:00") >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
-  const filteredIncidents = incidents.filter(r => (!r.reported_at || new Date(r.reported_at) >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
+  }, [trips, period, driverFilter, vehicleFilter, cutoffDate]);
+  const filteredMaintenance = maintenance.filter(r => (!r.completed_at || r.completed_at >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
+  const filteredIncidents = incidents.filter(r => (!r.reported_at || (toIsraelDateKey(r.reported_at) || "") >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
   const openIncidents = filteredIncidents.filter(r => !["resolved","closed"].includes(String(r.status||"").toLowerCase()));
   const highIncidents = filteredIncidents.filter(r => ["high","critical","חמור","גבוה","קריטי"].includes(String(r.severity||"").toLowerCase()));
   const maintenanceSpend = filteredMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0);
