@@ -4,6 +4,7 @@ begin;
 \ir ../../supabase/migrations/20261130150000_enforce_shipment_vehicle_eligibility.sql
 \ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
+\ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -21,6 +22,7 @@ declare
  other_driver_id uuid:='c2000000-0000-4000-8000-000000000003';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
  vehicle2_id uuid:='c2000000-0000-4000-8000-000000000012';
+ vehicle3_id uuid:='c2000000-0000-4000-8000-000000000013';
  shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
  replayed_shipment_id uuid;
  distinct_shipment_id uuid;
@@ -54,6 +56,8 @@ begin
  ('c2000000-0000-4000-8000-000000000011',fleet_id,'CI-SHIPMENT-MAINT','Synthetic','Maintenance Vehicle','maintenance',false);
  insert into public.vehicles(id,fleet_id,registration_number,make,model,status,is_demo)
   values(vehicle2_id,fleet_id,'CI-DAILY-PLAN-VEHICLE','Synthetic','Daily Plan Vehicle','available',false);
+  insert into public.vehicles(id,fleet_id,registration_number,make,model,status,is_demo)
+  values(vehicle3_id,fleet_id,'CI-SHIPMENT-REPLACEMENT','Synthetic','Replacement Vehicle','available',false);
   -- The database must reject an expired licence even when the UI is bypassed.
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
@@ -110,6 +114,51 @@ begin
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
  );
+
+ -- Reassignment is manager-only, atomic, and preserves before/after history.
+ perform public.reassign_shipment_vehicle(
+  shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,
+  'החלפה עקב תקלה ברכב המקורי'
+ );
+ if (select assigned_vehicle_id from public.shipments where id=shipment_test_block.shipment_id)
+      is distinct from shipment_test_block.vehicle3_id
+    or (select count(*) from public.shipment_vehicle_assignment_events
+        where shipment_id=shipment_test_block.shipment_id)<>1
+    or not exists (
+      select 1 from public.shipment_vehicle_assignment_events e
+      where e.shipment_id=shipment_test_block.shipment_id
+        and e.previous_vehicle_id=shipment_test_block.vehicle_id
+        and e.new_vehicle_id=shipment_test_block.vehicle3_id
+        and e.previous_registration_number='CI-SHIPMENT-VEHICLE'
+        and e.new_registration_number='CI-SHIPMENT-REPLACEMENT'
+        and e.reason='החלפה עקב תקלה ברכב המקורי'
+        and e.performed_by=shipment_test_block.owner_id
+    ) then
+  raise exception 'Shipment vehicle reassignment did not update atomically with a complete audit event';
+ end if;
+ perform public.reassign_shipment_vehicle(
+  shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle_id,
+  'החזרה לרכב המקורי לאחר בדיקה'
+ );
+ if (select count(*) from public.shipment_vehicle_assignment_events
+     where shipment_id=shipment_test_block.shipment_id)<>2 then
+  raise exception 'Shipment vehicle reassignment history did not preserve both changes';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('authorized shipment vehicle replacement is atomic and creates immutable before/after audit history','PASS');
+
+ rejected:=false;
+ begin
+  perform public.reassign_shipment_vehicle(
+   shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,'no'
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%reason%';
+ end;
+ if not rejected then raise exception 'Shipment vehicle reassignment accepted a missing/short reason'; end if;
+ insert into pg_temp.shipment_test_results
+ values('shipment vehicle reassignment requires a meaningful reason','PASS');
 
  -- A vehicle cannot be moved into maintenance while an open shipment still uses it.
  rejected:=false;
@@ -185,6 +234,24 @@ begin
   if not rejected then raise exception 'Shipment creation accepted a vehicle reserved by an active daily work plan'; end if;
   insert into pg_temp.shipment_test_results
   values('shipment creation rejects a vehicle reserved by an active daily work plan','PASS');
+
+  rejected:=false;
+  begin
+   perform public.reassign_shipment_vehicle(
+    shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle2_id,
+    'החלפה לרכב שכבר תפוס בתוכנית יומית'
+   );
+  exception when others then
+   get stacked diagnostics msg=message_text;
+   rejected:=msg ilike '%active daily work plan%';
+  end;
+  if not rejected then raise exception 'Shipment vehicle reassignment accepted a vehicle reserved by an active daily work plan'; end if;
+  if (select assigned_vehicle_id from public.shipments where id=shipment_test_block.shipment_id)
+      is distinct from shipment_test_block.vehicle_id then
+   raise exception 'Rejected reassignment changed the existing shipment vehicle';
+  end if;
+  insert into pg_temp.shipment_test_results
+  values('shipment vehicle reassignment rejects a vehicle reserved by an active daily work plan without changing current assignment','PASS');
 
   replayed_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
@@ -345,6 +412,25 @@ begin
   or (select status from public.shipments where id=shipment_test_block.shipment_id)<>'delivered' then
   raise exception 'Driver could not complete a full pallet/carton/weight stop';
  end if;
+ rejected:=false;
+ initial_event_count:=(select count(*) from public.shipment_vehicle_assignment_events
+                       where shipment_id=shipment_test_block.shipment_id);
+ begin
+  perform public.reassign_shipment_vehicle(
+   shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,
+   'ניסיון החלפה לאחר תחילת המסירה'
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%before shipment delivery starts%';
+ end;
+ final_event_count:=(select count(*) from public.shipment_vehicle_assignment_events
+                     where shipment_id=shipment_test_block.shipment_id);
+ if not rejected or final_event_count<>initial_event_count then
+  raise exception 'Delivered shipment vehicle was reassigned or audit history changed';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('shipment vehicle cannot be reassigned after delivery has completed','PASS');
  insert into pg_temp.shipment_test_results values('assigned driver records quantities without a weight measurement','PASS');
 
  if has_table_privilege('authenticated','public.shipments','INSERT')
