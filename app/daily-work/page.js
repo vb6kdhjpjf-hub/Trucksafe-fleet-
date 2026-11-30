@@ -212,6 +212,8 @@ export default function DailyWorkPage() {
       if (error) { notify("לא ניתן להפעיל את התוכנית. ייתכן שכבר קיים שיבוץ פעיל לאותו נהג או רכב: " + error.message, "error"); return; }
       await loadData(session.user, actionAuthGeneration);
       if (actionAuthGeneration === authGenerationRef.current) notify("התוכנית הופעלה. הנהג יכול לדווח תחנות עם מדידות מאומתות.", "success");
+    } catch (error) {
+      if (actionAuthGeneration === authGenerationRef.current) notify("הפעלת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". אפשר לנסות שוב.", "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
   }
 
