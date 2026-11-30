@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate, addIsraelCalendarDays } from "../../lib/israel-date.mjs";
 import { toIsraelDateKey } from "../../lib/report-date-filter.mjs";
+import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 const kmBetween = (a, b) => {
@@ -178,8 +179,8 @@ export default function ReportsPage() {
       r.description || "", "", "", "", "", "", ""
     ]);
     const rows = [...tripRows, ...maintenanceRows, ...incidentRows];
-    const csv = [headers, ...rows].map(row => row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const csv = serializeEnterpriseCsv([headers, ...rows]);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
