@@ -33,3 +33,11 @@ test("rejects invalid row containers", () => {
   assert.throws(() => serializeEnterpriseCsv("not rows"), TypeError);
   assert.throws(() => serializeEnterpriseCsv([["ok"], "bad row"]), TypeError);
 });
+
+test("all user-facing CSV exports use the shared spreadsheet-safe serializer", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const path of ["app/reports/page.js", "app/maintenance/page.js", "app/daily-report/page.js", "app/imports/page.js"]) {
+    const source = await readFile(path, "utf8");
+    assert.match(source, /serializeEnterpriseCsv/, path);
+  }
+});
