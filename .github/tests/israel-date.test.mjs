@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { getIsraelCalendarDate, addIsraelCalendarDays, differenceInCalendarDays, getIsraelCalendarDayRange } from "../../lib/israel-date.mjs";
 
 test("Israel calendar date changes at midnight in Israel, not UTC midnight", () => {
@@ -42,4 +43,12 @@ test("Israel calendar day ranges follow daylight-saving transitions", () => {
 
   const regularDay = getIsraelCalendarDayRange(new Date("2026-11-15T12:00:00.000Z"));
   assert.equal((Date.parse(regularDay.end) - Date.parse(regularDay.start)) / 3600000, 24);
+});
+
+
+test("daily work plan defaults use the Israel-local calendar date", async () => {
+  const source = await readFile(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
+  assert.match(source, /import \{ getIsraelCalendarDate \} from ["']\.\.\/\.\.\/lib\/israel-date\.mjs["']/);
+  assert.match(source, /work_date:\s*getIsraelCalendarDate\(\)/);
+  assert.doesNotMatch(source, /work_date:\s*new Date\(\)\.toLocaleDateString\(["']en-CA["']\)/);
 });
