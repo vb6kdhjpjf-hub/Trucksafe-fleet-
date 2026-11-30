@@ -144,7 +144,7 @@ export default function IncidentsPage() {
     let photoPath = null;
     try {
       if (photoFile) {
-        if (!["image/jpeg","image/png","image/webp"].includes(photoFile.type)) { setMessage("אפשר להעלות תמונה מסוג JPG, PNG או WEBP בלבד."); return; }
+        if (!["image/jpeg","image/png","image/webp"].includes(photoFile.type) || !Number.isFinite(photoFile.size) || photoFile.size <= 0) { setMessage("אפשר להעלות תמונה תקינה מסוג JPG, PNG או WEBP בלבד."); return; }
         if (photoFile.size > 5 * 1024 * 1024) { setMessage("גודל התמונה המרבי הוא 5MB."); return; }
         const extension = photoFile.type === "image/png" ? "png" : photoFile.type === "image/webp" ? "webp" : "jpg";
         photoPath = fleet.id+"/incidents/"+crypto.randomUUID()+"."+extension;
@@ -233,7 +233,7 @@ export default function IncidentsPage() {
             <label>רכב מעורב<select value={form.vehicle_id} onChange={e=>setForm({...form,vehicle_id:e.target.value})}><option value="">לא נבחר רכב</option>{vehicles.map(v=><option key={v.id} value={v.id}>{v.registration_number}</option>)}</select></label>
             <label className="task-wide">מיקום האירוע<input value={form.location_text} onChange={e=>setForm({...form,location_text:e.target.value})} placeholder="כתובת, כביש או נקודת ציון"/></label>
             <div className="task-wide"><button type="button" className="secondary-btn" disabled={gpsBusy} onClick={captureIncidentLocation}><MapPin size={14}/>{gpsBusy?"מקבל מיקום...":"צרף מיקום GPS נוכחי"}</button>{gps.latitude!==null&&<small>נקלט: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)}</small>}</div>
-            <label className="task-wide">תמונה מהאירוע (לא חובה)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;if(file&&(file.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type))){setPhotoFile(null);e.target.value="";setMessage("אפשר לצרף JPG, PNG או WEBP עד 5MB.");}else setPhotoFile(file);}}/><small>קובץ תמונה בלבד, עד 5MB. התמונה נשמרת באופן פרטי.</small></label>
+            <label className="task-wide">תמונה מהאירוע (לא חובה)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;if(file&&(!Number.isFinite(file.size)||file.size<=0||file.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type))){setPhotoFile(null);e.target.value="";setMessage("אפשר לצרף JPG, PNG או WEBP עד 5MB.");}else setPhotoFile(file);}}/><small>קובץ תמונה בלבד, עד 5MB. התמונה נשמרת באופן פרטי.</small></label>
             <label className="task-wide">תיאור האירוע *<textarea required rows="4" value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="מה קרה? האם יש נפגעים או נזק?"/></label>
           </div>
           <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy?"שומר...":"שליחת דיווח"}</button><button type="button" className="secondary-btn" onClick={()=>setShowForm(false)}>ביטול</button></div>
