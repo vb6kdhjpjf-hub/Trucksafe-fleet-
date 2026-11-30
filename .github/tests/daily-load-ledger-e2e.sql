@@ -2,6 +2,7 @@
 -- Runs only against the dedicated TruckSafe Fleet Test project.
 begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
+\ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 
 create temporary table daily_load_test_results(scenario text primary key,outcome text not null) on commit drop;
@@ -346,6 +347,24 @@ begin
     raise exception 'Authorized dispatcher could not activate a verified daily plan';
   end if;
   insert into pg_temp.daily_load_test_results values('same-fleet dispatcher can activate a verified daily work plan','PASS');
+
+  -- The active-plan guard must block maintenance even when no shipment is open.
+  rejected := false;
+  begin
+    set constraints vehicles_active_work_status_consistency immediate;
+    update public.vehicles
+       set status='maintenance'
+     where id=vehicle_id and fleet_id=test_block.fleet_id;
+    set constraints vehicles_active_work_status_consistency deferred;
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    rejected := msg ilike '%active daily work plan%';
+  end;
+  if not rejected then
+    raise exception 'Vehicle entered maintenance while an active daily work plan still referenced it';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('vehicle cannot enter maintenance while an active daily work plan references it','PASS');
 
   select id into created_stop_id from public.daily_work_stops
   where public.daily_work_stops.plan_id=created_plan_id and public.daily_work_stops.fleet_id=test_block.fleet_id order by public.daily_work_stops.sequence_no limit 1;
