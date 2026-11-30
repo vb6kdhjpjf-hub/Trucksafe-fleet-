@@ -2,6 +2,7 @@
 -- Runs only against the dedicated TruckSafe Fleet Test project.
 begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
+\ir ../../supabase/migrations/20261130160000_revalidate_driver_license_on_daily_plan_activation.sql
 \ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
@@ -370,9 +371,32 @@ begin
   delete from public.tasks t
   where t.fleet_id=test_block.fleet_id and t.title='Cross-workflow task fixture';
 
+  -- A licence may expire after plan creation. Activation must revalidate it.
+  update public.drivers
+     set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
+   where public.drivers.id=test_block.driver_id
+     and public.drivers.fleet_id=test_block.fleet_id;
+  perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
+  rejected := false;
+  begin
+    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected := msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Daily work plan activated after the assigned driver licence expired';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('daily work plan activation rechecks driver licence expiry at the database boundary','PASS');
+
+  update public.drivers
+     set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
+   where public.drivers.id=test_block.driver_id
+     and public.drivers.fleet_id=test_block.fleet_id;
+
   -- Dispatchers are explicitly included in the activation policy. Activate
   -- the primary plan as dispatcher; the same plan is then used by load tests.
-  perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
   result := jsonb_build_object('plan_id',public.activate_daily_work_plan(fleet_id,created_plan_id));
   if result->>'plan_id' <> created_plan_id::text then
     raise exception 'Authorized dispatcher could not activate a verified daily plan';
