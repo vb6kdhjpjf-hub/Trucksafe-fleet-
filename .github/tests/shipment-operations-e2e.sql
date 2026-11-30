@@ -2,6 +2,7 @@
 begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 \ir ../../supabase/migrations/20261130150000_enforce_shipment_vehicle_eligibility.sql
+\ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
