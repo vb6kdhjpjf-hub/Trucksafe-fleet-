@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
 import { normalizeDeliveryGpsCoordinates } from "../../lib/delivery-gps.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
@@ -277,7 +278,7 @@ export default function ShipmentsPage(){
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
     const [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments]=await Promise.all([
       supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
-      supabase.from("drivers").select("id,full_name,status").eq("fleet_id",currentFleet.id).order("full_name"),
+      supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status").eq("fleet_id",currentFleet.id).order("registration_number"),
       supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity").eq("fleet_id",currentFleet.id).order("line_no"),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no"),
@@ -357,6 +358,7 @@ export default function ShipmentsPage(){
     e.preventDefault();if(!canManage||busy||createShipmentInFlightRef.current)return;
     const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity)}));
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
+    if(form.assigned_driver_id&&!isDriverEligibleForVehicleAssignment(drivers.find(driver=>driver.id===form.assigned_driver_id))){notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.","error");return;}
     if(!form.customer_name.trim()||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
       notify("יש למלא לקוח, פריטים, כמויות וכתובת לכל תחנה.","error");return;
     }
@@ -489,7 +491,7 @@ export default function ShipmentsPage(){
           <label>מספר הזמנת לקוח<input maxLength={120} value={form.customer_reference} onChange={e=>setForm({...form,customer_reference:e.target.value})}/></label>
           <label>אסמכתת משלוח<input maxLength={120} value={form.delivery_reference} onChange={e=>setForm({...form,delivery_reference:e.target.value})}/></label>
           <label>מועד מתוכנן<input type="datetime-local" value={form.scheduled_at} onChange={e=>setForm({...form,scheduled_at:e.target.value})}/></label>
-          <label>נהג<select value={form.assigned_driver_id} onChange={e=>setForm({...form,assigned_driver_id:e.target.value})}><option value="">ללא שיוך כרגע</option>{drivers.filter(d=>d.status==="active").map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
+          <label>נהג<select value={form.assigned_driver_id} onChange={e=>setForm({...form,assigned_driver_id:e.target.value})}><option value="">ללא שיוך כרגע</option>{drivers.filter(d=>isDriverEligibleForVehicleAssignment(d)).map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
           <label>רכב<select value={form.assigned_vehicle_id} onChange={e=>setForm({...form,assigned_vehicle_id:e.target.value})}><option value="">ללא שיוך כרגע</option>{vehicles.filter(v=>["available","assigned"].includes(v.status)).map(v=><option key={v.id} value={v.id}>{v.registration_number}</option>)}</select></label>
           <label className="shipment-wide">הערות<input maxLength={1000} value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label>
         </div>
