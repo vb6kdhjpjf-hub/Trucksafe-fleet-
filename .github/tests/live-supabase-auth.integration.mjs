@@ -765,6 +765,35 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("An unassigned browser login unexpectedly created or acquired a fleet.");
     }
 
+    // Driver management form: verify keyboard order and native required-field
+    // validation without creating or changing any driver record.
+    await ownerPage.goto(baseUrl + "/drivers", { waitUntil: "domcontentloaded" });
+    await ownerPage.getByRole("heading", { name: "הנהגים שלי" }).waitFor({ state: "visible", timeout: 30000 });
+    await ownerPage.getByRole("button", { name: /הוספת נהג/ }).click();
+    const driverForm = ownerPage.locator("form.driver-form");
+    await driverForm.waitFor({ state: "visible", timeout: 10000 });
+    const driverNameField = driverForm.getByLabel("שם מלא *");
+    const driverPhoneField = driverForm.getByLabel("טלפון");
+    await driverNameField.focus();
+    await ownerPage.keyboard.press("Tab");
+    assert.equal(await driverPhoneField.evaluate(el => el === document.activeElement), true,
+      "Driver form keyboard focus must advance from full name to phone.");
+    const driverInsertRequests = [];
+    ownerPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/drivers")) {
+        driverInsertRequests.push(request.url());
+      }
+    });
+    await driverForm.getByRole("button", { name: "שמירת נהג" }).click();
+    assert.equal(await driverNameField.evaluate(el => el.validity.valid), false,
+      "Driver full name is required before a driver can be saved.");
+    assert.ok(await driverNameField.evaluate(el => Boolean(el.validationMessage)),
+      "The browser must expose a native validation message for the required driver name.");
+    assert.equal(driverInsertRequests.length, 0,
+      "An empty driver form must be rejected before any drivers-table insert request.");
+    await driverForm.getByRole("button", { name: "ביטול" }).click();
+    await driverForm.waitFor({ state: "hidden", timeout: 10000 });
+
     // Responsive smoke coverage for core operational screens on compact phones,
     // standard phones, and tablet-width viewports. Keep the authenticated owner
     // session and check rendered headings plus document-level horizontal overflow.
