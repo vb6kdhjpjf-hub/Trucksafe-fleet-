@@ -81,7 +81,7 @@ export default function DailyReportPage() {
   }, [router, load]);
 
   function exportCsv() {
-    const rows = [["סוג","שעה","פרטים","סטטוס"], ...trips.map(x => ["נסיעה", new Date(x.started_at).toLocaleTimeString("he-IL"), (x.origin_address || "") + " → " + (x.destination_address || ""), x.status]), ...incidents.map(x => ["אירוע בטיחות", new Date(x.reported_at).toLocaleTimeString("he-IL"), (x.incident_type || "") + " " + (x.description || ""), x.status]), ...maintenance.map(x => ["תחזוקה", x.completed_at || x.scheduled_at || "", (x.maintenance_type || "") + " " + (x.description || "") + " עלות " + (x.cost ?? 0), x.status])];
+    const rows = [["סוג","שעה","פרטים","סטטוס"], ...trips.map(x => ["נסיעה", new Date(x.started_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" }), (x.origin_address || "") + " → " + (x.destination_address || ""), x.status]), ...incidents.map(x => ["אירוע בטיחות", new Date(x.reported_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" }), (x.incident_type || "") + " " + (x.description || ""), x.status]), ...maintenance.map(x => ["תחזוקה", x.completed_at || x.scheduled_at || "", (x.maintenance_type || "") + " " + (x.description || "") + " עלות " + (x.cost ?? 0), x.status])];
     const csv = "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = "trucksafe-daily-" + day.replace(/\D/g, "-") + ".csv"; a.click();
@@ -107,10 +107,10 @@ export default function DailyReportPage() {
         <div style={card}><AlertTriangle/><h2 style={{ margin: "8px 0 0" }}>{incidents.length}</h2><span>אירועי בטיחות היום</span></div>
         <div style={card}><Wrench/><h2 style={{ margin: "8px 0 0" }}>{cost.toLocaleString("he-IL")} ₪</h2><span>עלות תחזוקה שנרשמה היום</span></div>
       </section>
-      <section style={{ ...card, marginBottom: 14 }}><h2 style={{ fontSize: 19, marginTop: 0 }}>נסיעות היום</h2>{trips.length ? trips.map(x => <div key={x.id} style={line}><b>{x.origin_address || "מוצא לא צוין"} ← {x.destination_address || "יעד לא צוין"}</b><span>{new Date(x.started_at).toLocaleTimeString("he-IL")} · {x.status === "active" ? "פעילה" : x.status === "completed" ? "הושלמה" : x.status}</span></div>) : <p>אין נסיעות שהתחילו היום.</p>}</section>
-      <section style={{ ...card, marginBottom: 14 }}><h2 style={{ fontSize: 19, marginTop: 0 }}>אירועי בטיחות</h2>{incidents.length ? incidents.map(x => <div key={x.id} style={line}><b>{x.incident_type || "אירוע"} · {x.severity || "חומרה לא צוינה"}</b><span>{new Date(x.reported_at).toLocaleTimeString("he-IL")} · {x.description || ""}</span></div>) : <p>לא דווחו אירועים היום.</p>}</section>
+      <section style={{ ...card, marginBottom: 14 }}><h2 style={{ fontSize: 19, marginTop: 0 }}>נסיעות היום</h2>{trips.length ? trips.map(x => <div key={x.id} style={line}><b>{x.origin_address || "מוצא לא צוין"} ← {x.destination_address || "יעד לא צוין"}</b><span>{new Date(x.started_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" })} · {x.status === "active" ? "פעילה" : x.status === "completed" ? "הושלמה" : x.status}</span></div>) : <p>אין נסיעות שהתחילו היום.</p>}</section>
+      <section style={{ ...card, marginBottom: 14 }}><h2 style={{ fontSize: 19, marginTop: 0 }}>אירועי בטיחות</h2>{incidents.length ? incidents.map(x => <div key={x.id} style={line}><b>{x.incident_type || "אירוע"} · {x.severity || "חומרה לא צוינה"}</b><span>{new Date(x.reported_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" })} · {x.description || ""}</span></div>) : <p>לא דווחו אירועים היום.</p>}</section>
       <section style={card}><h2 style={{ fontSize: 19, marginTop: 0 }}>תחזוקה שנרשמה היום</h2>{maintenance.length ? maintenance.map(x => <div key={x.id} style={line}><b>{x.maintenance_type || "תחזוקה"} · {Number(x.cost || 0).toLocaleString("he-IL")} ₪</b><span>{x.description || ""} · {x.status}</span></div>) : <p>אין רישומי תחזוקה חדשים היום.</p>}</section>
-      <p style={{ color: "#68778c", fontSize: 12 }}>הדוח מבוסס על שעת ישראל במכשיר שבו נפתח הדוח. הוא מציג נסיעות לפי מועד התחלה ורישומי תחזוקה לפי מועד יצירה.</p>
+      <p style={{ color: "#68778c", fontSize: 12 }}>הדוח מבוסס על שעון ישראל (Asia/Jerusalem), ללא תלות באזור הזמן שמוגדר במכשיר. הוא מציג נסיעות לפי מועד התחלה ורישומי תחזוקה לפי מועד יצירה.</p>
     </>}
   </main>;
 }
