@@ -6,6 +6,7 @@ begin;
 \ir ../../supabase/migrations/20261115113000_guard_vehicle_registration_insert_verification.sql
 -- Maintenance/incident vehicle match is provisioned in the dedicated Test schema.
 \ir ../../supabase/migrations/20261112130000_add_lane_level_bridge_clearance_evidence.sql
+\ir ../../supabase/migrations/20261130200000_fix_road_restriction_verification_guard.sql
 
 do $schema_check$
 declare
