@@ -223,7 +223,7 @@ export default function DriversPage() {
             <div className="driver-main"><b>{driver.full_name}</b><div className="driver-details">
               {driver.phone && <span><Phone size={13}/>{driver.phone}</span>}
               {driver.license_number && <span><IdCard size={13}/>רישיון {driver.license_number}{driver.license_class ? " · " + driver.license_class : ""}</span>}
-              {driver.license_expires_at && <span><CalendarDays size={13}/>תוקף עד {new Date(driver.license_expires_at + "T00:00:00").toLocaleDateString("he-IL")}</span>}
+              {driver.license_expires_at && <span><CalendarDays size={13}/>תוקף עד {new Date(driver.license_expires_at + "T00:00:00.000Z").toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" })}</span>}
             </div></div>
             <span className={driver.status === "active" ? "driver-status active" : "driver-status inactive"}>{driver.status === "active" ? "פעיל" : "לא פעיל"}</span>
             {canManageDrivers && <div className="driver-actions"><button title="עריכת נהג" onClick={()=>startEdit(driver)}><Pencil size={15}/></button><button disabled={busy} onClick={()=>toggleStatus(driver)}>{driver.status === "active" ? "השבתה" : "הפעלה"}</button></div>}
