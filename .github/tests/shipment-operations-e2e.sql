@@ -110,8 +110,10 @@ begin
  -- A vehicle cannot be moved into maintenance while an open shipment still uses it.
  rejected:=false;
  begin
+  set constraints vehicles_active_work_status_consistency immediate;
   update public.vehicles v set status='maintenance'
   where v.id=shipment_test_block.vehicle_id and v.fleet_id=shipment_test_block.fleet_id;
+  set constraints vehicles_active_work_status_consistency deferred;
  exception when others then
   get stacked diagnostics msg=message_text;
   rejected:=msg ilike '%open shipment%';
