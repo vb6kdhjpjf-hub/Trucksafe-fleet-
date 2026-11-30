@@ -121,6 +121,43 @@ begin
   shipment_lines,shipment_stops,shipment_key
  );
 
+ -- The vehicle is exclusively reserved by the open shipment across workflows.
+ rejected:=false;
+ begin
+  insert into public.tasks(fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+  values(shipment_test_block.fleet_id,'Task conflicts with shipment',shipment_test_block.other_driver_id,
+    shipment_test_block.vehicle_id,'assigned',shipment_test_block.owner_id);
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%open shipment%';
+ end;
+ if not rejected then raise exception 'Task assignment was allowed to reserve a vehicle already used by an open shipment'; end if;
+
+ rejected:=false;
+ begin
+  insert into public.trips(fleet_id,driver_id,vehicle_id,status)
+  values(shipment_test_block.fleet_id,shipment_test_block.other_driver_id,shipment_test_block.vehicle_id,'planned');
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%open shipment%';
+ end;
+ if not rejected then raise exception 'Trip creation was allowed to reserve a vehicle already used by an open shipment'; end if;
+
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   shipment_test_block.fleet_id,'לקוח נוסף','PO-OVERLAP','DEL-OVERLAP',shipment_scheduled_at,
+   shipment_test_block.other_driver_id,shipment_test_block.vehicle_id,'',
+   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000017'::uuid
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%another open shipment%';
+ end;
+ if not rejected then raise exception 'Second open shipment was allowed to reserve an already assigned vehicle'; end if;
+ insert into pg_temp.shipment_test_results
+ values('shipment, task and trip workflows cannot reserve the same vehicle concurrently','PASS');
+
  -- Reassignment is manager-only, atomic, and preserves before/after history.
  perform public.reassign_shipment_vehicle(
   shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,
@@ -296,7 +333,7 @@ begin
  update public.fleet_members set role='driver'
  where public.fleet_members.fleet_id=shipment_test_block.fleet_id and public.fleet_members.user_id=shipment_test_block.driver_user_id;
  distinct_shipment_id:=public.create_shipment(
-  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
+  fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,null,'',
   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000011'::uuid
  );
  if distinct_shipment_id=shipment_id then raise exception 'A different shipment idempotency key did not create a distinct shipment'; end if;
