@@ -221,7 +221,7 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
       </div>
       {gps&&<small>נשמר: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)} · {new Date(gps.capturedAt).toLocaleString("he-IL")}</small>}
     </div>
-    <label>תמונות מסירה (לא חובה)<input disabled={attemptLocked} type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e=>{const files=Array.from(e.target.files||[]);if(files.length>8){setPhotos([]);notify("אפשר לבחור עד 8 תמונות לאישור מסירה. הבחירה הקודמת נוקתה.","error");e.target.value="";return;}setPhotos(files);}}/></label>
+    <label>תמונות מסירה (לא חובה)<input disabled={attemptLocked} type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e=>{const files=Array.from(e.target.files||[]);const issue=validateDeliveryPhotoFiles(files);if(issue){const messages={too_many:"אפשר לצרף עד 8 תמונות לאישור מסירה.",invalid_file:"אפשר לצרף רק PNG, JPG או WEBP, עד 10MB לכל תמונה.",total_too_large:"הנפח הכולל של התמונות לאישור אחד מוגבל ל־40MB. אפשר לבחור פחות תמונות או להקטין אותן.",invalid_selection:"בחירת התמונות אינה תקינה."};setPhotos([]);notify(messages[issue]||messages.invalid_selection,"error");e.target.value="";return;}setPhotos(files);}}/></label>
     <small>עד 8 תמונות, 10MB לכל תמונה ועד 40MB בסך הכול. פורמטים: PNG, JPG או WEBP.</small>
     {photos.length>0&&<small>{photos.length} תמונות נבחרו · {(photos.reduce((total,file)=>total+file.size,0)/1024/1024).toFixed(1)}MB</small>}
     {attemptLocked&&<small>פרטי הניסיון נעולים כדי לאפשר ניסיון חוזר בטוח ללא שינוי נתוני המסירה.</small>}
