@@ -32,8 +32,8 @@ export default function TripHistoryPage() {
       if (tripError) { setError("לא ניתן לטעון היסטוריית נסיעות: " + tripError.message); return; }
       const rows = await Promise.all((data || []).map(async trip => {
         const [driverResult, vehicleResult] = await Promise.all([
-          supabase.from("drivers").select("full_name").eq("id", trip.driver_id).maybeSingle(),
-          supabase.from("vehicles").select("registration_number").eq("id", trip.vehicle_id).maybeSingle()
+          supabase.from("drivers").select("full_name").eq("id", trip.driver_id).eq("fleet_id", id).maybeSingle(),
+          supabase.from("vehicles").select("registration_number").eq("id", trip.vehicle_id).eq("fleet_id", id).maybeSingle()
         ]);
         if (driverResult.error || vehicleResult.error) throw driverResult.error || vehicleResult.error;
         return { ...trip, driverName: driverResult.data?.full_name || "לא צוין", vehicleName: vehicleResult.data?.registration_number || "לא צוין" };
@@ -118,7 +118,7 @@ export default function TripHistoryPage() {
     }
   }
 
-  const date = value => value ? new Date(value).toLocaleString("he-IL") : "—";
+  const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>עד 100 הנסיעות האחרונות, כולל מסלולי GPS שנשמרו</p></div>
