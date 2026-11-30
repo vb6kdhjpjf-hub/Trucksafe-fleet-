@@ -6,6 +6,7 @@ BEGIN;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 \ir ../../supabase/migrations/20261130210000_revalidate_task_driver_on_assignment_activation.sql
+\ir ../../supabase/migrations/20261130220000_prevent_task_cancellation_during_trip.sql
 
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
@@ -210,6 +211,28 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Started task assignment changed after rejected reassignment';
   END IF;
+
+  -- A task cannot be cancelled while its linked trip is planned or active,
+  -- even if a direct database update bypasses the client-side precheck.
+  INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+  VALUES ('bb000000-0000-4000-8000-000000000001','Trip cancellation guard',
+    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','assigned',
+    'ba000000-0000-4000-8000-000000000001')
+  RETURNING id INTO activation_task;
+  UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
+  INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
+  VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
+    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','active');
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET status = %L WHERE id = %L','cancelled',activation_task),
+    'task cancellation while its linked trip is active');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tasks WHERE id=activation_task AND status='in_progress'
+  ) THEN
+    RAISE EXCEPTION 'Rejected task cancellation changed the task status';
+  END IF;
+  INSERT INTO pg_temp.assert_assignment_rejected
+  SELECT 'unused' WHERE false;
 
   -- Completion must preserve the same audit trail as an in-progress task.
   UPDATE public.tasks SET status = 'completed' WHERE id = valid_task;
