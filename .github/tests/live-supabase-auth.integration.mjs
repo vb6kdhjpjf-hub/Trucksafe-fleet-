@@ -780,6 +780,33 @@ async function assertBrowserWorkspaceAccess({
           throw new Error("Responsive layout overflow or viewport configuration on " + path +
             " at " + viewport.width + "px: " + JSON.stringify(layout));
         }
+        const unnamedFields = await ownerPage.locator("input, select, textarea").evaluateAll(elements =>
+          elements.filter(element => {
+            const style = window.getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            const visible = style.display !== "none" && style.visibility !== "hidden" &&
+              rect.width > 0 && rect.height > 0 && !element.disabled;
+            if (!visible || element.type === "hidden" || element.type === "submit" ||
+                element.type === "button" || element.type === "reset") return false;
+            const id = element.id;
+            const hasLabel = id && Boolean(document.querySelector('label[for="' + CSS.escape(id) + '"]'));
+            const wrappedByLabel = Boolean(element.closest("label"));
+            const labelledBy = element.getAttribute("aria-labelledby");
+            const hasAriaLabel = Boolean(element.getAttribute("aria-label")?.trim());
+            const hasTitle = Boolean(element.getAttribute("title")?.trim());
+            const hasPlaceholder = Boolean(element.getAttribute("placeholder")?.trim());
+            return !(hasLabel || wrappedByLabel || labelledBy || hasAriaLabel || hasTitle || hasPlaceholder);
+          }).map(element => ({
+            tag: element.tagName.toLowerCase(),
+            type: element.getAttribute("type") || null,
+            name: element.getAttribute("name") || null,
+            id: element.id || null
+          }))
+        );
+        if (unnamedFields.length) {
+          throw new Error("Visible form controls lack accessible names on " + path +
+            " at " + viewport.width + "px: " + JSON.stringify(unnamedFields.slice(0, 12)));
+        }
       }
     }
     if (pageErrors.length) {
