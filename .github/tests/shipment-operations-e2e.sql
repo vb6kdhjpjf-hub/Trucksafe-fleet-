@@ -62,6 +62,40 @@ begin
  if not rejected then raise exception 'Shipment accepted a driver with an expired licence'; end if;
  insert into pg_temp.shipment_test_results values('shipment rejects an expired driver licence at the database boundary','PASS');
 
+ -- A licence that expires today remains valid for the Israel-local calendar day.
+ update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date
+  where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח לדוגמה','PO-EXPIRY-TODAY','DEL-EXPIRY-TODAY',shipment_scheduled_at,driver_id,vehicle_id,'',
+   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000013'::uuid
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=true;
+ end;
+ if rejected then raise exception 'Shipment rejected a licence that expires today in Israel'; end if;
+ insert into pg_temp.shipment_test_results values('shipment accepts a licence valid through the Israel-local expiry date','PASS');
+
+ -- A missing expiry is unknown, not an unlimited licence.
+ update public.drivers set license_expires_at=NULL
+  where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח לדוגמה','PO-MISSING-EXPIRY','DEL-MISSING-EXPIRY',shipment_scheduled_at,driver_id,vehicle_id,'',
+   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000014'::uuid
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%missing or expired%';
+ end;
+ update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
+  where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
+ if not rejected then raise exception 'Shipment accepted a driver with no licence expiry date'; end if;
+ insert into pg_temp.shipment_test_results values('shipment rejects a driver with a missing licence expiry date','PASS');
+
  shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
