@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { getSavedTruckRoutingProfile } from "../../lib/truck-routing-profile.mjs";
 import { assessVehicleDocumentCompliance, getIsraelCalendarDate } from "../../lib/vehicle-document-compliance.mjs";
 import { formatRejectedRouteMessages } from "../../lib/truck-route-rejection.mjs";
+import { decodeFlexiblePolyline } from "../../lib/flexible-polyline.mjs";
 import { ArrowRight, MapPin, Navigation, Route, ShieldAlert, Truck } from "lucide-react";
 
 const initial = {
@@ -15,44 +16,6 @@ const initial = {
   weightPerAxleKg: "",
   originCoordinates: null
 };
-
-function decodeUnsigned(encoded, state) {
-  let result = 0;
-  let shift = 0;
-  let byte;
-  do {
-    byte = encoded.charCodeAt(state.index++) - 63;
-    result += (byte & 0x1f) * (2 ** shift);
-    shift += 5;
-  } while (byte >= 0x20 && state.index < encoded.length);
-  return result;
-}
-
-function decodeSigned(value) {
-  return value & 1 ? ~(value >> 1) : value >> 1;
-}
-
-function decodeFlexiblePolyline(encoded) {
-  if (!encoded) return [];
-  const state = { index: 0 };
-  const version = decodeUnsigned(encoded, state);
-  if (version !== 1) return [];
-  const precision = decodeUnsigned(encoded, state);
-  const thirdDimension = decodeUnsigned(encoded, state);
-  decodeUnsigned(encoded, state);
-  const factor = 10 ** precision;
-  let lat = 0;
-  let lng = 0;
-  let z = 0;
-  const points = [];
-  while (state.index < encoded.length) {
-    lat += decodeSigned(decodeUnsigned(encoded, state));
-    lng += decodeSigned(decodeUnsigned(encoded, state));
-    if (thirdDimension) z += decodeSigned(decodeUnsigned(encoded, state));
-    points.push([lat / factor, lng / factor]);
-  }
-  return points;
-}
 
 function formatDistance(meters) {
   if (!Number.isFinite(meters) || meters <= 0) return "—";
@@ -167,8 +130,13 @@ export default function TruckRoutingPage() {
     });
     loadLeaflet().then(L => {
       if (cancelled || !mapElement.current) return;
-      const points = result.sections.flatMap(section => decodeFlexiblePolyline(section.polyline));
-      if (!points.length) return;
+      const sections = Array.isArray(result.sections) ? result.sections : [];
+      const decodedSections = sections.map(section => decodeFlexiblePolyline(section?.polyline));
+      if (!decodedSections.length || decodedSections.some(points => points.length < 2)) {
+        setMapMessage("המסלול חושב, אך נתוני המפה שהתקבלו אינם תקינים. אפשר לעיין בהוראות הנסיעה ולבדוק שוב.");
+        return;
+      }
+      const points = decodedSections.flat();
       map = L.map(mapElement.current, { scrollWheelZoom: false }).setView(points[0], 8);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
