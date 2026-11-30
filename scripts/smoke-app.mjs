@@ -77,7 +77,7 @@ try {
   ];
   for (const path of operationalPages) {
     const response = await check("operational page " + path, path, undefined, 200);
-    assert.match(response.headers.get("content-type") || "", /text\\/html/i,
+    assert.ok((response.headers.get("content-type") || "").includes("text/html"),
       "operational page " + path + " must return HTML");
   }
 
