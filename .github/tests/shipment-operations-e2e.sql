@@ -1,5 +1,6 @@
 -- Rollback-only shipment and unit-safe cargo operation tests. Test project only.
 begin;
+\\ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -43,6 +44,24 @@ begin
  values(fleet_id,other_driver_user_id,'driver') on conflict do nothing;
  insert into public.vehicles(id,fleet_id,registration_number,make,model)
  values(vehicle_id,fleet_id,'CI-SHIPMENT-VEHICLE','Synthetic','Shipment Assignment Fixture');
+ -- The database must reject an expired licence even when the UI is bypassed.
+ update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
+  where id=driver_id and fleet_id=fleet_id;
+ rejected:=false;
+ begin
+  perform public.create_shipment(
+   fleet_id,'לקוח לדוגמה','PO-EXPIRED-DRIVER','DEL-EXPIRED-DRIVER',shipment_scheduled_at,driver_id,vehicle_id,'',
+   shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000012'::uuid
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%missing or expired%';
+ end;
+ update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
+  where id=driver_id and fleet_id=fleet_id;
+ if not rejected then raise exception 'Shipment accepted a driver with an expired licence'; end if;
+ insert into pg_temp.shipment_test_results values('shipment rejects an expired driver licence at the database boundary','PASS');
+
  shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
