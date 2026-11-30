@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 const kmBetween = (a, b) => {
@@ -135,12 +136,14 @@ export default function ReportsPage() {
   const maintenanceSpend = filteredMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0);
   const maintenanceByVehicle = vehicles.map(v=>({ ...v, spend: filteredMaintenance.filter(r=>r.vehicle_id===v.id).reduce((sum,r)=>sum+Number(r.cost||0),0), jobs: filteredMaintenance.filter(r=>r.vehicle_id===v.id).length })).filter(v=>v.jobs).sort((a,b)=>b.spend-a.spend);
   const monthlySnapshot = Array.from({length:6},(_,i)=>{
-    const d=new Date(); d.setDate(1); d.setHours(0,0,0,0); d.setMonth(d.getMonth()-(5-i));
-    const key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+    const israelToday = getIsraelCalendarDate().split("-").map(Number);
+    const d = new Date(Date.UTC(israelToday[0], israelToday[1] - 1, 15, 12));
+    d.setUTCMonth(d.getUTCMonth() - (5 - i));
+    const key = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
     const monthTrips=trips.filter(t=>t.started_at && t.started_at.slice(0,7)===key && (driverFilter==="all"||t.driver_id===driverFilter) && (vehicleFilter==="all"||t.vehicle_id===vehicleFilter));
     const monthMaintenance=maintenance.filter(r=>(r.completed_at||r.scheduled_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
     const monthIncidents=incidents.filter(r=>(r.reported_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
-    return {key,label:d.toLocaleDateString("he-IL",{month:"short",year:"2-digit"}),trips:monthTrips.length,km:monthTrips.reduce((sum,t)=>sum+(t.km||0),0),spend:monthMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0),incidents:monthIncidents.length};
+    return {key,label:new Intl.DateTimeFormat("he-IL",{month:"short",year:"2-digit",timeZone:"Asia/Jerusalem"}).format(d),trips:monthTrips.length,km:monthTrips.reduce((sum,t)=>sum+(t.km||0),0),spend:monthMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0),incidents:monthIncidents.length};
   });
   const currentMonth = monthlySnapshot[5];
   const previousMonth = monthlySnapshot[4];
@@ -152,7 +155,7 @@ export default function ReportsPage() {
   const withDistance = filtered.filter(t => t.km != null).length;
   const byDriver = drivers.map(d => ({ ...d, count: filtered.filter(t => t.driver_id === d.id).length, km: filtered.filter(t => t.driver_id === d.id).reduce((s,t)=>s+(t.km||0),0) })).filter(d => d.count).sort((a,b)=>b.km-a.km);
   const byVehicle = vehicles.map(v => ({ ...v, count: filtered.filter(t => t.vehicle_id === v.id).length, km: filtered.filter(t => t.vehicle_id === v.id).reduce((s,t)=>s+(t.km||0),0) })).filter(v => v.count).sort((a,b)=>b.km-a.km);
-  const date = v => v ? new Date(v).toLocaleDateString("he-IL") : "—";
+  const date = v => v ? new Date(v).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   function exportCsv() {
     const headers = ["סוג רשומה", "תאריך", "תאריך סיום", "נהג", "מספר רכב", "סטטוס", "חומרה", "סוג טיפול או אירוע", "תיאור", "עלות בש״ח", "מרחק משוער בק״מ", "משך בדקות", "נקודות GPS", "מוצא", "יעד"];
     const tripRows = filtered.map(t => [
@@ -181,7 +184,7 @@ export default function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "trucksafe-fleet-report-" + new Date().toISOString().slice(0, 10) + ".csv";
+    link.download = "trucksafe-fleet-report-" + getIsraelCalendarDate() + ".csv";
     document.body.appendChild(link);
     link.click();
     link.remove();
