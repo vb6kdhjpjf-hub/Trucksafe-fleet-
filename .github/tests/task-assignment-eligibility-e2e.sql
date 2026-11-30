@@ -3,6 +3,7 @@
 BEGIN;
 
 \ir ../../supabase/migrations/20261118194500_guard_task_assignment_eligibility.sql
+\ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
@@ -52,6 +53,7 @@ $assignment_guard$;
 DO $test$
 DECLARE
   valid_task uuid;
+  daily_plan_id uuid := 'be000000-0000-4000-8000-000000000001';
 BEGIN
   -- The trigger intentionally allows fleet managers to advance task state.
   -- Bind the owner fixture as a real authenticated fleet member for these writes.
@@ -177,6 +179,32 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Completed task assignment changed after rejected reassignment';
   END IF;
+
+  -- Once a daily work plan is active, new task reservations and trips
+  -- must not claim the same vehicle through another workflow.
+  INSERT INTO public.daily_work_plans(
+    id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,
+    registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
+    current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
+  ) VALUES(
+    daily_plan_id,'bb000000-0000-4000-8000-000000000001',current_date,
+    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000001',
+    'active',9000,26000,10000,20000,8000,now(),'weighbridge_ticket','TASK-CROSS-WORKFLOW',
+    'ba000000-0000-4000-8000-000000000001'
+  );
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+      VALUES ('bb000000-0000-4000-8000-000000000001','Task during active daily plan',
+        'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000001','assigned',
+        'ba000000-0000-4000-8000-000000000001')$sql$,
+    'task assignment while vehicle has active daily plan');
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status) VALUES (%L,%L,%L,%L,%L)',
+      'bb000000-0000-4000-8000-000000000001',valid_task,
+      'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000001','active'),
+    'trip start while vehicle has active daily plan');
 END
 $test$;
 
