@@ -94,6 +94,29 @@ function extractAuthFixtureRows(sql) {
   return { directivePattern, rows };
 }
 
+async function createDisposableAuthUser(admin, payload) {
+  const retryDelays = [1000, 2000, 4000, 8000, 15000, 20000, 20000];
+  let lastError = null;
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    const result = await admin.auth.admin.createUser(payload);
+    if (!result.error && result.data?.user?.id) return result;
+    lastError = result.error || new Error("Auth Admin API returned no user.");
+    const status = Number(lastError.status || 0);
+    const retryable = status === 429 || status >= 500;
+    if (!retryable || attempt === retryDelays.length) break;
+    await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+  }
+
+  const status = Number(lastError?.status || 0);
+  const code = typeof lastError?.code === "string" ? lastError.code : "unknown";
+  const message = typeof lastError?.message === "string"
+    ? lastError.message.replace(/[\\r\\n]+/g, " ").slice(0, 240)
+    : "No diagnostic message returned.";
+  throw new Error(
+    `Supabase Auth Admin API could not create a disposable Test fixture user (status=${status || "unknown"}, code=${code}): ${message}`
+  );
+}
+
 async function prepareSqlFixtures(sql, file, admin, createdUsers) {
   const { directivePattern, rows } = extractAuthFixtureRows(sql);
   if (rows.length === 0) return sql;
@@ -104,7 +127,7 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
     if (!localPart || !domain) throw new Error("Invalid email in SQL fixture definition.");
     const email = `${localPart}-${randomUUID()}@${domain}`;
     const password = randomBytes(36).toString("base64url");
-    const { data, error } = await admin.auth.admin.createUser({
+    const { data } = await createDisposableAuthUser(admin, {
       email,
       password,
       email_confirm: true,
@@ -113,9 +136,6 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
         fixture_file: path.basename(file)
       }
     });
-    if (error || !data?.user?.id) {
-      throw new Error("Supabase Auth Admin API could not create a disposable Test fixture user.");
-    }
     createdUsers.push(data.user.id);
 
     if (row.identity.startsWith("'")) {
