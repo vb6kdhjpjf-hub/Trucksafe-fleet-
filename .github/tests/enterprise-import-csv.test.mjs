@@ -42,3 +42,7 @@ test("ignores blank lines and rejects empty or unsupported input", () => {
   assert.equal(parseEnterpriseCsv("a|b\n1|2", { delimiter: "|" }).error, "unsupported_delimiter");
   assert.equal(parseEnterpriseCsv("a,b\n\n1,2").rows.length, 1);
 });
+
+test("rejects quotes embedded in unquoted fields", () => {
+  assert.equal(parseEnterpriseCsv('name,notes\\nDa"na,hello').error, "quote_in_unquoted_field");
+});
