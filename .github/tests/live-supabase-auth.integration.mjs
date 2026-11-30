@@ -691,6 +691,34 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("Fleet owner lost the shipment-management action after page reload.");
     }
 
+    // Exercise the real create form without mutating the database: submit an
+    // intentionally mismatched stop allocation and assert client validation
+    // blocks the RPC. This protects against accidental partial shipments.
+    await ownerPage.getByRole("button", { name: /משלוח חדש/ }).click();
+    const createForm = ownerPage.locator("form.fleet-panel").filter({
+      has: ownerPage.getByRole("heading", { name: "יצירת משלוח" })
+    });
+    await createForm.waitFor({ state: "visible", timeout: 10000 });
+    await createForm.getByLabel("שם לקוח / נקודת אספקה").fill("CI validation-only shipment");
+    await createForm.getByLabel("תיאור פריט").fill("CI validation-only cargo");
+    await createForm.getByLabel("כמות כוללת").fill("10");
+    await createForm.getByLabel("כתובת / נקודת פריקה").fill("CI validation-only stop");
+    await createForm.locator('input[placeholder="כמות בתחנה"]').fill("5");
+    const createShipmentRpcRequests = [];
+    ownerPage.on("request", request => {
+      if (request.url().includes("/rest/v1/rpc/create_shipment")) {
+        createShipmentRpcRequests.push(request.url());
+      }
+    });
+    await createForm.getByRole("button", { name: "שמירת משלוח" }).click();
+    await ownerPage.getByText(/החלוקה בין התחנות חייבת להיות שווה לכמות הכוללת בפריט/).waitFor({
+      state: "visible", timeout: 10000
+    });
+    assert.equal(createShipmentRpcRequests.length, 0,
+      "Invalid shipment allocation must be rejected before the create_shipment RPC.");
+    await createForm.getByRole("button", { name: "ביטול" }).click();
+    await createForm.waitFor({ state: "hidden", timeout: 10000 });
+
     // Assigned driver: the same shipment is visible, but the create action is
     // not exposed to a driver role.
     const driverBrowser = await loginFixture(driver, "driver");
