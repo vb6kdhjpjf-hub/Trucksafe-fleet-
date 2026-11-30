@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getSavedTruckRoutingProfile } from "../../lib/truck-routing-profile.mjs";
 import { assessVehicleDocumentCompliance, getIsraelCalendarDate } from "../../lib/vehicle-document-compliance.mjs";
 import { formatRejectedRouteMessages } from "../../lib/truck-route-rejection.mjs";
@@ -77,9 +78,26 @@ export default function TruckRoutingPage() {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
+      // Match every other fleet screen: verify the current user and require one
+      // supported fleet membership before exposing any vehicle data.
+      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(
+        supabase,
+        data.session.user.id
+      );
+      if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
+      if (workspaceError) {
+        setMessage(workspaceError.code === "MULTIPLE_FLEETS"
+          ? "לחשבון משויכים כמה ציים. יש לבחור צי אחד לפני תכנון מסלול."
+          : workspaceError.code === "NO_FLEET" || workspaceError.code === "AUTH_REQUIRED"
+            ? "נדרשת חברות מאומתת בצי כדי להשתמש בניווט."
+            : "לא ניתן לאמת את סביבת הצי. נסה להתחבר מחדש.");
+        setLoading(false);
+        return;
+      }
       const { data: vehicleRows, error: vehicleError } = await supabase
         .from("vehicles")
         .select("id,registration_number,make,model,status,is_demo,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path,registration_verified_at,registration_verified_by,routing_vehicle_type,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg")
+        .eq("fleet_id", workspace.fleet.id)
         .in("status", ["available", "assigned"])
         .order("registration_number", { ascending: true });
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
