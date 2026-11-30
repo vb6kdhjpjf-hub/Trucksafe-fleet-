@@ -348,18 +348,23 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('same-fleet dispatcher can activate a verified daily work plan','PASS');
 
-  -- The active-plan guard must block maintenance even when no shipment is open.
+  -- Use the privileged rollback-only fixture role so RLS does not turn the
+  -- UPDATE into a silent zero-row no-op before the constraint trigger runs.
+  perform set_config('request.jwt.claim.role','service_role',true);
   rejected := false;
   begin
     set constraints vehicles_active_work_status_consistency immediate;
     update public.vehicles
        set status='maintenance'
-     where id=vehicle_id and fleet_id=test_block.fleet_id;
+     where public.vehicles.id=test_block.vehicle_id
+       and public.vehicles.fleet_id=test_block.fleet_id;
+    if not found then raise exception 'Daily-plan maintenance fixture did not update its vehicle'; end if;
     set constraints vehicles_active_work_status_consistency deferred;
   exception when others then
     get stacked diagnostics msg = message_text;
     rejected := msg ilike '%active daily work plan%';
   end;
+  perform set_config('request.jwt.claim.role','authenticated',true);
   if not rejected then
     raise exception 'Vehicle entered maintenance while an active daily work plan still referenced it';
   end if;
