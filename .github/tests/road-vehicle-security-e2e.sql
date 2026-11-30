@@ -219,6 +219,7 @@ declare
   incident_id uuid := '11000000-0000-4000-8000-000000000051';
   maintenance_id uuid := '33000000-0000-4000-8000-000000000051';
   restriction_id uuid;
+  dispatcher_restriction_id uuid;
   height_restriction_id uuid;
   message_text_value text;
   status_value text;
@@ -311,6 +312,36 @@ begin
   end if;
   insert into pg_temp.road_vehicle_security_results
   values('owner verifies official road restriction','PASS','Owner review accepted; verifier and timestamps were assigned by the database');
+
+  -- Dispatchers may submit unverified restrictions, but cannot make review decisions.
+  perform set_config('request.jwt.claim.sub',dispatcher_id::text,true);
+  insert into public.road_restrictions(
+    fleet_id,road_name,restriction_type,latitude,longitude,country_code,
+    source_type,source_name,source_url,verification_status
+  ) values (
+    fleet_id,'CI Dispatcher Report','closed',32.81,35.51,'IL',
+    'fleet_report','Dispatcher report','https://example.invalid/report','unverified'
+  ) returning id into dispatcher_restriction_id;
+
+  if (select verification_status from public.road_restrictions where id=dispatcher_restriction_id) <> 'unverified' then
+    raise exception 'Dispatcher-created restriction must remain unverified';
+  end if;
+
+  begin
+    update public.road_restrictions
+    set verification_status='verified',
+        verification_note='Dispatcher must not be able to verify this restriction'
+    where id=dispatcher_restriction_id;
+    raise exception 'Dispatcher unexpectedly verified a road restriction';
+  exception when others then
+    if SQLERRM = 'Dispatcher unexpectedly verified a road restriction' then
+      raise;
+    end if;
+  end;
+
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  insert into pg_temp.road_vehicle_security_results
+  values('dispatcher can submit but cannot verify road restrictions','PASS','New records remain unverified and only owners/managers can approve');
 
   -- Height restrictions require per-lane, per-direction physical survey evidence.
   insert into public.road_restrictions(
