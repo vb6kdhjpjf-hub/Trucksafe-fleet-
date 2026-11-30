@@ -6,7 +6,7 @@ export const metadata = {
 };
 
 export default function RoadRestrictionSourcesPage() {
-  return <main dir="rtl" style={{ maxWidth: 960, margin: "0 auto", padding: 24, color: "#172338" }}>
+  return <main dir="rtl" style={{ maxWidth: 960, margin: "0 auto", padding: 24, color: "#172338", overflowWrap: "anywhere" }}>
     <a href="/road-restrictions" style={{ color: "#315bd6", textDecoration: "none" }}>← חזרה למגבלות דרך</a>
     <header style={{ margin: "20px 0" }}>
       <h1 style={{ marginBottom: 8 }}>מקורות מידע ואימות</h1>
