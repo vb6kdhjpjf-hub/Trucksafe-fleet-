@@ -247,6 +247,7 @@ export default function TruckRoutingPage() {
     setSelectedVehicleId(vehicleId);
     setForm(current => ({ ...current, currentWeightKg: "", weightPerAxleKg: "" }));
     setResult(null);
+    setMapMessage("");
   }
 
   function useCurrentLocation() {
@@ -294,6 +295,7 @@ export default function TruckRoutingPage() {
     setBusy(true);
     setMessage("");
     setResult(null);
+    setMapMessage("");
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (authGeneration !== authGenerationRef.current) return;
