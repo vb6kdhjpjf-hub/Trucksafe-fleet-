@@ -58,6 +58,7 @@ DO $test$
 DECLARE
   valid_task uuid;
   activation_task uuid;
+  trip_id uuid;
   daily_plan_id uuid := 'be000000-0000-4000-8000-000000000001';
 BEGIN
   -- The trigger intentionally allows fleet managers to advance task state.
@@ -222,7 +223,12 @@ BEGIN
   UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
   INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
   VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
-    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','active');
+    'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','planned')
+  RETURNING id INTO trip_id;
+  PERFORM pg_temp.assert_assignment_rejected(
+    format('UPDATE public.tasks SET status = %L WHERE id = %L','cancelled',activation_task),
+    'task cancellation while its linked trip is planned');
+  UPDATE public.trips SET status='active' WHERE id=trip_id;
   PERFORM pg_temp.assert_assignment_rejected(
     format('UPDATE public.tasks SET status = %L WHERE id = %L','cancelled',activation_task),
     'task cancellation while its linked trip is active');
