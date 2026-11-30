@@ -6,7 +6,7 @@ function encodeUnsigned(value) {
   let remaining = value;
   let output = "";
   while (remaining > 0x1f) {
-    output += String.fromCharCode((remaining & 0x1f) | 0x20 | 63);
+    output += String.fromCharCode(((remaining & 0x1f) | 0x20) + 63);
     remaining = Math.floor(remaining / 32);
   }
   return output + String.fromCharCode(remaining + 63);
