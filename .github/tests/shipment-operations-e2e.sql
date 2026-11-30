@@ -169,8 +169,8 @@ begin
     registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
     current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
   ) values(
-    fleet_id,current_date,other_driver_id,vehicle2_id,'active',9000,
-    26000,10000,20000,8000,now(),'weighbridge_ticket','CI-DAILY-PLAN-RESERVATION',owner_id
+    shipment_test_block.fleet_id,current_date,shipment_test_block.other_driver_id,shipment_test_block.vehicle2_id,'active',9000,
+    26000,10000,20000,8000,now(),'weighbridge_ticket','CI-DAILY-PLAN-RESERVATION',shipment_test_block.owner_id
   );
   rejected:=false;
   begin
