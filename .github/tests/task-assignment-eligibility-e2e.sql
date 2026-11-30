@@ -18,6 +18,7 @@ VALUES
  ('bc000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','Inactive driver','off_duty',(now() at time zone 'Asia/Jerusalem')::date + 30),
  ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver','active',(now() at time zone 'Asia/Jerusalem')::date - 1),
  ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver','active',NULL),
+ ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
  ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
 
 INSERT INTO public.vehicles (id, fleet_id, registration_number, status, is_demo)
@@ -64,6 +65,11 @@ BEGIN
 
   INSERT INTO public.tasks (fleet_id,title,status)
   VALUES ('bb000000-0000-4000-8000-000000000001','Valid unassigned task','pending');
+
+  -- A licence remains valid through its Israel-local expiry date, inclusive.
+  INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status)
+  VALUES ('bb000000-0000-4000-8000-000000000001','Licence expires today',
+    'bc000000-0000-4000-8000-000000000005','bd000000-0000-4000-8000-000000000001','assigned');
 
   PERFORM pg_temp.assert_assignment_rejected(
     $sql$INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,status)
