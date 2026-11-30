@@ -123,8 +123,8 @@ begin
 
  rejected:=false;
  begin
-  update public.shipments set assigned_vehicle_id='c2000000-0000-4000-8000-000000000010'::uuid
-  where id=shipment_id and fleet_id=fleet_id;
+  update public.shipments s set assigned_vehicle_id='c2000000-0000-4000-8000-000000000010'::uuid
+  where s.id=shipment_id and s.fleet_id=shipment_test_block.fleet_id;
  exception when others then
   get stacked diagnostics msg=message_text;
   rejected:=msg ilike '%Demo vehicles cannot be assigned%';
@@ -134,8 +134,8 @@ begin
 
  rejected:=false;
  begin
-  update public.shipments set assigned_vehicle_id='c2000000-0000-4000-8000-000000000011'::uuid
-  where id=shipment_id and fleet_id=fleet_id;
+  update public.shipments s set assigned_vehicle_id='c2000000-0000-4000-8000-000000000011'::uuid
+  where s.id=shipment_id and s.fleet_id=shipment_test_block.fleet_id;
  exception when others then
   get stacked diagnostics msg=message_text;
   rejected:=msg ilike '%not available%';
