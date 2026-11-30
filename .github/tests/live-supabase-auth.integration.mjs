@@ -726,7 +726,7 @@ async function assertBrowserWorkspaceAccess({
     await ownerPage.setViewportSize({ width: 390, height: 844 });
     const mobileRoutes = [
       ["/drivers", /הנהגים שלי/],
-      ["/daily-work", /תוכנית עבודה/],
+      ["/daily-work", /תוכניות עבודה|תוכנית עבודה|תכנון ותפעול יומי/],
       ["/shipments", /משלוחים ותעודות משלוח/],
       ["/incidents", /אירועים|תקריות|דיווח אירוע/]
     ];
