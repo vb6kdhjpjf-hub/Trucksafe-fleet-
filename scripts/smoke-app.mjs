@@ -55,6 +55,32 @@ try {
   const html = await home.text();
   assert.match(html, /TruckSafe|משאיות|צי/i, "dashboard shell did not render expected app content");
 
+  // Verify every operational page is routable in the isolated, unauthenticated
+  // smoke environment. This checks HTTP availability only, not authenticated
+  // workflows or the correctness of fleet data.
+  const operationalPages = [
+    "/drivers",
+    "/daily-work",
+    "/shipments",
+    "/incidents",
+    "/maintenance",
+    "/road-restrictions",
+    "/road-restrictions/sources",
+    "/routing",
+    "/special-equipment",
+    "/tasks",
+    "/daily-report",
+    "/history",
+    "/imports",
+    "/map",
+    "/reports",
+  ];
+  for (const path of operationalPages) {
+    const response = await check("operational page " + path, path, undefined, 200);
+    assert.match(response.headers.get("content-type") || "", /text\\/html/i,
+      "operational page " + path + " must return HTML");
+  }
+
   const readiness = await check("truck route readiness", "/api/truck-route", undefined, 200);
   const readinessBody = await readiness.json();
   assert.equal(readinessBody.configured, false, "truck routing must remain disabled in smoke environment");
