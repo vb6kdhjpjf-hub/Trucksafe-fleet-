@@ -297,3 +297,29 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .delivery-print-photos figcaption{font-size:10px;color:#66758b;margin-top:4px}
 @media(max-width:640px){.delivery-print-photos>div{grid-template-columns:repeat(2,minmax(0,1fr))}.delivery-print-photos img{height:120px}}
 @media print{.delivery-print-photos{break-inside:avoid}.delivery-print-photos img{max-height:125px}}
+
+/* Mobile form ergonomics: prevent iOS focus zoom and improve touch targets */
+@media (max-width: 760px) {
+  .driver-form input,
+  .task-form input,
+  .task-form select,
+  .task-form textarea,
+  .task-actions select,
+  .maintenance-page input,
+  .maintenance-page select,
+  .maintenance-page textarea,
+  .daily-stop-editor input,
+  .daily-stop-editor select,
+  .daily-measurement-form input,
+  .daily-measurement-form select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .driver-form-actions button,
+  .driver-actions button,
+  .task-actions button,
+  .task-form button,
+  .maintenance-page button {
+    min-height: 44px;
+  }
+}
