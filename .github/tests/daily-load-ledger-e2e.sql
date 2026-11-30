@@ -344,7 +344,7 @@ begin
   -- A daily plan must not activate while an open shipment already reserves its vehicle.
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   insert into public.shipments(fleet_id,customer_name,status,assigned_vehicle_id,created_by)
-  values(fleet_id,'Cross-workflow shipment fixture','assigned',vehicle_id,owner_id);
+  values(fleet_id,'Cross-workflow shipment fixture','planned',vehicle_id,owner_id);
   rejected := false;
   begin
     perform public.activate_daily_work_plan(fleet_id,created_plan_id);
