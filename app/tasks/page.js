@@ -227,10 +227,10 @@ export default function TasksPage() {
     try {
       if (status === "cancelled") {
         const { data: activeTrip, error: activeTripError } = await supabase
-          .from("trips").select("id").eq("task_id", task.id).eq("status", "active").limit(1).maybeSingle();
+          .from("trips").select("id").eq("task_id", task.id).in("status", ["planned", "active"]).limit(1).maybeSingle();
         if (!isCurrentAuthSession(generation, requestingUserId)) return;
         if (activeTripError) { setMessage("לא ניתן לאמת אם קיימת נסיעה פעילה. נסה שוב לפני ביטול המשימה."); return; }
-        if (activeTrip) { setMessage("לא ניתן לבטל משימה בזמן שהנסיעה שלה פעילה. יש לסיים את הנסיעה תחילה."); return; }
+        if (activeTrip) { setMessage("לא ניתן לבטל משימה בזמן שהנסיעה שלה מתוכננת או פעילה. יש לבטל או לסיים את הנסיעה תחילה."); return; }
       }
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       const { error } = await supabase.from("tasks").update({ status }).eq("id", task.id).eq("fleet_id", fleet.id);
