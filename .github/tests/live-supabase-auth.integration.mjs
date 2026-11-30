@@ -802,6 +802,25 @@ async function assertBrowserWorkspaceAccess({
     const incidentForm = ownerPage.locator("form.driver-form");
     await incidentForm.waitFor({ state: "visible", timeout: 10000 });
     const incidentDescription = incidentForm.getByLabel("תיאור האירוע *");
+    const incidentPhotoInput = incidentForm.locator('input[type="file"]');
+    await incidentPhotoInput.setInputFiles({
+      name: "invalid-incident.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("not an image")
+    });
+    await ownerPage.getByText("אפשר לצרף JPG, PNG או WEBP עד 5MB.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(await incidentPhotoInput.evaluate(el => el.files.length), 0,
+      "An incident attachment with a non-image MIME type must be rejected and cleared.");
+    await incidentPhotoInput.setInputFiles({
+      name: "oversized-incident.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 1)
+    });
+    await ownerPage.getByText("אפשר לצרף JPG, PNG או WEBP עד 5MB.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(await incidentPhotoInput.evaluate(el => el.files.length), 0,
+      "An incident image larger than 5 MB must be rejected and cleared.");
     const incidentInsertRequests = [];
     ownerPage.on("request", request => {
       if (request.method() === "POST" && request.url().includes("/rest/v1/incidents")) {
