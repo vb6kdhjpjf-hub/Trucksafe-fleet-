@@ -510,10 +510,31 @@ begin
   or has_table_privilege('anon','private.create_request_idempotency','SELECT')
   or has_table_privilege('service_role','private.create_request_idempotency','SELECT')
   or has_function_privilege('anon','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE')
-  or not has_function_privilege('authenticated','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE') then
-  raise exception 'Shipment write privileges are not safely scoped';
+  or not has_function_privilege('authenticated','private.is_active_assigned_fleet_driver(uuid,uuid)','EXECUTE')
+  -- Vehicle reassignment audit is read-only to browser clients; only the RPC may append events.
+  or not has_table_privilege('authenticated','public.shipment_vehicle_assignment_events','SELECT')
+  or has_table_privilege('authenticated','public.shipment_vehicle_assignment_events','INSERT')
+  or has_table_privilege('authenticated','public.shipment_vehicle_assignment_events','UPDATE')
+  or has_table_privilege('authenticated','public.shipment_vehicle_assignment_events','DELETE')
+  or has_table_privilege('anon','public.shipment_vehicle_assignment_events','SELECT')
+  or has_table_privilege('anon','public.shipment_vehicle_assignment_events','INSERT')
+  or has_function_privilege('anon','public.reassign_shipment_vehicle(uuid,uuid,uuid,text)','EXECUTE')
+  or not has_function_privilege('authenticated','public.reassign_shipment_vehicle(uuid,uuid,uuid,text)','EXECUTE')
+  or not exists (
+    select 1 from pg_policies p
+    where p.schemaname='public'
+      and p.tablename='shipment_vehicle_assignment_events'
+      and p.policyname='shipment_vehicle_assignment_events_select_managers'
+      and p.cmd='SELECT'
+      and p.roles=array['authenticated']::name[]
+      and p.qual like '%private.has_fleet_role%'
+      and p.qual like '%owner%'
+      and p.qual like '%fleet_manager%'
+      and p.qual like '%dispatcher%'
+  ) then
+  raise exception 'Shipment write or vehicle audit privileges are not safely scoped';
  end if;
- insert into pg_temp.shipment_test_results values('shipment tables are read-only to browser clients and writes use authenticated RPCs','PASS');
+ insert into pg_temp.shipment_test_results values('shipment tables and vehicle audit history are read-only to browser clients; manager RPC is the only write path','PASS');
 
 end
 $test$;
