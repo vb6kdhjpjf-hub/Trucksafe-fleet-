@@ -92,6 +92,12 @@ begin
  if rejected then raise exception 'Shipment rejected a licence that expires today in Israel'; end if;
  insert into pg_temp.shipment_test_results values('shipment accepts a licence valid through the Israel-local expiry date','PASS');
 
+ -- Remove the isolated licence-date fixture so it does not reserve the vehicle
+ -- needed by the independent reassignment scenario below.
+ delete from public.shipments s
+ where s.fleet_id=shipment_test_block.fleet_id
+   and s.customer_reference='PO-EXPIRY-TODAY';
+
  -- A missing expiry is unknown, not an unlimited licence.
  update public.drivers set license_expires_at=NULL
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
