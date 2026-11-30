@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getIsraelCalendarDate, addIsraelCalendarDays, differenceInCalendarDays } from "../../lib/israel-date.mjs";
+import { getIsraelCalendarDate, addIsraelCalendarDays, differenceInCalendarDays, getIsraelCalendarDayRange } from "../../lib/israel-date.mjs";
 
 test("Israel calendar date changes at midnight in Israel, not UTC midnight", () => {
   assert.equal(getIsraelCalendarDate(new Date("2026-11-14T21:59:59.999Z")), "2026-11-14");
@@ -29,4 +29,17 @@ test("invalid dates and non-integer offsets are rejected", () => {
   assert.throws(() => addIsraelCalendarDays("2026-02-30", 1), RangeError);
   assert.throws(() => addIsraelCalendarDays("2026-11-15", 1.5), RangeError);
   assert.throws(() => differenceInCalendarDays("bad", "2026-11-15"), RangeError);
+});
+
+test("Israel calendar day ranges follow daylight-saving transitions", () => {
+  const springForward = getIsraelCalendarDayRange(new Date("2026-03-27T12:00:00.000Z"));
+  assert.equal(springForward.date, "2026-03-27");
+  assert.equal((Date.parse(springForward.end) - Date.parse(springForward.start)) / 3600000, 23);
+
+  const fallBack = getIsraelCalendarDayRange(new Date("2026-10-25T12:00:00.000Z"));
+  assert.equal(fallBack.date, "2026-10-25");
+  assert.equal((Date.parse(fallBack.end) - Date.parse(fallBack.start)) / 3600000, 25);
+
+  const regularDay = getIsraelCalendarDayRange(new Date("2026-11-15T12:00:00.000Z"));
+  assert.equal((Date.parse(regularDay.end) - Date.parse(regularDay.start)) / 3600000, 24);
 });
