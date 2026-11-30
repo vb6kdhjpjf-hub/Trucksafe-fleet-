@@ -110,7 +110,7 @@ async function createDisposableAuthUser(admin, payload) {
   const status = Number(lastError?.status || 0);
   const code = typeof lastError?.code === "string" ? lastError.code : "unknown";
   const message = typeof lastError?.message === "string"
-    ? lastError.message.replace(/[\\r\\n]+/g, " ").slice(0, 240)
+    ? lastError.message.replace(/[\r\n]+/g, " ").slice(0, 240)
     : "No diagnostic message returned.";
   throw new Error(
     `Supabase Auth Admin API could not create a disposable Test fixture user (status=${status || "unknown"}, code=${code}): ${message}`
