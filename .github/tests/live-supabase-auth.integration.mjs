@@ -818,6 +818,33 @@ async function assertBrowserWorkspaceAccess({
     await incidentForm.getByRole("button", { name: "ביטול" }).click();
     await incidentForm.waitFor({ state: "hidden", timeout: 10000 });
 
+    // Maintenance form: browser min constraints must reject negative cost and
+    // odometer values before any maintenance record is sent to Supabase.
+    await ownerPage.goto(baseUrl + "/maintenance", { waitUntil: "domcontentloaded" });
+    await ownerPage.getByRole("button", { name: /הוספת טיפול/ }).waitFor({ state: "visible", timeout: 30000 });
+    await ownerPage.getByRole("button", { name: /הוספת טיפול/ }).click();
+    const maintenanceForm = ownerPage.locator("form.form-card");
+    await maintenanceForm.waitFor({ state: "visible", timeout: 10000 });
+    const maintenanceCost = maintenanceForm.getByLabel("עלות בש״ח");
+    const maintenanceOdometer = maintenanceForm.getByLabel("קילומטראז׳ בעת הטיפול");
+    await maintenanceCost.fill("-1");
+    await maintenanceOdometer.fill("-1");
+    const maintenanceInsertRequests = [];
+    ownerPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/maintenance_records")) {
+        maintenanceInsertRequests.push(request.url());
+      }
+    });
+    await maintenanceForm.getByRole("button", { name: "שמירת טיפול" }).click();
+    assert.equal(await maintenanceCost.evaluate(el => el.validity.valid), false,
+      "Maintenance cost must reject negative values through native browser validation.");
+    assert.equal(await maintenanceOdometer.evaluate(el => el.validity.valid), false,
+      "Maintenance odometer must reject negative values through native browser validation.");
+    assert.equal(maintenanceInsertRequests.length, 0,
+      "Invalid negative maintenance values must not issue a maintenance_records insert request.");
+    await maintenanceForm.getByRole("button", { name: "ביטול" }).click();
+    await maintenanceForm.waitFor({ state: "hidden", timeout: 10000 });
+
     // Responsive smoke coverage for core operational screens on compact phones,
     // standard phones, and tablet-width viewports. Keep the authenticated owner
     // session and check rendered headings plus document-level horizontal overflow.
