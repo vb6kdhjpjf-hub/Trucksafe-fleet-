@@ -728,25 +728,46 @@ async function assertBrowserWorkspaceAccess({
       { width: 390, height: 844 },
       { width: 768, height: 1024 }
     ];
-    const mobileRoutes = [
+    // Cover every operational route at phone and tablet widths. The four
+    // primary workflows retain explicit heading assertions; other routes
+    // must render meaningful body content and remain within the viewport.
+    const responsiveRoutes = [
+      ["/", null],
       ["/drivers", /הנהגים שלי/],
       ["/daily-work", /תוכניות עבודה|תוכנית עבודה|תכנון ותפעול יומי/],
       ["/shipments", /משלוחים ותעודות משלוח/],
-      ["/incidents", /אירועים|תקריות|דיווח אירוע/]
+      ["/incidents", /אירועים|תקריות|דיווח אירוע/],
+      ["/maintenance", null],
+      ["/road-restrictions", null],
+      ["/road-restrictions/sources", null],
+      ["/routing", null],
+      ["/special-equipment", null],
+      ["/tasks", null],
+      ["/daily-report", null],
+      ["/history", null],
+      ["/imports", null],
+      ["/map", null],
+      ["/reports", null]
     ];
     for (const viewport of responsiveViewports) {
       await ownerPage.setViewportSize(viewport);
-      for (const [path, headingPattern] of mobileRoutes) {
+      for (const [path, headingPattern] of responsiveRoutes) {
         const response = await ownerPage.goto(baseUrl + path, { waitUntil: "domcontentloaded" });
         if (!response || response.status() !== 200) {
           throw new Error("Responsive browser could not load " + path + " at " + viewport.width + "px");
         }
-        await ownerPage.locator("h1, h2, h3").filter({ hasText: headingPattern }).first()
-          .waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
-            const body = (await ownerPage.locator("body").innerText()).slice(0, 1000);
-            throw new Error("Responsive page heading did not render for " + path + " at " +
-              viewport.width + "px: " + body + " | " + error.message);
-          });
+        const bodyText = await ownerPage.locator("body").innerText();
+        if (!bodyText.trim()) {
+          throw new Error("Responsive page rendered no visible body content for " + path +
+            " at " + viewport.width + "px");
+        }
+        if (headingPattern) {
+          await ownerPage.locator("h1, h2, h3").filter({ hasText: headingPattern }).first()
+            .waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
+              throw new Error("Responsive page heading did not render for " + path + " at " +
+                viewport.width + "px: " + bodyText.slice(0, 1000) + " | " + error.message);
+            });
+        }
         const layout = await ownerPage.evaluate(() => ({
           viewportWidth: window.innerWidth,
           documentWidth: document.documentElement.scrollWidth,
