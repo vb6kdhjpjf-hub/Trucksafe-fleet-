@@ -699,7 +699,30 @@ async function assertBrowserWorkspaceAccess({
       has: ownerPage.getByRole("heading", { name: "יצירת משלוח" })
     });
     await createForm.waitFor({ state: "visible", timeout: 10000 });
-    await createForm.getByLabel("שם לקוח / נקודת אספקה").fill("CI validation-only shipment");
+
+    // Keyboard navigation should follow the visible form order, and native
+    // required-field validation must block an empty submission.
+    const customerField = createForm.getByLabel("שם לקוח / נקודת אספקה");
+    const customerReferenceField = createForm.getByLabel("מספר הזמנת לקוח");
+    await customerField.focus();
+    await ownerPage.keyboard.press("Tab");
+    assert.equal(await customerReferenceField.evaluate(el => el === document.activeElement), true,
+      "Shipment form keyboard focus must advance to the next logical field.");
+    const createShipmentRpcRequests = [];
+    ownerPage.on("request", request => {
+      if (request.url().includes("/rest/v1/rpc/create_shipment")) {
+        createShipmentRpcRequests.push(request.url());
+      }
+    });
+    await createForm.getByRole("button", { name: "שמירת משלוח" }).click();
+    assert.equal(await customerField.evaluate(el => el.validity.valid), false,
+      "Customer name is required before a shipment can be submitted.");
+    assert.ok(await customerField.evaluate(el => Boolean(el.validationMessage)),
+      "The browser must expose a native validation message for the required customer field.");
+    assert.equal(createShipmentRpcRequests.length, 0,
+      "An empty shipment form must be rejected before the create_shipment RPC.");
+
+    await customerField.fill("CI validation-only shipment");
     await createForm.getByLabel("תיאור פריט").fill("CI validation-only cargo");
     await createForm.getByLabel("כמות כוללת").fill("10");
     await createForm.getByLabel("כתובת / נקודת פריקה").fill("CI validation-only stop");
