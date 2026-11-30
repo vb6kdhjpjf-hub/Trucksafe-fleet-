@@ -180,6 +180,9 @@ BEGIN
     RAISE EXCEPTION 'Completed task assignment changed after rejected reassignment';
   END IF;
 
+  -- Clear the earlier valid reservation fixture before activating the daily plan.
+  UPDATE public.tasks SET status = 'completed' WHERE title = 'Licence expires today';
+
   -- Once a daily work plan is active, new task reservations and trips
   -- must not claim the same vehicle through another workflow.
   INSERT INTO public.daily_work_plans(
