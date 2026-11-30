@@ -148,9 +148,9 @@ export default function ReportsPage() {
     const d = new Date(Date.UTC(israelToday[0], israelToday[1] - 1, 15, 12));
     d.setUTCMonth(d.getUTCMonth() - (5 - i));
     const key = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
-    const monthTrips=trips.filter(t=>t.started_at && t.started_at.slice(0,7)===key && (driverFilter==="all"||t.driver_id===driverFilter) && (vehicleFilter==="all"||t.vehicle_id===vehicleFilter));
+    const monthTrips=trips.filter(t=>t.started_at && (toIsraelDateKey(t.started_at)||"").slice(0,7)===key && (driverFilter==="all"||t.driver_id===driverFilter) && (vehicleFilter==="all"||t.vehicle_id===vehicleFilter));
     const monthMaintenance=maintenance.filter(r=>(r.completed_at||r.scheduled_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
-    const monthIncidents=incidents.filter(r=>(r.reported_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
+    const monthIncidents=incidents.filter(r=>r.reported_at && (toIsraelDateKey(r.reported_at)||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
     return {key,label:new Intl.DateTimeFormat("he-IL",{month:"short",year:"2-digit",timeZone:"Asia/Jerusalem"}).format(d),trips:monthTrips.length,km:monthTrips.reduce((sum,t)=>sum+(t.km||0),0),spend:monthMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0),incidents:monthIncidents.length};
   });
   const currentMonth = monthlySnapshot[5];
