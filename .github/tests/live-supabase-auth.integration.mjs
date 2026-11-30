@@ -720,36 +720,45 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("An unassigned browser login unexpectedly created or acquired a fleet.");
     }
 
-    // Mobile smoke coverage for the manager's core operational screens.
-    // Keep the authenticated owner session and exercise actual rendered pages
-    // at a narrow phone viewport, checking for document-level horizontal overflow.
-    await ownerPage.setViewportSize({ width: 390, height: 844 });
+    // Responsive smoke coverage for core operational screens on compact phones,
+    // standard phones, and tablet-width viewports. Keep the authenticated owner
+    // session and check rendered headings plus document-level horizontal overflow.
+    const responsiveViewports = [
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 }
+    ];
     const mobileRoutes = [
       ["/drivers", /הנהגים שלי/],
       ["/daily-work", /תוכניות עבודה|תוכנית עבודה|תכנון ותפעול יומי/],
       ["/shipments", /משלוחים ותעודות משלוח/],
       ["/incidents", /אירועים|תקריות|דיווח אירוע/]
     ];
-    for (const [path, headingPattern] of mobileRoutes) {
-      const response = await ownerPage.goto(baseUrl + path, { waitUntil: "domcontentloaded" });
-      if (!response || response.status() !== 200) {
-        throw new Error("Mobile browser could not load " + path);
-      }
-      await ownerPage.locator("h1, h2, h3").filter({ hasText: headingPattern }).first()
-        .waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
-          const body = (await ownerPage.locator("body").innerText()).slice(0, 1000);
-          throw new Error("Mobile page heading did not render for " + path + ": " + body + " | " + error.message);
-        });
-      const layout = await ownerPage.evaluate(() => ({
-        viewportWidth: window.innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        bodyWidth: document.body.scrollWidth,
-        viewportMeta: Boolean(document.querySelector('meta[name="viewport"]'))
-      }));
-      if (!layout.viewportMeta || layout.viewportWidth !== 390 ||
-          layout.documentWidth > layout.viewportWidth + 2 ||
-          layout.bodyWidth > layout.viewportWidth + 2) {
-        throw new Error("Mobile layout overflow or viewport configuration on " + path + ": " + JSON.stringify(layout));
+    for (const viewport of responsiveViewports) {
+      await ownerPage.setViewportSize(viewport);
+      for (const [path, headingPattern] of mobileRoutes) {
+        const response = await ownerPage.goto(baseUrl + path, { waitUntil: "domcontentloaded" });
+        if (!response || response.status() !== 200) {
+          throw new Error("Responsive browser could not load " + path + " at " + viewport.width + "px");
+        }
+        await ownerPage.locator("h1, h2, h3").filter({ hasText: headingPattern }).first()
+          .waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
+            const body = (await ownerPage.locator("body").innerText()).slice(0, 1000);
+            throw new Error("Responsive page heading did not render for " + path + " at " +
+              viewport.width + "px: " + body + " | " + error.message);
+          });
+        const layout = await ownerPage.evaluate(() => ({
+          viewportWidth: window.innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+          viewportMeta: Boolean(document.querySelector('meta[name="viewport"]'))
+        }));
+        if (!layout.viewportMeta || layout.viewportWidth !== viewport.width ||
+            layout.documentWidth > layout.viewportWidth + 2 ||
+            layout.bodyWidth > layout.viewportWidth + 2) {
+          throw new Error("Responsive layout overflow or viewport configuration on " + path +
+            " at " + viewport.width + "px: " + JSON.stringify(layout));
+        }
       }
     }
     if (pageErrors.length) {
