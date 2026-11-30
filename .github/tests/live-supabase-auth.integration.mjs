@@ -720,6 +720,38 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("An unassigned browser login unexpectedly created or acquired a fleet.");
     }
 
+    // Mobile smoke coverage for the manager's core operational screens.
+    // Keep the authenticated owner session and exercise actual rendered pages
+    // at a narrow phone viewport, checking for document-level horizontal overflow.
+    await ownerPage.setViewportSize({ width: 390, height: 844 });
+    const mobileRoutes = [
+      ["/drivers", /הנהגים שלי/],
+      ["/daily-work", /תוכנית עבודה/],
+      ["/shipments", /משלוחים ותעודות משלוח/],
+      ["/incidents", /אירועים|תקריות|דיווח אירוע/]
+    ];
+    for (const [path, headingPattern] of mobileRoutes) {
+      const response = await ownerPage.goto(baseUrl + path, { waitUntil: "domcontentloaded" });
+      if (!response || response.status() !== 200) {
+        throw new Error("Mobile browser could not load " + path);
+      }
+      await ownerPage.locator("h1, h2, h3").filter({ hasText: headingPattern }).first()
+        .waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
+          const body = (await ownerPage.locator("body").innerText()).slice(0, 1000);
+          throw new Error("Mobile page heading did not render for " + path + ": " + body + " | " + error.message);
+        });
+      const layout = await ownerPage.evaluate(() => ({
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        viewportMeta: Boolean(document.querySelector('meta[name="viewport"]'))
+      }));
+      if (!layout.viewportMeta || layout.viewportWidth !== 390 ||
+          layout.documentWidth > layout.viewportWidth + 2 ||
+          layout.bodyWidth > layout.viewportWidth + 2) {
+        throw new Error("Mobile layout overflow or viewport configuration on " + path + ": " + JSON.stringify(layout));
+      }
+    }
     if (pageErrors.length) {
       throw new Error("Browser UI raised uncaught client errors: " + pageErrors.join(" | "));
     }
