@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
@@ -62,7 +63,7 @@ export default function DailyWorkPage() {
     const current = data.fleet;
     setFleet(current);
     const [d, v, p] = await Promise.all([
-      supabase.from("drivers").select("id,full_name,status").eq("fleet_id", current.id).order("full_name"),
+      supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
       supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50)
     ]);
@@ -131,6 +132,9 @@ export default function DailyWorkPage() {
     if (!canManage || !fleet || busy || createPlanInFlightRef.current) return;
     const actionAuthGeneration = authGenerationRef.current;
     const f = form;
+    if (f.driver_id && !isDriverEligibleForVehicleAssignment(drivers.find(driver => driver.id === f.driver_id))) {
+      notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.", "error"); return;
+    }
     if (!f.driver_id || !f.vehicle_id || !f.work_date || !f.measurement_reference.trim()) {
       notify("יש למלא תאריך, נהג, רכב ואסמכתת שקילה.", "error"); return;
     }
@@ -269,7 +273,7 @@ export default function DailyWorkPage() {
         <div className="fleet-panel-head"><div><h3>יצירת תוכנית עבודה</h3><p>הפרטים והתחנות נשמרים בפעולה אטומית אחת</p></div></div>
         <div className="task-form-grid">
           <label>תאריך עבודה<input type="date" required value={form.work_date} onChange={e => setForm({ ...form, work_date: e.target.value })}/></label>
-          <label>נהג<select required value={form.driver_id} onChange={e => setForm({ ...form, driver_id: e.target.value })}><option value="">בחירת נהג</option>{drivers.filter(d => d.status === "active").map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
+          <label>נהג<select required value={form.driver_id} onChange={e => setForm({ ...form, driver_id: e.target.value })}><option value="">בחירת נהג</option>{drivers.filter(d => isDriverEligibleForVehicleAssignment(d)).map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
           <label>רכב<select required value={form.vehicle_id} onChange={e => { const vehicle = vehicles.find(v => v.id === e.target.value); setForm(old => ({ ...old, vehicle_id: e.target.value, tare_weight_kg: vehicle?.empty_weight_kg ?? "", registered_gross_limit_kg: vehicle?.gross_weight_kg ?? "", registered_axle_limit_kg: vehicle?.weight_per_axle_kg ?? "" })); }}><option value="">בחירת רכב</option>{vehicles.filter(v => ["available","assigned"].includes(v.status) && v.registration_verification_status === "verified" && v.empty_weight_kg != null && v.gross_weight_kg != null && v.weight_per_axle_kg != null).map(v => <option key={v.id} value={v.id}>{v.registration_number} · {v.vehicle_type || "משאית"}</option>)}</select></label>
         </div>
         <h4 className="daily-section-title"><Scale size={17}/> נתוני רכב ושקילה התחלתית</h4>
