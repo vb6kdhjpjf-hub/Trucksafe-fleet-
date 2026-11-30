@@ -727,12 +727,6 @@ async function assertBrowserWorkspaceAccess({
     await createForm.getByLabel("כמות כוללת").fill("10");
     await createForm.getByLabel("כתובת / נקודת פריקה").fill("CI validation-only stop");
     await createForm.locator('input[placeholder="כמות בתחנה"]').fill("5");
-    const createShipmentRpcRequests = [];
-    ownerPage.on("request", request => {
-      if (request.url().includes("/rest/v1/rpc/create_shipment")) {
-        createShipmentRpcRequests.push(request.url());
-      }
-    });
     await createForm.getByRole("button", { name: "שמירת משלוח" }).click();
     await ownerPage.getByText(/החלוקה בין התחנות חייבת להיות שווה לכמות הכוללת בפריט/).waitFor({
       state: "visible", timeout: 10000
