@@ -237,6 +237,16 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Rejected task cancellation changed the task status';
   END IF;
+  UPDATE public.trips SET status='completed' WHERE id=trip_id;
+  UPDATE public.tasks SET status='cancelled' WHERE id=activation_task;
+  PERFORM pg_temp.assert_assignment_rejected(
+    format(
+      'INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status) VALUES (%L,%L,%L,%L,%L)',
+      'bb000000-0000-4000-8000-000000000001',activation_task,
+      'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','planned'
+    ),
+    'planned trip cannot be attached to a cancelled task'
+  );
   -- Completion must preserve the same audit trail as an in-progress task.
   UPDATE public.tasks SET status = 'completed' WHERE id = valid_task;
   PERFORM pg_temp.assert_assignment_rejected(
