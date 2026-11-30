@@ -106,6 +106,19 @@ begin
   shipment_lines,shipment_stops,shipment_key
  );
 
+ -- A vehicle cannot be moved into maintenance while an open shipment still uses it.
+ rejected:=false;
+ begin
+  update public.vehicles v set status='maintenance'
+  where v.id=shipment_test_block.vehicle_id and v.fleet_id=shipment_test_block.fleet_id;
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%open shipment%';
+ end;
+ if not rejected then raise exception 'Vehicle entered maintenance while still assigned to an open shipment'; end if;
+ insert into pg_temp.shipment_test_results
+ values('vehicle cannot enter maintenance while assigned to an open shipment','PASS');
+
  -- Direct table writes and the shipment RPC must reject demo or unavailable vehicles.
  rejected:=false;
  begin
