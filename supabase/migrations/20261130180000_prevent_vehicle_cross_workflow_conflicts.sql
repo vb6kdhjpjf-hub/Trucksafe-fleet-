@@ -200,7 +200,7 @@ BEGIN
   WHERE v.fleet_id = p_fleet_id
     AND v.id = p_vehicle_id;
 
-  IF NOT FOUND OR v_status IS DISTINCT FROM 'maintenance' THEN
+  IF NOT FOUND OR v_status NOT IN ('maintenance','inactive') THEN
     RETURN;
   END IF;
 
@@ -210,7 +210,7 @@ BEGIN
       AND s.assigned_vehicle_id = p_vehicle_id
       AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
   ) THEN
-    RAISE EXCEPTION 'Vehicle cannot enter maintenance while assigned to an open shipment; reassign or complete the shipment first'
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while assigned to an open shipment; reassign or complete the shipment first'
       USING ERRCODE = '23514';
   END IF;
 
@@ -220,7 +220,7 @@ BEGIN
       AND p.vehicle_id = p_vehicle_id
       AND p.status = 'active'
   ) THEN
-    RAISE EXCEPTION 'Vehicle cannot enter maintenance while an active daily work plan exists; complete or cancel the plan first'
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while an active daily work plan exists; complete or cancel the plan first'
       USING ERRCODE = '23514';
   END IF;
 
@@ -230,7 +230,7 @@ BEGIN
       AND t.assigned_vehicle_id = p_vehicle_id
       AND t.status IN ('assigned','in_progress')
   ) THEN
-    RAISE EXCEPTION 'Vehicle cannot enter maintenance while it has an assigned or in-progress task'
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while it has an assigned or in-progress task'
       USING ERRCODE = '23514';
   END IF;
 
@@ -240,7 +240,7 @@ BEGIN
       AND tr.vehicle_id = p_vehicle_id
       AND tr.status IN ('planned','active')
   ) THEN
-    RAISE EXCEPTION 'Vehicle cannot enter maintenance while a planned or active trip exists'
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while a planned or active trip exists'
       USING ERRCODE = '23514';
   END IF;
 END;
