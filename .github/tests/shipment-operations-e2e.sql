@@ -310,6 +310,23 @@ begin
  if not rejected then raise exception 'Driver was allowed to create a shipment'; end if;
  insert into pg_temp.shipment_test_results values('driver cannot create or reassign shipments','PASS');
 
+ -- A driver cannot call the manager-only vehicle reassignment RPC.
+ perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
+ rejected:=false;
+ begin
+  perform public.reassign_shipment_vehicle(
+   shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,
+   'ניסיון החלפה ללא הרשאת מנהל'
+  );
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%authorized fleet manager%';
+ end;
+ if not rejected then raise exception 'Driver was allowed to reassign a shipment vehicle'; end if;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ insert into pg_temp.shipment_test_results
+ values('driver cannot invoke shipment vehicle reassignment','PASS');
+
  -- A valid Fleet A driver must not be able to substitute Fleet B's fleet_id
  -- while reusing Fleet A shipment/stop UUIDs in an authenticated RPC call.
  select count(*) into initial_event_count
@@ -408,6 +425,7 @@ begin
    'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0))
    from public.shipment_stop_lines sl where sl.shipment_id=shipment_test_block.shipment_id and sl.stop_id=shipment_test_block.stop_id),
   null);
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
  if result->>'stop_status'<>'completed'
   or (select status from public.shipments where id=shipment_test_block.shipment_id)<>'delivered' then
   raise exception 'Driver could not complete a full pallet/carton/weight stop';
