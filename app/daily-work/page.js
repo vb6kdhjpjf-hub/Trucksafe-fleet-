@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
 const blankStop = () => ({ operation_kind: "unload", address: "", planned_quantity_kg: "" });
 const blankForm = () => ({
-  work_date: new Date().toLocaleDateString("en-CA"),
+  work_date: getIsraelCalendarDate(),
   driver_id: "",
   vehicle_id: "",
   tare_weight_kg: "",
