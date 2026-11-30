@@ -260,6 +260,8 @@ export default function ShipmentsPage(){
   const [results,setResults]=useState({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
   const [message,setMessage]=useState(""),[messageKind,setMessageKind]=useState("info");
   const [selectedNote,setSelectedNote]=useState(null);
+  const [reassigningShipmentId,setReassigningShipmentId]=useState(null);
+  const [reassignmentForm,setReassignmentForm]=useState({vehicle_id:"",reason:""});
   const [settingsForm,setSettingsForm]=useState({issuer_name:"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
   const [showSettings,setShowSettings]=useState(false);
   const authGenerationRef=useRef(0);
@@ -276,7 +278,7 @@ export default function ShipmentsPage(){
     if(!isCurrent())return;
     if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
-    const [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments]=await Promise.all([
+    const [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
       supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
@@ -285,17 +287,22 @@ export default function ShipmentsPage(){
       supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
       supabase.from("delivery_notes").select("id,fleet_id,shipment_id,stop_id,note_number,document_snapshot,issued_at").eq("fleet_id",currentFleet.id).order("issued_at",{ascending:false}).limit(100),
       supabase.from("delivery_note_settings").select("issuer_name,issuer_business_id,issuer_address,issuer_phone,issuer_email,number_prefix,next_number").eq("fleet_id",currentFleet.id).maybeSingle(),
-      supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false})
+      supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}),
+      ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
+        ?supabase.from("shipment_vehicle_assignment_events").select("id,shipment_id,previous_registration_number,new_registration_number,reason,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(200)
+        :Promise.resolve({data:[],error:null})
     ]);
     if(!isCurrent())return;
-    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments,assignmentEvents])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
     const lineMap=new Map((lines.data||[]).map(x=>[x.id,x]));
     const adjustmentMap=new Map();
     for(const adjustment of adjustments.data||[])(adjustmentMap.get(adjustment.delivery_note_id)||adjustmentMap.set(adjustment.delivery_note_id,[]).get(adjustment.delivery_note_id)).push(adjustment);
     const enrichedNotes=(doc.data||[]).map(note=>({...note,adjustments:adjustmentMap.get(note.id)||[]}));
     const noteMap=new Map(enrichedNotes.map(x=>[x.stop_id,x]));
+    const assignmentEventMap=new Map();
+    for(const event of assignmentEvents.data||[])(assignmentEventMap.get(event.shipment_id)||assignmentEventMap.set(event.shipment_id,[]).get(event.shipment_id)).push(event);
     const built=(ship.data||[]).map(s=>({
-      ...s,lines:(lines.data||[]).filter(l=>l.shipment_id===s.id),
+      ...s,vehicleAssignmentEvents:assignmentEventMap.get(s.id)||[],lines:(lines.data||[]).filter(l=>l.shipment_id===s.id),
       stops:(stops.data||[]).filter(st=>st.shipment_id===s.id).map(st=>({
         ...st,items:(stopLines.data||[]).filter(sl=>sl.stop_id===st.id).map(sl=>({...sl,line:lineMap.get(sl.shipment_line_id)})),
         deliveryNote:noteMap.get(st.id)||null
@@ -313,7 +320,7 @@ export default function ShipmentsPage(){
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
-      setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());
+      setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentForm({vehicle_id:"",reason:""});
       createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
       setBusy(false);setMessage("");setLoading(false);
     };
@@ -416,6 +423,31 @@ export default function ShipmentsPage(){
     }catch(error){notify("לא ניתן לשמור את תוצאות הפריקה: "+error.message,"error");}
     finally{setBusy(false);}
   }
+  async function reassignShipmentVehicle(e,shipment){
+    e.preventDefault();
+    if(!canManage||busy||!shipment||!reassignmentForm.vehicle_id)return;
+    if(reassignmentForm.reason.trim().length<5){notify("יש להזין סיבה ברורה להחלפת הרכב (לפחות 5 תווים).","error");return;}
+    const generation=authGenerationRef.current;
+    const requestingUserId=authUserIdRef.current;
+    if(!requestingUserId||requestingUserId!==user?.id)return;
+    setBusy(true);
+    try{
+      const {error}=await supabase.rpc("reassign_shipment_vehicle",{
+        p_fleet_id:fleet.id,p_shipment_id:shipment.id,
+        p_new_vehicle_id:reassignmentForm.vehicle_id,p_reason:reassignmentForm.reason.trim()
+      });
+      if(generation!==authGenerationRef.current||requestingUserId!==authUserIdRef.current)return;
+      if(error)throw error;
+      setReassigningShipmentId(null);setReassignmentForm({vehicle_id:"",reason:""});
+      notify("הרכב הוחלף והפעולה נשמרה בהיסטוריית המשלוח.","success");
+      await loadData(user,generation);
+    }catch(error){
+      if(generation===authGenerationRef.current&&requestingUserId===authUserIdRef.current)
+        notify("לא ניתן להחליף רכב: "+error.message,"error");
+    }finally{
+      if(generation===authGenerationRef.current&&requestingUserId===authUserIdRef.current)setBusy(false);
+    }
+  }
   async function saveSettings(e){
     e.preventDefault();if(busy)return;setBusy(true);
     try{
@@ -515,6 +547,32 @@ export default function ShipmentsPage(){
       {shipments.length===0?<div className="fleet-panel fleet-empty"><Package size={32}/><p>אין משלוחים להצגה כרגע.</p><span>{canManage?"צור משלוח ראשון כדי להתחיל.":"משלוחים שישויכו אליך יופיעו כאן."}</span></div>:
       shipments.map(shipment=><article className="fleet-panel shipment-card" key={shipment.id}>
         <div className="fleet-panel-head"><div><h3>{shipment.customer_name}</h3><p>אסמכתה: {shipment.delivery_reference||shipment.customer_reference||"—"} · {shipment.scheduled_at?new Date(shipment.scheduled_at).toLocaleString("he-IL"):"ללא מועד"}</p></div><span className="task-status">{({planned:"מתוכנן",assigned:"שויך לנהג",in_transit:"בדרך",partially_delivered:"נמסר חלקית",delivered:"נמסר",delivery_exception:"חריגת מסירה",cancelled:"בוטל"})[shipment.status]||shipment.status}</span></div>
+        <div className="shipment-assignment-summary">
+          <span><Truck size={14}/> רכב: {vehicles.find(v=>v.id===shipment.assigned_vehicle_id)?.registration_number||"לא שויך"}</span>
+          <span><UserRound size={14}/> נהג: {drivers.find(d=>d.id===shipment.assigned_driver_id)?.full_name||"לא שויך"}</span>
+          {canManage&&["planned","assigned"].includes(shipment.status)&&shipment.stops.every(stop=>stop.status==="pending")&&
+            <button type="button" className="secondary-btn" disabled={busy} onClick={()=>{
+              setReassigningShipmentId(current=>current===shipment.id?null:shipment.id);
+              setReassignmentForm({vehicle_id:"",reason:""});
+              notify("");
+            }}><RefreshCw size={14}/> החלפת רכב</button>}
+        </div>
+        {reassigningShipmentId===shipment.id&&<form className="shipment-reassignment-panel" onSubmit={e=>reassignShipmentVehicle(e,shipment)}>
+          <b>החלפת רכב למשלוח</b>
+          <p>ניתן להחליף רק לפני תחילת המסירה. הרכב החדש ייבדק מול זמינותו ושאר המשימות בצי.</p>
+          <div className="shipment-form-grid">
+            <label>רכב חלופי<select required value={reassignmentForm.vehicle_id} onChange={e=>setReassignmentForm(old=>({...old,vehicle_id:e.target.value}))}>
+              <option value="">בחירת רכב זמין</option>
+              {vehicles.filter(v=>!v.is_demo&&["available","assigned"].includes(v.status)&&v.id!==shipment.assigned_vehicle_id).map(v=><option key={v.id} value={v.id}>{v.registration_number}</option>)}
+            </select></label>
+            <label>סיבת החלפה<input required minLength={5} maxLength={500} value={reassignmentForm.reason} onChange={e=>setReassignmentForm(old=>({...old,reason:e.target.value}))} placeholder="לדוגמה: תקלה ברכב המקורי"/></label>
+          </div>
+          <div className="shipment-form-actions"><button className="primary-btn" disabled={busy||!reassignmentForm.vehicle_id}>{busy?"מעדכן...":"אישור החלפת רכב"}</button><button type="button" className="secondary-btn" disabled={busy} onClick={()=>setReassigningShipmentId(null)}>ביטול</button></div>
+        </form>}
+        {canManage&&shipment.vehicleAssignmentEvents?.length>0&&<details className="shipment-assignment-history">
+          <summary>היסטוריית החלפות רכב ({shipment.vehicleAssignmentEvents.length})</summary>
+          {shipment.vehicleAssignmentEvents.map(event=><p key={event.id}>{event.previous_registration_number||"ללא רכב"} ← {event.new_registration_number} · {event.reason} · {new Date(event.created_at).toLocaleString("he-IL")}</p>)}
+        </details>}
         <div className="shipment-cargo-summary">{shipment.lines.map(line=><span key={line.id}><Package size={14}/>{line.description}: {Number(line.planned_quantity).toLocaleString("he-IL")} {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</span>)}</div>
         {shipment.stops.map(stop=><section className="shipment-stop-card" key={stop.id}>
           <div className="shipment-stop-title"><div><b><MapPin size={15}/> {stop.sequence_no}. {stop.address}</b><small>{stop.status==="pending"?"ממתינה":stop.status==="in_progress"?"בתהליך":stop.status==="completed"?"הושלמה":stop.status==="partially_completed"?"הושלמה חלקית":stop.status}</small></div>{stop.deliveryNote&&<button className="secondary-btn" onClick={()=>openNote(stop.deliveryNote)}><FileText size={14}/> {stop.deliveryNote.note_number}</button>}</div>
