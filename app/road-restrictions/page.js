@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { ArrowRight, AlertTriangle, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 
 const blank = { road_name: "", restriction_type: "height", direction: "", max_height_m: "", max_weight_t: "", max_width_m: "", max_length_m: "", valid_from: "", valid_until: "", active_from: "", active_until: "", latitude: "", longitude: "", start_latitude: "", start_longitude: "", end_latitude: "", end_longitude: "", location_accuracy_m: "", measured_clearance_m: "", measurement_date: "", measurement_accuracy_cm: "", measurement_method: "", measurement_location_note: "", measurement_document_url: "", structure_id: "", road_segment_id: "", lane_id: "", passage_length_m: "", surveyor: "", posted_clearance_status: "unknown", posted_clearance_m: "", measurement_coverage: { both_sides_measured: false, lane_center_measured: false, left_edge_measured: false, right_edge_measured: false, hanging_installations_checked: false, passage_center_measured: false }, source_type: "user_report", source_name: "", source_url: "", source_reference: "", source_updated_at: "", expires_at: "", notes: "" };
@@ -13,7 +14,7 @@ const isValidMeasurementDate = value => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(parsed.getTime()) &&
     parsed.toISOString().slice(0, 10) === value &&
-    value <= new Date().toISOString().slice(0, 10);
+    value <= getIsraelCalendarDate();
 };
 
 export default function RoadRestrictionsPage() {
@@ -357,7 +358,7 @@ export default function RoadRestrictionsPage() {
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 13, color: "#536176" }}>
         {row.max_height_m && <span>גובה בתמרור: {row.max_height_m} מ׳</span>}
         {row.measured_clearance_m && <span>גובה מדוד: {row.measured_clearance_m} מ׳</span>}
-        {row.measurement_date && <span>תאריך מדידה: {new Date(row.measurement_date).toLocaleDateString("he-IL")}</span>}{row.max_weight_t && <span>משקל: {row.max_weight_t} טון</span>}{row.max_width_m && <span>רוחב: {row.max_width_m} מ׳</span>}{row.max_length_m && <span>אורך: {row.max_length_m} מ׳</span>}
+        {row.measurement_date && <span>תאריך מדידה: {new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem" }).format(new Date(row.measurement_date + "T12:00:00.000Z"))}</span>}{row.max_weight_t && <span>משקל: {row.max_weight_t} טון</span>}{row.max_width_m && <span>רוחב: {row.max_width_m} מ׳</span>}{row.max_length_m && <span>אורך: {row.max_length_m} מ׳</span>}
         {(row.valid_from || row.valid_until) && <span>שעות: {row.valid_from || "—"}–{row.valid_until || "—"}</span>}
         {(row.active_from || row.active_until) && <span>תאריכים: {row.active_from || "—"} עד {row.active_until || "—"}</span>}
       </div>
@@ -367,12 +368,12 @@ export default function RoadRestrictionsPage() {
         {row.source_url ? <> · <a href={row.source_url} target="_blank" rel="noreferrer">קישור למקור</a></> : ""}
         {(row.latitude !== null && row.longitude !== null) ? " · מיקום: " + Number(row.latitude).toFixed(5) + ", " + Number(row.longitude).toFixed(5) : ""}
         {(row.start_latitude !== null && row.end_latitude !== null) ? " · מקטע: " + Number(row.start_latitude).toFixed(5) + ", " + Number(row.start_longitude).toFixed(5) + " עד " + Number(row.end_latitude).toFixed(5) + ", " + Number(row.end_longitude).toFixed(5) : ""}
-        {row.expires_at ? " · תפוגה: " + new Date(row.expires_at).toLocaleDateString("he-IL") : ""}
+        {row.expires_at ? " · תפוגה: " + new Date(row.expires_at).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" }) : ""}
       </div>
       {row.measurement_method && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#536176" }}>שיטת מדידה: {row.measurement_method} · דיוק: ±{row.measurement_accuracy_cm} ס״מ</p>}
       {row.measurement_document_url && <p style={{ margin: "4px 0 0", fontSize: 12 }}><a href={row.measurement_document_url} target="_blank" rel="noreferrer">מסמך מדידה</a></p>}
       {row.verification_note && <p style={{ margin: "8px 0 0", fontSize: 12, color: "#536176" }}>הערת אימות: {row.verification_note}</p>}
-      {row.verified_at && <p style={{ margin: "4px 0 0", fontSize: 12, color: "#536176" }}>אומת בתאריך: {new Date(row.verified_at).toLocaleString("he-IL")}</p>}
+      {row.verified_at && <p style={{ margin: "4px 0 0", fontSize: 12, color: "#536176" }}>אומת בתאריך: {new Date(row.verified_at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</p>}
       {canVerify && row.verification_status !== "verified" && <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e7ebf2" }}>
         <label style={{ display: "block", fontSize: 13, fontWeight: 600 }}>הערת בדיקה למנהל (חובה)
           <textarea rows="2" style={field} value={reviewNotes[row.id] || ""} onChange={e => setReviewNotes(current => ({ ...current, [row.id]: e.target.value }))} placeholder="מה נבדק, מול איזה מסמך או הודעה רשמית, ומה הוחלט?"/>
