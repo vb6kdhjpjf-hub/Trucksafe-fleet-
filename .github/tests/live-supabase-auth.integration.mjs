@@ -794,6 +794,30 @@ async function assertBrowserWorkspaceAccess({
     await driverForm.getByRole("button", { name: "ביטול" }).click();
     await driverForm.waitFor({ state: "hidden", timeout: 10000 });
 
+    // Incident report form: an empty description must be rejected by native
+    // required-field validation before any incident insert reaches Supabase.
+    await ownerPage.goto(baseUrl + "/incidents", { waitUntil: "domcontentloaded" });
+    await ownerPage.getByRole("heading", { name: "אירועי בטיחות" }).waitFor({ state: "visible", timeout: 30000 });
+    await ownerPage.getByRole("button", { name: /דיווח אירוע/ }).click();
+    const incidentForm = ownerPage.locator("form.driver-form");
+    await incidentForm.waitFor({ state: "visible", timeout: 10000 });
+    const incidentDescription = incidentForm.getByLabel("תיאור האירוע *");
+    const incidentInsertRequests = [];
+    ownerPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/incidents")) {
+        incidentInsertRequests.push(request.url());
+      }
+    });
+    await incidentForm.getByRole("button", { name: "שליחת דיווח" }).click();
+    assert.equal(await incidentDescription.evaluate(el => el.validity.valid), false,
+      "Incident description is required before a report can be submitted.");
+    assert.ok(await incidentDescription.evaluate(el => Boolean(el.validationMessage)),
+      "The browser must expose a native validation message for the required incident description.");
+    assert.equal(incidentInsertRequests.length, 0,
+      "An incident report without a description must not issue an incidents-table insert request.");
+    await incidentForm.getByRole("button", { name: "ביטול" }).click();
+    await incidentForm.waitFor({ state: "hidden", timeout: 10000 });
+
     // Responsive smoke coverage for core operational screens on compact phones,
     // standard phones, and tablet-width viewports. Keep the authenticated owner
     // session and check rendered headings plus document-level horizontal overflow.
