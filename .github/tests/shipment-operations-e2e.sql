@@ -122,8 +122,8 @@ begin
  );
  if (select assigned_vehicle_id from public.shipments where id=shipment_test_block.shipment_id)
       is distinct from shipment_test_block.vehicle3_id
-    or (select count(*) from public.shipment_vehicle_assignment_events
-        where shipment_id=shipment_test_block.shipment_id)<>1
+    or (select count(*) from public.shipment_vehicle_assignment_events e
+        where e.shipment_id=shipment_test_block.shipment_id)<>1
     or not exists (
       select 1 from public.shipment_vehicle_assignment_events e
       where e.shipment_id=shipment_test_block.shipment_id
@@ -140,8 +140,8 @@ begin
   shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle_id,
   'החזרה לרכב המקורי לאחר בדיקה'
  );
- if (select count(*) from public.shipment_vehicle_assignment_events
-     where shipment_id=shipment_test_block.shipment_id)<>2 then
+ if (select count(*) from public.shipment_vehicle_assignment_events e
+     where e.shipment_id=shipment_test_block.shipment_id)<>2 then
   raise exception 'Shipment vehicle reassignment history did not preserve both changes';
  end if;
  insert into pg_temp.shipment_test_results
@@ -431,8 +431,8 @@ begin
   raise exception 'Driver could not complete a full pallet/carton/weight stop';
  end if;
  rejected:=false;
- initial_event_count:=(select count(*) from public.shipment_vehicle_assignment_events
-                       where shipment_id=shipment_test_block.shipment_id);
+ initial_event_count:=(select count(*) from public.shipment_vehicle_assignment_events e
+                       where e.shipment_id=shipment_test_block.shipment_id);
  begin
   perform public.reassign_shipment_vehicle(
    shipment_test_block.fleet_id,shipment_test_block.shipment_id,shipment_test_block.vehicle3_id,
@@ -442,8 +442,8 @@ begin
   get stacked diagnostics msg=message_text;
   rejected:=msg ilike '%before shipment delivery starts%';
  end;
- final_event_count:=(select count(*) from public.shipment_vehicle_assignment_events
-                     where shipment_id=shipment_test_block.shipment_id);
+ final_event_count:=(select count(*) from public.shipment_vehicle_assignment_events e
+                     where e.shipment_id=shipment_test_block.shipment_id);
  if not rejected or final_event_count<>initial_event_count then
   raise exception 'Delivered shipment vehicle was reassigned or audit history changed';
  end if;
