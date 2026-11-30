@@ -34,7 +34,7 @@ test("enforces byte, row, column and field limits", () => {
   assert.equal(parseEnterpriseCsv("a\n1234", { maxFieldLength: 3 }).error, "field_too_long");
 });
 test("keeps formula-looking cells as inert text", () => {
-  const r = parseEnterpriseCsv('name,note\nDana,=HYPERLINK("https://example.invalid")');
+  const r = parseEnterpriseCsv('name,note\nDana,"=HYPERLINK(""https://example.invalid"")"');
   assert.equal(r.rows[0].values[1], '=HYPERLINK("https://example.invalid")');
 });
 test("ignores blank lines and rejects empty or unsupported input", () => {
@@ -44,5 +44,5 @@ test("ignores blank lines and rejects empty or unsupported input", () => {
 });
 
 test("rejects quotes embedded in unquoted fields", () => {
-  assert.equal(parseEnterpriseCsv('name,notes\\nDa"na,hello').error, "quote_in_unquoted_field");
+  assert.equal(parseEnterpriseCsv('name,notes\nDa"na,hello').error, "quote_in_unquoted_field");
 });
