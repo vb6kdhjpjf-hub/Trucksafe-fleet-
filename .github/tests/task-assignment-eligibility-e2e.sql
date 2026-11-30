@@ -231,9 +231,6 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Rejected task cancellation changed the task status';
   END IF;
-  INSERT INTO pg_temp.assert_assignment_rejected
-  SELECT 'unused' WHERE false;
-
   -- Completion must preserve the same audit trail as an in-progress task.
   UPDATE public.tasks SET status = 'completed' WHERE id = valid_task;
   PERFORM pg_temp.assert_assignment_rejected(
