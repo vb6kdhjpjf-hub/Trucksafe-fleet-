@@ -292,16 +292,22 @@ begin
     'official_authority','CI Official Authority','https://example.invalid/authority','CI-REF-1',now(),'unverified'
   ) returning id into restriction_id;
 
+  -- The trigger must stamp source_last_checked_at itself; callers should not need
+  -- to supply or forge review metadata.
   update public.road_restrictions
   set verification_status='verified',
-      verification_note='Reviewed official source and location evidence for this test restriction',
-      source_last_checked_at=now()
+      verification_note='Reviewed official source and location evidence for this test restriction'
   where id=restriction_id;
 
   select verification_status into status_value
   from public.road_restrictions where id=restriction_id;
   if status_value <> 'verified' then
     raise exception 'Owner verification was not saved';
+  end if;
+  if (select source_last_checked_at from public.road_restrictions where id=restriction_id) is null
+     or (select verified_at from public.road_restrictions where id=restriction_id) is null
+     or (select verified_by from public.road_restrictions where id=restriction_id) <> owner_id then
+    raise exception 'Verification metadata was not stamped by the database';
   end if;
   insert into pg_temp.road_vehicle_security_results
   values('owner verifies official road restriction','PASS','Owner review accepted; verifier and timestamps were assigned by the database');
