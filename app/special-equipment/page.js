@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "../../lib/supabase";
+import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mjs";
 
@@ -64,6 +64,7 @@ export default function SpecialEquipmentPage(){
   setRows(rowsWithChartLinks);
  },[clearPrivateState]);
  useEffect(()=>{
+  if(!isSupabaseConfigured){setMessage("חיבור מסד הנתונים אינו מוגדר.");setLoading(false);return;}
   let alive=true;
   const initialAuthGeneration=authGenerationRef.current;
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
