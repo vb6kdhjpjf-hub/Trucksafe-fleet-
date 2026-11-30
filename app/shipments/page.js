@@ -261,6 +261,7 @@ export default function ShipmentsPage(){
   const [message,setMessage]=useState(""),[messageKind,setMessageKind]=useState("info");
   const [selectedNote,setSelectedNote]=useState(null);
   const [reassigningShipmentId,setReassigningShipmentId]=useState(null);
+  const [reassignmentAvailable,setReassignmentAvailable]=useState(false);
   const [reassignmentForm,setReassignmentForm]=useState({vehicle_id:"",reason:""});
   const [settingsForm,setSettingsForm]=useState({issuer_name:"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
   const [showSettings,setShowSettings]=useState(false);
@@ -293,7 +294,12 @@ export default function ShipmentsPage(){
         :Promise.resolve({data:[],error:null})
     ]);
     if(!isCurrent())return;
-    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments,assignmentEvents])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    const reassignmentSchemaAvailable=!assignmentEvents.error;
+    if(assignmentEvents.error&&!["PGRST205","42P01"].includes(assignmentEvents.error.code)){
+      notify("לא ניתן לטעון את היסטוריית החלפות הרכב: "+assignmentEvents.error.message,"error");
+    }
+    setReassignmentAvailable(reassignmentSchemaAvailable);
     const lineMap=new Map((lines.data||[]).map(x=>[x.id,x]));
     const adjustmentMap=new Map();
     for(const adjustment of adjustments.data||[])(adjustmentMap.get(adjustment.delivery_note_id)||adjustmentMap.set(adjustment.delivery_note_id,[]).get(adjustment.delivery_note_id)).push(adjustment);
@@ -320,7 +326,7 @@ export default function ShipmentsPage(){
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
-      setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentForm({vehicle_id:"",reason:""});
+      setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentAvailable(false);setReassignmentForm({vehicle_id:"",reason:""});
       createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
       setBusy(false);setMessage("");setLoading(false);
     };
@@ -550,7 +556,7 @@ export default function ShipmentsPage(){
         <div className="shipment-assignment-summary">
           <span><Truck size={14}/> רכב: {vehicles.find(v=>v.id===shipment.assigned_vehicle_id)?.registration_number||"לא שויך"}</span>
           <span><UserRound size={14}/> נהג: {drivers.find(d=>d.id===shipment.assigned_driver_id)?.full_name||"לא שויך"}</span>
-          {canManage&&["planned","assigned"].includes(shipment.status)&&shipment.stops.every(stop=>stop.status==="pending")&&
+          {canManage&&reassignmentAvailable&&["planned","assigned"].includes(shipment.status)&&shipment.stops.every(stop=>stop.status==="pending")&&
             <button type="button" className="secondary-btn" disabled={busy} onClick={()=>{
               setReassigningShipmentId(current=>current===shipment.id?null:shipment.id);
               setReassignmentForm({vehicle_id:"",reason:""});
@@ -569,9 +575,9 @@ export default function ShipmentsPage(){
           </div>
           <div className="shipment-form-actions"><button className="primary-btn" disabled={busy||!reassignmentForm.vehicle_id}>{busy?"מעדכן...":"אישור החלפת רכב"}</button><button type="button" className="secondary-btn" disabled={busy} onClick={()=>setReassigningShipmentId(null)}>ביטול</button></div>
         </form>}
-        {canManage&&shipment.vehicleAssignmentEvents?.length>0&&<details className="shipment-assignment-history">
+        {canManage&&reassignmentAvailable&&shipment.vehicleAssignmentEvents?.length>0&&<details className="shipment-assignment-history">
           <summary>היסטוריית החלפות רכב ({shipment.vehicleAssignmentEvents.length})</summary>
-          {shipment.vehicleAssignmentEvents.map(event=><p key={event.id}>{event.previous_registration_number||"ללא רכב"} ← {event.new_registration_number} · {event.reason} · {new Date(event.created_at).toLocaleString("he-IL")}</p>)}
+          {shipment.vehicleAssignmentEvents.map(event=><p key={event.id}>{event.previous_registration_number||"ללא רכב"} → {event.new_registration_number} · {event.reason} · {new Date(event.created_at).toLocaleString("he-IL")}</p>)}
         </details>}
         <div className="shipment-cargo-summary">{shipment.lines.map(line=><span key={line.id}><Package size={14}/>{line.description}: {Number(line.planned_quantity).toLocaleString("he-IL")} {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</span>)}</div>
         {shipment.stops.map(stop=><section className="shipment-stop-card" key={stop.id}>
