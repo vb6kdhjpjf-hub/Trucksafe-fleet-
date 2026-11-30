@@ -3,6 +3,7 @@
 begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 \ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
+\ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 
 create temporary table daily_load_test_results(scenario text primary key,outcome text not null) on commit drop;
@@ -339,6 +340,36 @@ begin
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
   update public.daily_work_plans set status='completed' where id=plan_id;
+
+  -- A daily plan must not activate while an open shipment already reserves its vehicle.
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  insert into public.shipments(fleet_id,customer_name,status,assigned_vehicle_id,created_by)
+  values(fleet_id,'Cross-workflow shipment fixture','assigned',vehicle_id,owner_id);
+  rejected := false;
+  begin
+    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    rejected := msg ilike '%open shipment%';
+  end;
+  if not rejected then raise exception 'Daily plan activated while an open shipment reserved the vehicle'; end if;
+  delete from public.shipments
+  where fleet_id=test_block.fleet_id and customer_name='Cross-workflow shipment fixture';
+
+  -- A daily plan must also wait for an already-assigned task to be cleared.
+  insert into public.tasks(fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+  values(fleet_id,'Cross-workflow task fixture',driver_id,vehicle_id,'assigned',owner_id);
+  rejected := false;
+  begin
+    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    rejected := msg ilike '%assigned or in-progress task%';
+  end;
+  if not rejected then raise exception 'Daily plan activated while an assigned task reserved the vehicle'; end if;
+  delete from public.tasks
+  where fleet_id=test_block.fleet_id and title='Cross-workflow task fixture';
+
   -- Dispatchers are explicitly included in the activation policy. Activate
   -- the primary plan as dispatcher; the same plan is then used by load tests.
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
