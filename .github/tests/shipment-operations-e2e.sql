@@ -46,7 +46,7 @@ begin
  values(vehicle_id,fleet_id,'CI-SHIPMENT-VEHICLE','Synthetic','Shipment Assignment Fixture');
  -- The database must reject an expired licence even when the UI is bypassed.
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
-  where id=driver_id and fleet_id=fleet_id;
+  where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
  begin
   perform public.create_shipment(
@@ -58,7 +58,7 @@ begin
   rejected:=msg ilike '%missing or expired%';
  end;
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
-  where id=driver_id and fleet_id=fleet_id;
+  where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  if not rejected then raise exception 'Shipment accepted a driver with an expired licence'; end if;
  insert into pg_temp.shipment_test_results values('shipment rejects an expired driver licence at the database boundary','PASS');
 
