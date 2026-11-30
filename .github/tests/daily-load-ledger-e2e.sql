@@ -402,6 +402,28 @@ begin
   insert into pg_temp.daily_load_test_results
   values('vehicle cannot enter maintenance while an active daily work plan references it','PASS');
 
+  -- The same committed-work protection applies to administrative deactivation.
+  perform set_config('request.jwt.claim.role','service_role',true);
+  rejected := false;
+  begin
+    set constraints vehicles_active_work_status_consistency immediate;
+    update public.vehicles
+       set status='inactive'
+     where public.vehicles.id=test_block.vehicle_id
+       and public.vehicles.fleet_id=test_block.fleet_id;
+    if not found then raise exception 'Daily-plan deactivation fixture did not update its vehicle'; end if;
+    set constraints vehicles_active_work_status_consistency deferred;
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    rejected := msg ilike '%active daily work plan%';
+  end;
+  perform set_config('request.jwt.claim.role','authenticated',true);
+  if not rejected then
+    raise exception 'Vehicle became inactive while an active daily work plan still referenced it';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('vehicle cannot become inactive while an active daily work plan references it','PASS');
+
   select id into created_stop_id from public.daily_work_stops
   where public.daily_work_stops.plan_id=created_plan_id and public.daily_work_stops.fleet_id=test_block.fleet_id order by public.daily_work_stops.sequence_no limit 1;
   perform set_config('request.jwt.claim.role','service_role',true);
