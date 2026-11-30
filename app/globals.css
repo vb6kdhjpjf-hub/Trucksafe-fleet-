@@ -274,6 +274,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
  .shipment-stop-complete{align-items:stretch;flex-direction:column}.proof-grid{grid-template-columns:1fr 1fr}.delivery-note-row{flex-wrap:wrap}.delivery-note-row>div{flex-basis:100%}
  .delivery-print-overlay{padding:8px}.delivery-print-page{padding:18px;min-height:0}.delivery-print-top{flex-direction:column}.delivery-note-number{text-align:right}
  .delivery-print-table th,.delivery-print-table td{padding:5px 3px;font-size:8px}.delivery-print-customer,.delivery-print-proof{grid-template-columns:1fr}
+ .shipment-form-grid input,.shipment-form-grid select,.shipment-line-editor input,.shipment-line-editor select,.shipment-stop-editor input,.shipment-allocation-grid input,.shipment-result-inputs input,.shipment-stop-complete input,.proof-panel input,.proof-panel textarea{font-size:16px;min-height:44px}
+ .shipment-form-actions button,.shipments-section-head button,.shipment-stop-editor-head button,.shipment-reassignment-panel button,.shipment-stop-complete button,.proof-panel button,.proof-gps-actions button{min-height:44px}
 }
 @media print{
  body *{visibility:hidden!important}.delivery-print-overlay,.delivery-print-overlay *{visibility:visible!important}
