@@ -191,3 +191,165 @@ REVOKE ALL ON FUNCTION public.reassign_shipment_vehicle(uuid,uuid,uuid,text)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reassign_shipment_vehicle(uuid,uuid,uuid,text)
   TO authenticated;
+
+
+-- Reserve shipment vehicles consistently across task and trip assignment paths.
+-- Every path locks the same vehicle row before checking the competing workflow,
+-- so concurrent reservations serialize instead of racing past a read-only check.
+
+CREATE OR REPLACE FUNCTION private.reject_task_vehicle_if_open_shipment()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.assigned_vehicle_id IS NULL
+     OR NEW.status NOT IN ('assigned','in_progress') THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1
+  FROM public.vehicles v
+  WHERE v.fleet_id = NEW.fleet_id
+    AND v.id = NEW.assigned_vehicle_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Assigned vehicle does not belong to this fleet';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.shipments s
+    WHERE s.fleet_id = NEW.fleet_id
+      AND s.assigned_vehicle_id = NEW.assigned_vehicle_id
+      AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle is already reserved by an open shipment';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.reject_trip_vehicle_if_open_shipment()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.vehicle_id IS NULL
+     OR NEW.status NOT IN ('planned','active') THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1
+  FROM public.vehicles v
+  WHERE v.fleet_id = NEW.fleet_id
+    AND v.id = NEW.vehicle_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Trip vehicle does not belong to this fleet';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.shipments s
+    WHERE s.fleet_id = NEW.fleet_id
+      AND s.assigned_vehicle_id = NEW.vehicle_id
+      AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle is already reserved by an open shipment';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.reject_shipment_vehicle_if_other_work_active()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF NEW.assigned_vehicle_id IS NULL
+     OR NEW.status NOT IN ('planned','assigned','in_transit','partially_delivered','delivery_exception') THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM 1
+  FROM public.vehicles v
+  WHERE v.fleet_id = NEW.fleet_id
+    AND v.id = NEW.assigned_vehicle_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Assigned vehicle does not belong to this fleet';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.shipments s
+    WHERE s.fleet_id = NEW.fleet_id
+      AND s.assigned_vehicle_id = NEW.assigned_vehicle_id
+      AND s.id IS DISTINCT FROM NEW.id
+      AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle is already assigned to another open shipment';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.tasks t
+    WHERE t.fleet_id = NEW.fleet_id
+      AND t.assigned_vehicle_id = NEW.assigned_vehicle_id
+      AND t.status IN ('assigned','in_progress')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle is reserved by an assigned or in-progress task';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.trips tr
+    WHERE tr.fleet_id = NEW.fleet_id
+      AND tr.vehicle_id = NEW.assigned_vehicle_id
+      AND tr.status IN ('planned','active')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle is reserved by a planned or active trip';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS zz_tasks_reject_open_shipment_vehicle ON public.tasks;
+CREATE TRIGGER zz_tasks_reject_open_shipment_vehicle
+BEFORE INSERT OR UPDATE OF fleet_id, assigned_vehicle_id, status
+ON public.tasks
+FOR EACH ROW
+EXECUTE FUNCTION private.reject_task_vehicle_if_open_shipment();
+
+DROP TRIGGER IF EXISTS zz_trips_reject_open_shipment_vehicle ON public.trips;
+CREATE TRIGGER zz_trips_reject_open_shipment_vehicle
+BEFORE INSERT OR UPDATE OF fleet_id, vehicle_id, status
+ON public.trips
+FOR EACH ROW
+EXECUTE FUNCTION private.reject_trip_vehicle_if_open_shipment();
+
+DROP TRIGGER IF EXISTS zz_shipments_reject_other_workflow_vehicle ON public.shipments;
+CREATE TRIGGER zz_shipments_reject_other_workflow_vehicle
+BEFORE INSERT OR UPDATE OF fleet_id, assigned_vehicle_id, status
+ON public.shipments
+FOR EACH ROW
+EXECUTE FUNCTION private.reject_shipment_vehicle_if_other_work_active();
+
+REVOKE ALL ON FUNCTION private.reject_task_vehicle_if_open_shipment()
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.reject_trip_vehicle_if_open_shipment()
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.reject_shipment_vehicle_if_other_work_active()
+  FROM PUBLIC, anon, authenticated;
