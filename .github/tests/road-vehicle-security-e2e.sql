@@ -412,6 +412,22 @@ begin
     end if;
   end;
 
+  -- A dispatcher cannot activate/deactivate a verified restriction without manager review.
+  begin
+    update public.road_restrictions
+    set is_active = not is_active
+    where id=restriction_id;
+    raise exception 'Dispatcher unexpectedly changed active status of a verified restriction';
+  exception when others then
+    get stacked diagnostics message_text_value = message_text;
+    if message_text_value ilike '%Only fleet owners and fleet managers%' then
+      insert into pg_temp.road_vehicle_security_results
+      values('dispatcher cannot toggle verified restriction', 'PASS', message_text_value);
+    else
+      raise;
+    end if;
+  end;
+
   -- A material edit by the owner invalidates the old verification.
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   update public.road_restrictions
