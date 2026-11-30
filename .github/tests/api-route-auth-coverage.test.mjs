@@ -61,3 +61,11 @@ test("paid PTV diagnostic endpoints require owner or fleet-manager role before p
     assert.ok(gateIndex >= 0 && providerIndex > gateIndex, path + " must authorize before calling the paid provider");
   }
 });
+
+
+test("verified road restriction activation controls are hidden from dispatchers", async () => {
+  const source = await readFile("app/road-restrictions/page.js", "utf8");
+  assert.match(source, /row\.verification_status !== "verified" \|\| canVerify/);
+  assert.match(source, /row\.verification_status === "verified" && !canVerify/);
+  assert.match(source, /שינוי מגבלה מאומתת זמין למנהל צי בלבד/);
+});
