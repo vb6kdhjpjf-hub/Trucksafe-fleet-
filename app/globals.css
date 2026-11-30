@@ -323,3 +323,14 @@ button, a { -webkit-tap-highlight-color: transparent; }
     min-height: 44px;
   }
 }
+
+/* Responsive report and map controls */
+@media (max-width: 760px) {
+  .fleet-reports-page,
+  .fleet-map-page { padding: 12px !important; }
+  .fleet-reports-page select { min-height: 44px; font-size: 16px; }
+  .fleet-reports-page header button,
+  .fleet-daily-report-page header button,
+  .fleet-map-page header button { min-height: 44px; }
+  .fleet-map-page header > div:last-child { flex-wrap: wrap; }
+}
