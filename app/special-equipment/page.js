@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mjs";
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
 const num=v=>v.trim()===""?null:Number(v);
@@ -115,7 +116,8 @@ export default function SpecialEquipmentPage(){
    let chartPath=existing?.lifting_chart_document_path||null;
    let manualPath=existing?.operating_manual_document_path||null;
    const uploadEvidence=async(file,label,defaultName)=>{
-    if(!["application/pdf","image/jpeg","image/png","image/webp"].includes(file.type)||file.size>8*1024*1024)throw new Error(`${label} חייב להיות PDF/JPEG/PNG/WEBP עד 8MB.`);
+    const fileIssue=validateVehicleEvidenceFile(file);
+    if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
     const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
     const {error}=await supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false});
@@ -179,8 +181,8 @@ export default function SpecialEquipmentPage(){
     {field("אורך עבודה (ס״מ)","working_length_cm",{type:"number",min:100,max:10000,step:1})}
     {field("שלוחת עבודה מרבית (ס״מ)","max_outreach_cm",{type:"number",min:0,max:100000,step:1})}
     {field("כושר הרמה מרבי (ק״ג)","max_lifting_capacity_kg",{type:"number",min:0,max:1000000,step:1})}
-    <label style={{gridColumn:"1 / -1"}}>תרשים הרמה / מסמך יצרן (PDF/JPEG/PNG/WEBP, עד 8MB)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>setChart(e.target.files?.[0]||null)}/></label>
-    <label style={{gridColumn:"1 / -1"}}>מדריך הפעלה של היצרן (PDF/JPEG/PNG/WEBP, עד 8MB; מומלץ לצרף)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>setManual(e.target.files?.[0]||null)}/></label>
+    <label style={{gridColumn:"1 / -1"}}>תרשים הרמה / מסמך יצרן (PDF/JPEG/PNG/WEBP, עד 8MB)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;const issue=file?validateVehicleEvidenceFile(file):null;if(issue){setChart(null);setMessage(issue==="too_large"?"תרשים היצרן חורג ממגבלת 8MB.":"תרשים היצרן חייב להיות PDF/JPEG/PNG/WEBP תקין.");e.target.value="";}else{setChart(file);setMessage("");}}}/></label>
+    <label style={{gridColumn:"1 / -1"}}>מדריך הפעלה של היצרן (PDF/JPEG/PNG/WEBP, עד 8MB; מומלץ לצרף)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;const issue=file?validateVehicleEvidenceFile(file):null;if(issue){setManual(null);setMessage(issue==="too_large"?"מדריך ההפעלה חורג ממגבלת 8MB.":"מדריך ההפעלה חייב להיות PDF/JPEG/PNG/WEBP תקין.");e.target.value="";}else{setManual(file);setMessage("");}}}/></label>
     <button disabled={busy} style={{padding:12,border:0,borderRadius:8,background:"#175cd3",color:"white",fontWeight:700}}>שמירת פרופיל ושליחה לבדיקה</button>
    </form>
   </section>
