@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDayRange } from "../../lib/israel-date.mjs";
+import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, RefreshCw, FileDown, Truck, AlertTriangle, Wrench, Clock3 } from "lucide-react";
 
 function localDayRange() {
   const range = getIsraelCalendarDayRange();
   return { start: range.start, end: range.end, label: new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem" }).format(new Date(range.start)) };
 }
-function csvCell(value) { return '"' + String(value ?? "").replace(/"/g, '""') + '"'; }
 
 export default function DailyReportPage() {
   const router = useRouter();
@@ -82,7 +82,7 @@ export default function DailyReportPage() {
 
   function exportCsv() {
     const rows = [["סוג","שעה","פרטים","סטטוס"], ...trips.map(x => ["נסיעה", new Date(x.started_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" }), (x.origin_address || "") + " → " + (x.destination_address || ""), x.status]), ...incidents.map(x => ["אירוע בטיחות", new Date(x.reported_at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem" }), (x.incident_type || "") + " " + (x.description || ""), x.status]), ...maintenance.map(x => ["תחזוקה", x.completed_at || x.scheduled_at || "", (x.maintenance_type || "") + " " + (x.description || "") + " עלות " + (x.cost ?? 0), x.status])];
-    const csv = "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+    const csv = serializeEnterpriseCsv(rows);
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = "trucksafe-daily-" + day.replace(/\D/g, "-") + ".csv"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
