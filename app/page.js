@@ -5,6 +5,7 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText } from "lucide-react";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
+import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
 
 export default function Home() {
   const [session,setSession]=useState(null);
@@ -504,9 +505,9 @@ export default function Home() {
       setMessage("רק בעלים או מנהל צי יכולים להעלות רישיון לרכב פעיל שאינו רכב הדגמה.");
       return;
     }
-    const allowed=["application/pdf","image/jpeg","image/png","image/webp"];
-    if(!allowed.includes(file.type)||file.size>8*1024*1024){
-      setMessage("אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) עד 8MB.");
+    const fileIssue=validateVehicleEvidenceFile(file);
+    if(fileIssue){
+      setMessage(fileIssue==="too_large"?"גודל הקובץ המרבי הוא 8MB.":"אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) בלבד.");
       return;
     }
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
@@ -735,7 +736,7 @@ export default function Home() {
   <label>משקל מרבי לסרן (ק״ג)<input type="number" min="500" max="30000" step="100" value={weightPerAxleKg} onChange={e=>setWeightPerAxleKg(e.target.value)} placeholder="לפי רישיון / נתון מאומת"/></label>
   <button className="primary-btn" disabled={busy}>{busy?"שומר...":"שמירת שינויים"}</button>
   <button type="button" className="nav-link" disabled={busy} onClick={cancelEditVehicle}>ביטול</button>
-</form>}{!v.is_demo&&["owner","fleet_manager"].includes(fleet.role)&&<label className="nav-link" style={{display:"inline-flex",alignItems:"center",gap:6,cursor:registrationSchemaReady?"pointer":"not-allowed",opacity:registrationSchemaReady?1:.55}}>העלאת רישיון<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={!registrationSchemaReady||registrationUploadBusy===v.id} style={{display:"none"}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadVehicleRegistration(v,file);e.target.value="";}}/></label>}{v.registration_document_path&&!v.is_demo&&v.registration_verification_status==="pending"&&["owner","fleet_manager"].includes(fleet.role)&&<div className="registration-review" style={{display:"grid",gap:8,minWidth:220,maxWidth:360}}>
+</form>}{!v.is_demo&&["owner","fleet_manager"].includes(fleet.role)&&<label className="nav-link" style={{display:"inline-flex",alignItems:"center",gap:6,cursor:registrationSchemaReady?"pointer":"not-allowed",opacity:registrationSchemaReady?1:.55}}>העלאת רישיון<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={!registrationSchemaReady||registrationUploadBusy===v.id} style={{display:"none"}} onChange={e=>{const file=e.target.files?.[0];if(file){const issue=validateVehicleEvidenceFile(file);if(issue){setMessage(issue==="too_large"?"גודל הקובץ המרבי הוא 8MB.":"אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) בלבד.");}else uploadVehicleRegistration(v,file);}e.target.value="";}}/></label>}{v.registration_document_path&&!v.is_demo&&v.registration_verification_status==="pending"&&["owner","fleet_manager"].includes(fleet.role)&&<div className="registration-review" style={{display:"grid",gap:8,minWidth:220,maxWidth:360}}>
   <small style={{fontWeight:700}}>בדיקת מסמך לפני אישור</small>
   <textarea aria-label="הערת בדיקת רישיון" rows={2} maxLength={1000} value={registrationReviewNotes[v.id]||""} onChange={e=>setRegistrationReviewNotes(current=>({...current,[v.id]:e.target.value}))} placeholder="רשום מה נבדק ומה נמצא (לפחות 5 תווים)" />
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
