@@ -4,13 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDayRange } from "../../lib/israel-date.mjs";
 import { ArrowRight, RefreshCw, FileDown, Truck, AlertTriangle, Wrench, Clock3 } from "lucide-react";
 
 function localDayRange() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const end = new Date(start); end.setDate(end.getDate() + 1);
-  return { start: start.toISOString(), end: end.toISOString(), label: now.toLocaleDateString("he-IL") };
+  const range = getIsraelCalendarDayRange();
+  return { start: range.start, end: range.end, label: new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem" }).format(new Date(range.start)) };
 }
 function csvCell(value) { return '"' + String(value ?? "").replace(/"/g, '""') + '"'; }
 
