@@ -813,6 +813,15 @@ async function assertBrowserWorkspaceAccess({
     assert.equal(await incidentPhotoInput.evaluate(el => el.files.length), 0,
       "An incident attachment with a non-image MIME type must be rejected and cleared.");
     await incidentPhotoInput.setInputFiles({
+      name: "empty-incident.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(0)
+    });
+    await ownerPage.getByText("אפשר לצרף JPG, PNG או WEBP עד 5MB.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(await incidentPhotoInput.evaluate(el => el.files.length), 0,
+      "An empty incident image must be rejected and cleared.");
+    await incidentPhotoInput.setInputFiles({
       name: "oversized-incident.png",
       mimeType: "image/png",
       buffer: Buffer.alloc(5 * 1024 * 1024 + 1)
