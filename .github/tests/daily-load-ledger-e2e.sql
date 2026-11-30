@@ -353,8 +353,8 @@ begin
     rejected := msg ilike '%open shipment%';
   end;
   if not rejected then raise exception 'Daily plan activated while an open shipment reserved the vehicle'; end if;
-  delete from public.shipments
-  where fleet_id=test_block.fleet_id and customer_name='Cross-workflow shipment fixture';
+  delete from public.shipments s
+  where s.fleet_id=test_block.fleet_id and s.customer_name='Cross-workflow shipment fixture';
 
   -- A daily plan must also wait for an already-assigned task to be cleared.
   insert into public.tasks(fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
@@ -367,8 +367,8 @@ begin
     rejected := msg ilike '%assigned or in-progress task%';
   end;
   if not rejected then raise exception 'Daily plan activated while an assigned task reserved the vehicle'; end if;
-  delete from public.tasks
-  where fleet_id=test_block.fleet_id and title='Cross-workflow task fixture';
+  delete from public.tasks t
+  where t.fleet_id=test_block.fleet_id and t.title='Cross-workflow task fixture';
 
   -- Dispatchers are explicitly included in the activation policy. Activate
   -- the primary plan as dispatcher; the same plan is then used by load tests.
