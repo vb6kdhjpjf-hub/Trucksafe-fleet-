@@ -29,12 +29,6 @@ BEGIN
     ROW(OLD.verification_status, OLD.verified_at, OLD.verified_by,
         OLD.source_last_checked_at, OLD.verification_note, OLD.verification_notes);
 
-  IF review_changed AND NOT private.has_fleet_role(
-    OLD.fleet_id, ARRAY['owner','fleet_manager']::text[]
-  ) THEN
-    RAISE EXCEPTION 'Only fleet owners and fleet managers may review road restrictions';
-  END IF;
-
   source_details_changed :=
     ROW(NEW.road_name, NEW.restriction_type, NEW.direction,
         NEW.max_height_m, NEW.max_weight_t, NEW.max_width_m, NEW.max_length_m,
@@ -59,6 +53,11 @@ BEGIN
         OLD.measurement_method, OLD.measurement_location_note, OLD.measurement_document_url,
         OLD.structure_id, OLD.road_segment_id, OLD.lane_id, OLD.passage_length_m,
         OLD.surveyor, OLD.posted_clearance_status, OLD.posted_clearance_m, OLD.measurement_coverage);
+
+  IF (review_changed OR (OLD.verification_status = 'verified' AND source_details_changed))
+     AND NOT private.has_fleet_role(OLD.fleet_id, ARRAY['owner','fleet_manager']::text[]) THEN
+    RAISE EXCEPTION 'Only fleet owners and fleet managers may review or edit verified road restrictions';
+  END IF;
 
   -- Any material change to the restriction or its evidence invalidates a prior approval.
   IF OLD.verification_status = 'verified'
