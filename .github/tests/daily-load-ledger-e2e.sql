@@ -1,6 +1,7 @@
 -- Rollback-only daily work plan and measured load ledger integration tests.
 -- Runs only against the dedicated TruckSafe Fleet Test project.
 begin;
+\\ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 
 create temporary table daily_load_test_results(scenario text primary key,outcome text not null) on commit drop;
@@ -101,6 +102,26 @@ begin
   end;
   if not rejected then raise exception 'A caller-supplied vehicle limit overrode the verified registration profile'; end if;
   insert into pg_temp.daily_load_test_results values('daily plan rejects caller-supplied limits that differ from the verified registration profile','PASS');
+
+  -- The database must reject an expired licence even when the UI is bypassed.
+  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
+    where id=driver_id and fleet_id=fleet_id;
+  rejected:=false;
+  begin
+    perform public.create_daily_work_plan(
+      fleet_id,current_date+1,driver_id,vehicle_id,
+      9000,26000,10000,21000,8500,plan_measurement_at,
+      'weighbridge_ticket','WB-EXPIRED-DRIVER',plan_stops,
+      '11000000-0000-4000-8000-000000000012'::uuid
+    );
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%missing or expired%';
+  end;
+  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
+    where id=driver_id and fleet_id=fleet_id;
+  if not rejected then raise exception 'Daily work plan accepted a driver with an expired licence'; end if;
+  insert into pg_temp.daily_load_test_results values('daily work plan rejects an expired driver licence at the database boundary','PASS');
 
   created_plan_id := public.create_daily_work_plan(
     fleet_id,current_date+1,driver_id,vehicle_id,
