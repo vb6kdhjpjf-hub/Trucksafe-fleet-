@@ -3,6 +3,7 @@ begin;
 \ir ../../supabase/migrations/20261130140000_enforce_driver_license_expiry_on_work_assignments.sql
 \ir ../../supabase/migrations/20261130150000_enforce_shipment_vehicle_eligibility.sql
 \ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
+\ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -19,6 +20,7 @@ declare
  driver_id uuid:='c2000000-0000-4000-8000-000000000001';
  other_driver_id uuid:='c2000000-0000-4000-8000-000000000003';
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
+ vehicle2_id uuid:='c2000000-0000-4000-8000-000000000012';
  shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
  replayed_shipment_id uuid;
  distinct_shipment_id uuid;
@@ -50,7 +52,9 @@ begin
  values
  ('c2000000-0000-4000-8000-000000000010',fleet_id,'CI-SHIPMENT-DEMO','Synthetic','Demo Vehicle','available',true),
  ('c2000000-0000-4000-8000-000000000011',fleet_id,'CI-SHIPMENT-MAINT','Synthetic','Maintenance Vehicle','maintenance',false);
- -- The database must reject an expired licence even when the UI is bypassed.
+ insert into public.vehicles(id,fleet_id,registration_number,make,model,status,is_demo)
+  values(vehicle2_id,fleet_id,'CI-DAILY-PLAN-VEHICLE','Synthetic','Daily Plan Vehicle','available',false);
+  -- The database must reject an expired licence even when the UI is bypassed.
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
@@ -159,7 +163,30 @@ begin
  if not rejected then raise exception 'Direct shipment update accepted a maintenance vehicle'; end if;
  insert into pg_temp.shipment_test_results values('direct shipment updates reject maintenance vehicle assignments','PASS');
 
- replayed_shipment_id:=public.create_shipment(
+ -- An active daily work plan reserves its vehicle against new shipments too.
+  insert into public.daily_work_plans(
+    fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,
+    registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
+    current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
+  ) values(
+    fleet_id,current_date,other_driver_id,vehicle2_id,'active',9000,
+    26000,10000,20000,8000,now(),'weighbridge_ticket','CI-DAILY-PLAN-RESERVATION',owner_id
+  );
+  rejected:=false;
+  begin
+   perform public.create_shipment(
+    fleet_id,'לקוח רכב בתוכנית יומית','PO-DAILY-PLAN','DEL-DAILY-PLAN',shipment_scheduled_at,
+    driver_id,vehicle2_id,'',shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000016'::uuid
+   );
+  exception when others then
+   get stacked diagnostics msg=message_text;
+   rejected:=msg ilike '%active daily work plan%';
+  end;
+  if not rejected then raise exception 'Shipment creation accepted a vehicle reserved by an active daily work plan'; end if;
+  insert into pg_temp.shipment_test_results
+  values('shipment creation rejects a vehicle reserved by an active daily work plan','PASS');
+
+  replayed_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
   shipment_lines,shipment_stops,shipment_key
  );
