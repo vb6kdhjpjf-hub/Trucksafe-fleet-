@@ -30,11 +30,11 @@ BEGIN
         OLD.source_last_checked_at, OLD.verification_note, OLD.verification_notes);
 
   source_details_changed :=
-    ROW(NEW.road_name, NEW.restriction_type, NEW.direction,
+    ROW(NEW.road_name, NEW.restriction_type, NEW.direction, NEW.country_code,
         NEW.max_height_m, NEW.max_weight_t, NEW.max_width_m, NEW.max_length_m,
         NEW.valid_from, NEW.valid_until, NEW.active_from, NEW.active_until,
         NEW.latitude, NEW.longitude, NEW.start_latitude, NEW.start_longitude,
-        NEW.end_latitude, NEW.end_longitude, NEW.radius_m,
+        NEW.end_latitude, NEW.end_longitude, NEW.location_accuracy_m, NEW.radius_m, NEW.is_active,
         NEW.source_type, NEW.source_name, NEW.source_url, NEW.source_reference,
         NEW.source_updated_at, NEW.expires_at,
         NEW.measured_clearance_m, NEW.measurement_date, NEW.measurement_accuracy_cm,
@@ -42,11 +42,11 @@ BEGIN
         NEW.structure_id, NEW.road_segment_id, NEW.lane_id, NEW.passage_length_m,
         NEW.surveyor, NEW.posted_clearance_status, NEW.posted_clearance_m, NEW.measurement_coverage)
     IS DISTINCT FROM
-    ROW(OLD.road_name, OLD.restriction_type, OLD.direction,
+    ROW(OLD.road_name, OLD.restriction_type, OLD.direction, OLD.country_code,
         OLD.max_height_m, OLD.max_weight_t, OLD.max_width_m, OLD.max_length_m,
         OLD.valid_from, OLD.valid_until, OLD.active_from, OLD.active_until,
         OLD.latitude, OLD.longitude, OLD.start_latitude, OLD.start_longitude,
-        OLD.end_latitude, OLD.end_longitude, OLD.radius_m,
+        OLD.end_latitude, OLD.end_longitude, OLD.location_accuracy_m, OLD.radius_m, OLD.is_active,
         OLD.source_type, OLD.source_name, OLD.source_url, OLD.source_reference,
         OLD.source_updated_at, OLD.expires_at,
         OLD.measured_clearance_m, OLD.measurement_date, OLD.measurement_accuracy_cm,
