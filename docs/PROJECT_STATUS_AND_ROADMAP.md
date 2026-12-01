@@ -34,7 +34,7 @@ TruckSafe has a substantial fleet-management application and an isolated validat
 
 ## Verified engineering baseline
 
-The latest verified isolated validation run is [GitHub Actions run 46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770), on commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` in `test/current-candidate-auth-e2e`. All three jobs completed successfully on this exact commit: application validation/build/smoke tests, rollback-only database integration on the dedicated Test project, and signed Test Auth/local HTTP plus Chromium browser integration. This confirms the current branch head passed its isolated CI gates; it does not establish production readiness, authoritative restriction coverage, or road safety.
+The latest verified isolated validation run is [GitHub Actions run 46589757061](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46589757061), on commit `117605bab87871f7ebc5c63b7a947041bde89bbc` in `test/current-candidate-auth-e2e`. All three jobs completed successfully on this exact commit: application validation/build/smoke tests, rollback-only database integration on the dedicated Test project, and signed Test Auth/local HTTP plus Chromium browser integration. This confirms the current branch head passed its isolated CI gates; it does not establish production readiness, authoritative restriction coverage, or road safety.
 
 Recorded results:
 - Application and safety tests passed (210 tests); delivery quantity, photo and GPS tests passed (19); fleet API access tests passed (40); enterprise-import tests passed (30); workflow safety tests passed (8).
