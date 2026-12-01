@@ -299,11 +299,11 @@ begin
 
   -- A planned daily work plan is a reservation too: maintenance must be blocked
   -- before the plan is activated, not only while it is active.
-  update public.daily_work_plans
+  update public.daily_work_plans as dwp
      set status='planned'
-   where fleet_id=shipment_test_block.fleet_id
-     and vehicle_id=shipment_test_block.vehicle2_id
-     and measurement_reference='CI-DAILY-PLAN-RESERVATION';
+   where dwp.fleet_id=shipment_test_block.fleet_id
+     and dwp.vehicle_id=shipment_test_block.vehicle2_id
+     and dwp.measurement_reference='CI-DAILY-PLAN-RESERVATION';
   rejected:=false;
   begin
     set constraints vehicles_active_work_status_consistency immediate;
