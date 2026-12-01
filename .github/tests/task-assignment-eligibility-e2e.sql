@@ -379,15 +379,37 @@ DECLARE
   trip_id uuid;
 BEGIN
 
-  -- A driver assigned through a task (not vehicles.assigned_driver_id) may
-  -- perform the narrowly allowed on_trip -> available status lifecycle.
+  -- A pending task is not yet an active assignment and must not grant a
+  -- driver permission to change the vehicle status.
   INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
   VALUES ('bb000000-0000-4000-8000-000000000001',
     'Task-based vehicle status permission',
     'bc000000-0000-4000-8000-000000000001',
     'bd000000-0000-4000-8000-000000000005',
-    'assigned','ba000000-0000-4000-8000-000000000001')
+    'pending','ba000000-0000-4000-8000-000000000001')
   RETURNING id INTO activation_task;
+
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000003',true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.vehicles SET status='on_trip'
+      WHERE id='bd000000-0000-4000-8000-000000000005'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'pending task does not authorize driver vehicle status change'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.vehicles
+    WHERE id='bd000000-0000-4000-8000-000000000005' AND status='available'
+  ) THEN
+    RAISE EXCEPTION 'Rejected pending-task status change modified the vehicle';
+  END IF;
+
+  -- Once a fleet manager activates the assignment, the assigned driver may
+  -- perform only the narrow trip-start/trip-finish status transitions.
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000001',true);
+  UPDATE public.tasks SET status='assigned' WHERE id=activation_task;
 
   INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
   VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
@@ -396,7 +418,6 @@ BEGIN
   RETURNING id INTO trip_id;
 
   PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000003',true);
-  PERFORM set_config('request.jwt.claim.role','authenticated',true);
 
   UPDATE public.vehicles SET status='on_trip'
   WHERE id='bd000000-0000-4000-8000-000000000005'
