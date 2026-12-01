@@ -832,6 +832,45 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("A driver was incorrectly shown the manager-only create-task action.");
     }
 
+    // Daily-work planning form: verify required driver selection and keyboard
+    // order, while ensuring an incomplete plan never reaches its atomic RPC.
+    await ownerPage.goto(baseUrl + "/daily-work", { waitUntil: "domcontentloaded" });
+    await ownerPage.getByRole("heading", { name: "תוכניות עבודה והעמסות" })
+      .waitFor({ state: "visible", timeout: 30000 });
+    await ownerPage.getByRole("button", { name: /תוכנית עבודה חדשה/ }).click();
+    const dailyPlanForm = ownerPage.locator("form.daily-plan-form");
+    await dailyPlanForm.waitFor({ state: "visible", timeout: 10000 });
+    const workDateField = dailyPlanForm.getByLabel("תאריך עבודה");
+    const planDriverField = dailyPlanForm.getByLabel("נהג");
+    await workDateField.focus();
+    await ownerPage.keyboard.press("Tab");
+    assert.equal(await planDriverField.evaluate(el => el === document.activeElement), true,
+      "Daily-work form keyboard focus must advance from work date to driver selection.");
+    const createDailyPlanRequests = [];
+    ownerPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/rpc/create_daily_work_plan")) {
+        createDailyPlanRequests.push(request.url());
+      }
+    });
+    await dailyPlanForm.getByRole("button", { name: "שמירת תוכנית עבודה" }).click();
+    assert.equal(await planDriverField.evaluate(el => el.validity.valid), false,
+      "A daily-work plan must require a driver before it can be saved.");
+    assert.ok(await planDriverField.evaluate(el => Boolean(el.validationMessage)),
+      "The browser must expose a native validation message when no daily-work driver is selected.");
+    assert.equal(createDailyPlanRequests.length, 0,
+      "An incomplete daily-work plan must be rejected before the create_daily_work_plan RPC.");
+    await dailyPlanForm.getByRole("button", { name: "ביטול" }).click();
+    await dailyPlanForm.waitFor({ state: "hidden", timeout: 10000 });
+
+    // Drivers may read daily-work plans but must not receive the manager-only
+    // plan creation action.
+    await driverPage.goto(baseUrl + "/daily-work", { waitUntil: "domcontentloaded" });
+    await driverPage.getByRole("heading", { name: "תוכניות עבודה והעמסות" })
+      .waitFor({ state: "visible", timeout: 30000 });
+    if (await driverPage.getByRole("button", { name: /תוכנית עבודה חדשה/ }).count() !== 0) {
+      throw new Error("A driver was incorrectly shown the manager-only create-daily-work-plan action.");
+    }
+
     // Incident report form: an empty description must be rejected by native
     // required-field validation before any incident insert reaches Supabase.
     await ownerPage.goto(baseUrl + "/incidents", { waitUntil: "domcontentloaded" });
