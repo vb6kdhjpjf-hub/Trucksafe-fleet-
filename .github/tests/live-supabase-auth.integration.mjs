@@ -1404,6 +1404,40 @@ async function main() {
     if (preTripVehicleError || !preTripVehicle?.id) {
       throw new Error("Unable to create the marked Test-only pre-trip vehicle fixture.");
     }
+    // The trip-start RPC enforces current compliance before it records either
+    // a passed or failed inspection. Give this disposable vehicle complete,
+    // explicitly verified Test-only registration evidence so the browser test
+    // reaches the failed-inspection branch rather than correctly stopping at
+    // the earlier legal-document gate.
+    registrationDocumentFixturePath = createdFleet.id + "/" + preTripVehicle.id + "/pre-trip-" + runId.slice(0, 12) + ".pdf";
+    const preTripRegistrationBytes = Buffer.from("%PDF-1.4\\n% TruckSafe synthetic pre-trip registration fixture\\n");
+    const { error: preTripRegistrationUploadError } = await ownerSession.client.storage
+      .from("vehicle-registrations")
+      .upload(registrationDocumentFixturePath, preTripRegistrationBytes, {
+        contentType: "application/pdf",
+        upsert: false
+      });
+    if (preTripRegistrationUploadError) {
+      throw new Error("Unable to upload the marked Test-only pre-trip registration fixture: " + preTripRegistrationUploadError.message);
+    }
+    const preTripVerifiedAt = new Date().toISOString();
+    const { error: preTripVehicleComplianceError } = await admin.from("vehicles")
+      .update({
+        test_due_at: "2099-12-31",
+        insurance_due_at: "2099-12-31",
+        registration_due_at: "2099-12-31",
+        registration_verification_status: "verified",
+        registration_document_path: registrationDocumentFixturePath,
+        registration_document_uploaded_at: preTripVerifiedAt,
+        registration_verified_at: preTripVerifiedAt,
+        registration_verified_by: owner.user.id,
+        registration_verification_note: "CI synthetic fixture; no real vehicle evidence"
+      })
+      .eq("id", preTripVehicle.id)
+      .eq("fleet_id", createdFleet.id);
+    if (preTripVehicleComplianceError) {
+      throw new Error("Unable to mark the disposable Test-only pre-trip vehicle compliant: " + preTripVehicleComplianceError.message);
+    }
     const preTripTaskTitle = "TruckSafe CI pre-trip " + runId.slice(0, 12);
     const { data: preTripTask, error: preTripTaskError } = await admin.from("tasks").insert({
       fleet_id: createdFleet.id,
