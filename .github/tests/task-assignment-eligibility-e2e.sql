@@ -310,7 +310,7 @@ BEGIN
   -- A driver cannot be deactivated while an assigned task still requires them.
   INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
   VALUES ('bb000000-0000-4000-8000-000000000001','Driver reservation task',
-    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000001','assigned',
+    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000005','assigned',
     'ba000000-0000-4000-8000-000000000001')
   RETURNING id INTO activation_task;
 
@@ -325,7 +325,7 @@ BEGIN
   UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
   INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
   VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
-    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000001','planned')
+    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000005','planned')
   RETURNING id INTO trip_id;
 
   INSERT INTO public.shipments (fleet_id,customer_name,status,assigned_driver_id,created_by)
