@@ -591,7 +591,7 @@ async function startLocalHttpServer(url, anonKey) {
 
 async function assertBrowserWorkspaceAccess({
   baseUrl, owner, driver, unassigned, shipmentCustomerName, shipmentItemName, stopAddress,
-  preTripTaskTitle, admin
+  preTripTaskTitle, tripLifecycleTaskTitle, tripLifecycleTask, lifecycleVehicle, deliveryDriver, admin
 }) {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
@@ -1689,6 +1689,10 @@ async function main() {
       shipmentItemName: "Synthetic cargo",
       stopAddress: "Synthetic Test address",
       preTripTaskTitle,
+      tripLifecycleTaskTitle,
+      tripLifecycleTask,
+      lifecycleVehicle,
+      deliveryDriver,
       admin
     });
 
