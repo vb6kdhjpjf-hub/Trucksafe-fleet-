@@ -6,7 +6,7 @@ This is a verification register, not a release approval. The application remains
 
 ## Verified on the current candidate code
 
-The last fully successful baseline run was [46605575999](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46605575999). The newer candidate run [46680972654](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46680972654) has validation and rollback-only database integration passing; its live Auth/browser job has not completed, so it is not yet a full green run.
+The latest completed candidate run is [46682021091](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46682021091) on `test/current-candidate-auth-e2e`; all three jobs completed successfully: application validation/build/smoke tests, rollback-only database integration, and live signed Test Auth plus Chromium integration. The browser job explicitly logged that the full trip lifecycle was skipped because the hosted Test project's vehicle guard has not been updated with the candidate task-assignment authorization migration.
 
 - **Validation:** dependency audit, application/safety/workflow tests, Next.js production build, and isolated smoke tests.
 - **Database integration:** the dedicated Test-project identity guard, rollback-only SQL suites, shipment/daily-load/delivery-document scenarios, and disposable Auth fixture cleanup.
@@ -32,7 +32,7 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 
 | Area | Required work |
 |---|---|
-| Browser and device E2E | Chromium covers owner sign-in/reload, shipment and delivery-stop rendering, driver read-only access, unassigned-account behavior, invalid-form no-write validation, keyboard order, accessibility names, responsive route rendering, and the driver pre-trip checklist UI (all seven checks, submit gating, defect-detail requirement, and no trip-start RPC before explicit submission). Still required: authenticated browser flows for task assignment, actual trip start/finish and delivery-proof capture, plus device-level acceptance. |
+| Browser and device E2E | Chromium covers owner sign-in/reload, shipment and delivery-stop rendering, driver read-only access, unassigned-account behavior, invalid-form no-write validation, keyboard order, accessibility names, responsive route rendering, and the driver pre-trip checklist UI (all seven checks, submit gating, defect-detail requirement, and no trip-start RPC before explicit submission). Live delivery-proof Storage and SQL issuance checks pass, and the browser verifies unsigned-proof rejection before upload. Still required: successful signed/photo delivery-proof capture in the browser, full trip start/finish browser flow after the candidate task-based vehicle guard is safely validated in an isolated Test schema, and physical-device acceptance. The current run explicitly skipped the full trip lifecycle. |
 | Mobile and network behavior | Mobile viewport pass; offline and intermittent-network retries; GPS permission denial/recovery; device-level GPS accuracy and stale-location behavior. |
 | Routing safety | Obtain and verify authoritative truck restrictions with provenance, licensing, freshness, and geographic coverage; validate dimensions, gross weight, axle and trailer constraints; complete independent safety review. |
 | Routing provider | PTV/HERE integration remains disabled. No provider or restriction-coverage approval is implied by the existing geometry and fail-closed tests. |
@@ -49,4 +49,4 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 
 ## Current disposition
 
-**Not release-ready.** Application, rollback-only database, live Auth, and live Test Storage checks are green. Browser/device E2E, authoritative truck-restriction coverage, Production migration reconciliation, Auth hardening, and Production rollout approval remain outstanding.
+**Not release-ready.** Application validation/build, rollback-only database integration, live signed Auth, and live Test Storage checks are green in run 46682021091. Some Chromium browser flows pass, but full trip start/finish is explicitly skipped pending the candidate vehicle-authorization migration; successful signed/photo delivery-proof capture and device-level acceptance also remain outstanding. Authoritative truck-restriction coverage, Production migration reconciliation, Auth hardening, and Production rollout approval remain outstanding.
