@@ -948,6 +948,81 @@ async function assertBrowserWorkspaceAccess({
     await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
       .waitFor({ state: "visible", timeout: 10000 });
 
+    // Successful trip lifecycle: all seven checks must be accepted, the atomic
+    // start RPC must create an active trip and move task/vehicle states together,
+    // and the assigned driver must be able to finish it through the UI.
+    await driverPage.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
+    await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
+      .waitFor({ state: "visible", timeout: 30000 });
+    const lifecycleTaskCard = driverPage.locator(".task-card").filter({ hasText: tripLifecycleTaskTitle });
+    await lifecycleTaskCard.waitFor({ state: "visible", timeout: 30000 });
+    await lifecycleTaskCard.getByRole("button", { name: /פתיחת נסיעה/ }).click();
+    await driverPage.getByRole("heading", { name: "בדיקת רכב לפני יציאה" })
+      .waitFor({ state: "visible", timeout: 10000 });
+    for (const item of preTripItems) {
+      await driverPage.getByLabel(item).selectOption("ok");
+    }
+    const successfulStartRequests = [];
+    driverPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/rpc/start_trip_with_inspection")) {
+        successfulStartRequests.push(request.url());
+      }
+    });
+    const successfulStartButton = driverPage.getByRole("button", { name: "אישור בדיקה ופתיחת נסיעה" });
+    assert.equal(await successfulStartButton.isEnabled(), true,
+      "A fully reviewed, defect-free pre-trip checklist must enable trip start.");
+    await successfulStartButton.click();
+    await driverPage.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true })
+      .waitFor({ state: "visible", timeout: 20000 });
+    assert.equal(successfulStartRequests.length, 1,
+      "A valid pre-trip checklist must call the atomic trip-start RPC exactly once.");
+    const { data: activeLifecycleTrip, error: activeLifecycleTripError } = await admin
+      .from("trips").select("id,status,task_id,driver_id,vehicle_id")
+      .eq("task_id", tripLifecycleTask.id).eq("status", "active").single();
+    if (activeLifecycleTripError || !activeLifecycleTrip?.id ||
+        activeLifecycleTrip.driver_id !== deliveryDriver.id ||
+        activeLifecycleTrip.vehicle_id !== lifecycleVehicle.id) {
+      throw new Error("A valid browser pre-trip inspection must create one active trip with the assigned driver and vehicle.");
+    }
+    const { data: startedLifecycleTask, error: startedLifecycleTaskError } = await admin
+      .from("tasks").select("status").eq("id", tripLifecycleTask.id).single();
+    const { data: startedLifecycleVehicle, error: startedLifecycleVehicleError } = await admin
+      .from("vehicles").select("status").eq("id", lifecycleVehicle.id).single();
+    const { data: passedLifecycleInspections, error: passedLifecycleInspectionsError } = await admin
+      .from("inspections").select("id,passed").eq("trip_id", activeLifecycleTrip.id)
+      .eq("inspection_type", "pre_trip").eq("passed", true);
+    if (startedLifecycleTaskError || startedLifecycleTask?.status !== "in_progress" ||
+        startedLifecycleVehicleError || startedLifecycleVehicle?.status !== "on_trip" ||
+        passedLifecycleInspectionsError || passedLifecycleInspections?.length !== 1) {
+      throw new Error("Trip start must atomically advance task/vehicle status and save exactly one passed inspection.");
+    }
+    const activeTripsPanel = driverPage.locator(".fleet-panel")
+      .filter({ has: driverPage.getByRole("heading", { name: "נסיעות פעילות" }) });
+    const activeTripCard = activeTripsPanel.locator(".task-card").filter({ hasText: tripLifecycleTaskTitle });
+    await activeTripCard.waitFor({ state: "visible", timeout: 15000 });
+    const finishTripRequests = [];
+    driverPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/rpc/finish_trip")) {
+        finishTripRequests.push(request.url());
+      }
+    });
+    await activeTripCard.getByRole("button", { name: "סיום נסיעה" }).click();
+    await driverPage.getByText("הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.", { exact: true })
+      .waitFor({ state: "visible", timeout: 20000 });
+    assert.equal(finishTripRequests.length, 1,
+      "The assigned driver must call the atomic trip-finish RPC exactly once.");
+    const { data: finishedLifecycleTrip, error: finishedLifecycleTripError } = await admin
+      .from("trips").select("status,ended_at").eq("id", activeLifecycleTrip.id).single();
+    const { data: finishedLifecycleTask, error: finishedLifecycleTaskError } = await admin
+      .from("tasks").select("status").eq("id", tripLifecycleTask.id).single();
+    const { data: finishedLifecycleVehicle, error: finishedLifecycleVehicleError } = await admin
+      .from("vehicles").select("status").eq("id", lifecycleVehicle.id).single();
+    if (finishedLifecycleTripError || finishedLifecycleTrip?.status !== "completed" || !finishedLifecycleTrip.ended_at ||
+        finishedLifecycleTaskError || finishedLifecycleTask?.status !== "completed" ||
+        finishedLifecycleVehicleError || finishedLifecycleVehicle?.status !== "available") {
+      throw new Error("Trip finish must complete the trip/task and release the vehicle to available status.");
+    }
+
     // Daily-work planning form: verify required driver selection and keyboard
     // order, while ensuring an incomplete plan never reaches its atomic RPC.
     await ownerPage.goto(baseUrl + "/daily-work", { waitUntil: "domcontentloaded" });
@@ -1243,6 +1318,7 @@ async function main() {
   let incidentPhotoFixturePath = null;
   let registrationDocumentFixturePath = null;
   let preTripRegistrationDocumentFixturePath = null;
+  let tripLifecycleRegistrationDocumentFixturePath = null;
   const deliveryProofFixturePaths = [];
 
   try {
@@ -1476,6 +1552,66 @@ async function main() {
     }).select("id").single();
     if (preTripTaskError || !preTripTask?.id) {
       throw new Error("Unable to create the marked Test-only pre-trip task fixture: " + (preTripTaskError?.message ?? "missing task id"));
+    }
+
+    // A second, clean Test-only vehicle/task exercises the complete successful
+    // trip lifecycle in Chromium. Keep it separate from the failed-inspection
+    // fixture so the open safety incident remains immutable audit evidence.
+    const { data: lifecycleVehicle, error: lifecycleVehicleError } = await admin.from("vehicles").insert({
+      fleet_id: createdFleet.id,
+      registration_number: "CI-LIFE-" + runId.slice(0, 12),
+      make: "Synthetic",
+      model: "Trip lifecycle browser fixture",
+      status: "available"
+    }).select("id").single();
+    if (lifecycleVehicleError || !lifecycleVehicle?.id) {
+      throw new Error("Unable to create the marked Test-only trip lifecycle vehicle fixture.");
+    }
+    tripLifecycleRegistrationDocumentFixturePath =
+      createdFleet.id + "/" + lifecycleVehicle.id + "/trip-lifecycle-" + runId.slice(0, 12) + ".pdf";
+    const lifecycleRegistrationBytes = Buffer.from("%PDF-1.4\\n% TruckSafe synthetic trip lifecycle registration fixture\\n");
+    const { error: lifecycleRegistrationUploadError } = await ownerSession.client.storage
+      .from("vehicle-registrations")
+      .upload(tripLifecycleRegistrationDocumentFixturePath, lifecycleRegistrationBytes, {
+        contentType: "application/pdf",
+        upsert: false
+      });
+    if (lifecycleRegistrationUploadError) {
+      throw new Error("Unable to upload the marked Test-only trip lifecycle registration fixture: " + lifecycleRegistrationUploadError.message);
+    }
+    const lifecycleVerifiedAt = new Date().toISOString();
+    const { error: lifecycleComplianceError } = await ownerSession.client.from("vehicles")
+      .update({
+        test_due_at: "2099-12-31",
+        insurance_due_at: "2099-12-31",
+        registration_due_at: "2099-12-31",
+        registration_document_path: tripLifecycleRegistrationDocumentFixturePath,
+        registration_document_uploaded_at: lifecycleVerifiedAt
+      })
+      .eq("id", lifecycleVehicle.id)
+      .eq("fleet_id", createdFleet.id);
+    if (lifecycleComplianceError) {
+      throw new Error("Unable to prepare the disposable trip lifecycle vehicle documents: " + lifecycleComplianceError.message);
+    }
+    const { data: lifecycleReview, error: lifecycleReviewError } = await ownerSession.client.rpc("review_vehicle_registration", {
+      p_vehicle_id: lifecycleVehicle.id,
+      p_decision: "verified",
+      p_note: "CI synthetic fixture; no real vehicle evidence"
+    });
+    if (lifecycleReviewError || lifecycleReview?.status !== "verified") {
+      throw new Error("Unable to approve the disposable trip lifecycle registration through the trusted review RPC: " + (lifecycleReviewError?.message ?? "unexpected review result"));
+    }
+    const tripLifecycleTaskTitle = "TruckSafe CI trip lifecycle " + runId.slice(0, 12);
+    const { data: tripLifecycleTask, error: tripLifecycleTaskError } = await admin.from("tasks").insert({
+      fleet_id: createdFleet.id,
+      title: tripLifecycleTaskTitle,
+      assigned_driver_id: deliveryDriver.id,
+      assigned_vehicle_id: lifecycleVehicle.id,
+      status: "assigned",
+      created_by: owner.user.id
+    }).select("id").single();
+    if (tripLifecycleTaskError || !tripLifecycleTask?.id) {
+      throw new Error("Unable to create the marked Test-only trip lifecycle task fixture: " + (tripLifecycleTaskError?.message ?? "missing task id"));
     }
 
     // Safety managers may read same-fleet proof but cannot upload or delete it.
@@ -2103,6 +2239,14 @@ async function main() {
           .remove([preTripRegistrationDocumentFixturePath]);
         if (preTripRegistrationCleanupError) {
           throw new Error("Unable to remove the marked pre-trip registration fixture from Test Storage.");
+        }
+      }
+      if (tripLifecycleRegistrationDocumentFixturePath) {
+        const { error: lifecycleRegistrationCleanupError } = await admin.storage
+          .from("vehicle-registrations")
+          .remove([tripLifecycleRegistrationDocumentFixturePath]);
+        if (lifecycleRegistrationCleanupError) {
+          throw new Error("Unable to remove the marked trip lifecycle registration fixture from Test Storage.");
         }
       }
       if (registrationDocumentFixturePath) {
