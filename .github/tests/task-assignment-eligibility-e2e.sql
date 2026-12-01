@@ -13,6 +13,7 @@ BEGIN;
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000003' task-guard-assigned-driver@example.invalid
+-- @auth-fixture 'ba000000-0000-4000-8000-000000000004' task-guard-other-driver@example.invalid
 
 INSERT INTO public.fleets (id, name, owner_user_id)
 VALUES
@@ -27,13 +28,19 @@ VALUES
  ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver','active',NULL),
  ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
  ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000007','bb000000-0000-4000-8000-000000000001','Different fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
  ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
 
 UPDATE public.drivers SET user_id = 'ba000000-0000-4000-8000-000000000003'
 WHERE id = 'bc000000-0000-4000-8000-000000000001'
   AND fleet_id = 'bb000000-0000-4000-8000-000000000001';
+UPDATE public.drivers SET user_id = 'ba000000-0000-4000-8000-000000000004'
+WHERE id = 'bc000000-0000-4000-8000-000000000007'
+  AND fleet_id = 'bb000000-0000-4000-8000-000000000001';
 INSERT INTO public.fleet_members (fleet_id,user_id,role)
-VALUES ('bb000000-0000-4000-8000-000000000001','ba000000-0000-4000-8000-000000000003','driver')
+VALUES
+ ('bb000000-0000-4000-8000-000000000001','ba000000-0000-4000-8000-000000000003','driver'),
+ ('bb000000-0000-4000-8000-000000000001','ba000000-0000-4000-8000-000000000004','driver')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.vehicles (id, fleet_id, registration_number, status, is_demo)
@@ -418,7 +425,27 @@ BEGIN
     'bd000000-0000-4000-8000-000000000006','active')
   RETURNING id INTO trip_id;
 
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000004',true);
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.vehicles SET status='on_trip'
+      WHERE id='bd000000-0000-4000-8000-000000000006'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'another driver in the same fleet cannot borrow the assigned driver vehicle permission'
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.vehicles
+    WHERE id='bd000000-0000-4000-8000-000000000006' AND status='available'
+  ) THEN
+    RAISE EXCEPTION 'Rejected different-driver status change modified the vehicle';
+  END IF;
+
   PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000003',true);
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.vehicles SET status='maintenance'
+      WHERE id='bd000000-0000-4000-8000-000000000006'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'assigned driver cannot use trip lifecycle permission to place vehicle into maintenance'
+  );
 
   UPDATE public.vehicles SET status='on_trip'
   WHERE id='bd000000-0000-4000-8000-000000000006'
