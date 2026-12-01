@@ -66,3 +66,66 @@ $guard$;
 
 REVOKE ALL ON FUNCTION private.assert_vehicle_has_no_active_work_before_maintenance(uuid,uuid)
   FROM PUBLIC, anon, authenticated;
+
+
+-- The deferred vehicle constraint trigger must evaluate the status captured by
+-- the row event (NEW), then inspect all reservations. Do not rely on a helper
+-- that re-reads the vehicle row after deferred execution.
+CREATE OR REPLACE FUNCTION private.check_vehicle_active_work_after_status_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $trigger$
+BEGIN
+  IF OLD.status IS NOT DISTINCT FROM NEW.status
+     OR NEW.status NOT IN ('maintenance','inactive') THEN
+    RETURN NULL;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.shipments s
+    WHERE s.fleet_id = NEW.fleet_id
+      AND s.assigned_vehicle_id = NEW.id
+      AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while assigned to an open shipment; reassign or complete the shipment first'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.daily_work_plans p
+    WHERE p.fleet_id = NEW.fleet_id
+      AND p.vehicle_id = NEW.id
+      AND p.status IN ('planned','active')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while a planned or active daily work plan exists; complete or cancel the plan first'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.tasks t
+    WHERE t.fleet_id = NEW.fleet_id
+      AND t.assigned_vehicle_id = NEW.id
+      AND t.status IN ('assigned','in_progress')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while it has an assigned or in-progress task'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.trips tr
+    WHERE tr.fleet_id = NEW.fleet_id
+      AND tr.vehicle_id = NEW.id
+      AND tr.status IN ('planned','active')
+  ) THEN
+    RAISE EXCEPTION 'Vehicle cannot become unavailable while a planned or active trip exists'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NULL;
+END;
+$trigger$;
+
+REVOKE ALL ON FUNCTION private.check_vehicle_active_work_after_status_change()
+  FROM PUBLIC, anon, authenticated;
