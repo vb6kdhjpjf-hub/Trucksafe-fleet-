@@ -2,7 +2,7 @@
 
 ## Current validation layers
 
-The `test/isolated-e2e-ci` branch runs two independent CI jobs:
+The `test/current-candidate-auth-e2e` branch runs three independent CI jobs:
 
 1. **Application validation** — production dependency audit, application/safety/workflow tests, Next.js build, and concurrent application smoke tests.
 2. **Database integration** — rollback-only SQL checks against the dedicated TruckSafe Fleet Test Supabase project. The workflow validates the database URI against the Test project identifier and refuses a Production target.
@@ -22,7 +22,7 @@ The database test runner executes the SQL files in `.github/tests/` inside trans
 
 ## Live Supabase Auth integration
 
-The `auth-integration` job runs only on a direct push to `test/isolated-e2e-ci`, or on a manual dispatch on that branch with explicit confirmation. Pull-request events do not receive the live Test Auth secrets. The job runs only when all three dedicated Test secrets are configured:
+The `auth-integration` job runs only on an eligible direct push to `test/current-candidate-auth-e2e`, or on a manual dispatch on that branch with explicit confirmation. Pull-request events do not receive the live Test Auth secrets. The job runs only when all three dedicated Test secrets are configured:
 
 - `SUPABASE_TEST_URL` — must resolve exactly to `https://yxxrgblpqzhnnyojbwcr.supabase.co`.
 - `SUPABASE_TEST_ANON_KEY` — public Test-project key used only by the server-side test runner.
@@ -52,10 +52,10 @@ The Test performance advisor also reports two unindexed nullable reviewer foreig
 
 ## Latest isolated Auth, browser and responsive validation — 1 December 2026
 
-The latest branch head was validated by both pull-request and direct-push workflow events:
+The latest candidate branch head passed the direct-push workflow run:
 
-- [Latest direct-push validation run 46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770), candidate commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` on `test/current-candidate-auth-e2e`: all three jobs passed — application validation/build/smoke tests, rollback-only database integration against the dedicated Test project, and live signed Test Auth plus Chromium browser integration.
-- The browser suite verifies owner sign-in and session reload, shipment and delivery-stop rendering, driver read-only access, unassigned-user no-auto-provision behavior, form validation and no-write behavior for invalid submissions, keyboard focus order, accessible names, and responsive rendering for operational routes at 360px, 390px and 768px viewport widths. This is automated headless-browser coverage, not a physical iPhone/device, GPS accuracy, offline-network or field test.
+- [Latest direct-push validation run 46589757061](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770), candidate commit `117605bab87871f7ebc5c63b7a947041bde89bbc` on `test/current-candidate-auth-e2e`: all three jobs passed — application validation/build/smoke tests, rollback-only database integration against the dedicated Test project, and live signed Test Auth plus Chromium browser integration.
+- The browser suite verifies owner sign-in and session reload, shipment and delivery-stop rendering, driver read-only access, unassigned-user no-auto-provision behavior, form validation and no-write behavior for invalid submissions, keyboard focus order, accessible names, and responsive rendering for operational routes at 360px, 390px and 768px viewport widths. It is automated headless-browser coverage, not a physical iPhone/device, GPS accuracy, offline-network or field test. This is automated headless-browser coverage, not a physical iPhone/device, GPS accuracy, offline-network or field test.
 
 The lifecycle SQL suite now asserts the complete finish_trip row-lock order — task, driver, trip, vehicle — verifies each query actually uses FOR UPDATE, and checks that driver/task assignments are revalidated after the parent locks are acquired. The migration is included only in the rollback-only Test SQL suite; it has not been applied persistently to Test or Production.
 
