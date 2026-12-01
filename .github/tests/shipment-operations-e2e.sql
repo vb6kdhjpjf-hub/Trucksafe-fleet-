@@ -327,10 +327,10 @@ begin
   rejected:=false;
   begin
     set constraints vehicles_active_work_status_consistency immediate;
-    update public.vehicles
+    update public.vehicles as v
        set status='maintenance'
-     where id=shipment_test_block.vehicle2_id
-       and fleet_id=shipment_test_block.fleet_id;
+     where v.id=shipment_test_block.vehicle2_id
+       and v.fleet_id=shipment_test_block.fleet_id;
     get diagnostics affected_rows = row_count;
   exception when others then
     get stacked diagnostics msg=message_text, error_context=pg_exception_context;
