@@ -33,7 +33,7 @@ BEGIN
      AND d.fleet_id = t.fleet_id
     WHERE t.fleet_id = OLD.fleet_id
       AND t.assigned_vehicle_id = OLD.id
-      AND t.status IN ('pending','assigned','in_progress')
+      AND t.status IN ('assigned','in_progress')
       AND d.user_id = (SELECT auth.uid())
   ) THEN
     RAISE EXCEPTION 'אין הרשאה לעדכן רכב זה';
