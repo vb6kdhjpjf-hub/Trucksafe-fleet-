@@ -6,7 +6,7 @@ This is a verification register, not a release approval. The application remains
 
 ## Verified on the current candidate code
 
-The latest dedicated Test-only CI run [46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770) completed successfully on candidate commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` on branch `test/current-candidate-auth-e2e`. All three jobs passed:
+The latest dedicated Test-only CI run [46589757061](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770) completed successfully on candidate commit `117605bab87871f7ebc5c63b7a947041bde89bbc` on branch `test/current-candidate-auth-e2e`. All three jobs passed:
 
 - **Validation:** dependency audit, application/safety/workflow tests, Next.js production build, and isolated smoke tests.
 - **Database integration:** the dedicated Test-project identity guard, rollback-only SQL suites, shipment/daily-load/delivery-document scenarios, and disposable Auth fixture cleanup.
@@ -32,7 +32,7 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 
 | Area | Required work |
 |---|---|
-| Browser and device E2E | Real browser tests for owner/manager/dispatcher/driver workflows, including task assignment, pre-trip inspection, trip start/finish, shipment and delivery proof. |
+| Browser and device E2E | Chromium now covers owner sign-in/reload, shipment and delivery-stop rendering, driver read-only access, unassigned-account behavior, invalid-form no-write validation, keyboard order, accessibility names and responsive route rendering. Still required: authenticated browser flows for task assignment, pre-trip inspection, trip start/finish and delivery-proof capture, plus device-level acceptance. |
 | Mobile and network behavior | Mobile viewport pass; offline and intermittent-network retries; GPS permission denial/recovery; device-level GPS accuracy and stale-location behavior. |
 | Routing safety | Obtain and verify authoritative truck restrictions with provenance, licensing, freshness, and geographic coverage; validate dimensions, gross weight, axle and trailer constraints; complete independent safety review. |
 | Routing provider | PTV/HERE integration remains disabled. No provider or restriction-coverage approval is implied by the existing geometry and fail-closed tests. |
