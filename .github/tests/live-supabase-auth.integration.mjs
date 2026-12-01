@@ -590,7 +590,8 @@ async function startLocalHttpServer(url, anonKey) {
 
 
 async function assertBrowserWorkspaceAccess({
-  baseUrl, owner, driver, unassigned, shipmentCustomerName, shipmentItemName, stopAddress, admin
+  baseUrl, owner, driver, unassigned, shipmentCustomerName, shipmentItemName, stopAddress,
+  preTripTaskTitle, admin
 }) {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
@@ -831,6 +832,55 @@ async function assertBrowserWorkspaceAccess({
     if (await driverPage.getByRole("button", { name: /משימה חדשה/ }).count() !== 0) {
       throw new Error("A driver was incorrectly shown the manager-only create-task action.");
     }
+
+    // Assigned-driver pre-trip workflow: the driver may open the assigned
+    // task's checklist, but incomplete checks and undocumented defects must
+    // remain blocked before the start_trip_with_inspection RPC is called.
+    await driverPage.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
+    await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
+      .waitFor({ state: "visible", timeout: 30000 });
+    const preTripTaskCard = driverPage.locator(".task-card").filter({ hasText: preTripTaskTitle });
+    await preTripTaskCard.waitFor({ state: "visible", timeout: 30000 });
+    await preTripTaskCard.getByRole("button", { name: /פתיחת נסיעה/ }).click();
+    await driverPage.getByRole("heading", { name: "בדיקת רכב לפני יציאה" })
+      .waitFor({ state: "visible", timeout: 10000 });
+    const preTripItems = [
+      "צמיגים ולחץ אוויר תקינים",
+      "בלמים ובלם חניה תקינים",
+      "אורות, איתותים וצופר תקינים",
+      "מראות, שמשות ומגבים תקינים",
+      "אין נזילות או נזק גלוי",
+      "המטען מאובטח והמשקל מתאים",
+      "מסמכי רכב ורישיון נהיגה בתוקף"
+    ];
+    const startTripRequests = [];
+    driverPage.on("request", request => {
+      if (request.url().includes("/rest/v1/rpc/start_trip_with_inspection")) {
+        startTripRequests.push(request.url());
+      }
+    });
+    const preTripSubmit = driverPage.getByRole("button", { name: "אישור בדיקה ופתיחת נסיעה" });
+    assert.equal(await preTripSubmit.isDisabled(), true,
+      "A pre-trip inspection must remain blocked until all seven checklist items are reviewed.");
+    for (const item of preTripItems.slice(0, 6)) {
+      await driverPage.getByLabel(item).selectOption("ok");
+    }
+    assert.equal(await preTripSubmit.isDisabled(), true,
+      "Six completed checklist items must not be sufficient to start a trip.");
+    await driverPage.getByLabel(preTripItems[6]).selectOption("defect");
+    const defectDetails = driverPage.getByPlaceholder("תאר מה נמצא, באיזה רכיב ומה דורש טיפול");
+    await defectDetails.waitFor({ state: "visible", timeout: 5000 });
+    const defectSubmit = driverPage.getByRole("button", { name: "שמירת בדיקה ודיווח תקלה" });
+    assert.equal(await defectSubmit.isDisabled(), true,
+      "A failed inspection must require defect details before it can be submitted.");
+    await defectDetails.fill("CI defect detail");
+    assert.equal(await defectSubmit.isEnabled(), true,
+      "A defect report becomes submittable only after the required details are supplied.");
+    assert.equal(startTripRequests.length, 0,
+      "Opening and completing the client-side checklist must not call the trip-start RPC until explicit submission.");
+    await driverPage.getByRole("button", { name: "ביטול" }).click();
+    await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
+      .waitFor({ state: "visible", timeout: 10000 });
 
     // Daily-work planning form: verify required driver selection and keyboard
     // order, while ensuring an incomplete plan never reaches its atomic RPC.
@@ -1298,6 +1348,31 @@ async function main() {
     const deliveryDriverSession = await signInFixtureUser(url, anonKey, deliveryDriverFixture.user, deliveryDriverFixture.password);
     sessionsByUserId.set(deliveryDriverFixture.user.id, deliveryDriverSession);
 
+    // A separate marked vehicle and assigned task let Chromium exercise the
+    // pre-trip checklist without starting a real trip or changing fixture state.
+    const { data: preTripVehicle, error: preTripVehicleError } = await admin.from("vehicles").insert({
+      fleet_id: createdFleet.id,
+      registration_number: "CI-TRIP-" + runId.slice(0, 12),
+      make: "Synthetic",
+      model: "Pre-trip Browser Fixture",
+      status: "available"
+    }).select("id").single();
+    if (preTripVehicleError || !preTripVehicle?.id) {
+      throw new Error("Unable to create the marked Test-only pre-trip vehicle fixture.");
+    }
+    const preTripTaskTitle = "TruckSafe CI pre-trip " + runId.slice(0, 12);
+    const { data: preTripTask, error: preTripTaskError } = await admin.from("tasks").insert({
+      fleet_id: createdFleet.id,
+      title: preTripTaskTitle,
+      assigned_driver_id: deliveryDriver.id,
+      assigned_vehicle_id: preTripVehicle.id,
+      status: "assigned",
+      created_by: owner.user.id
+    }).select("id").single();
+    if (preTripTaskError || !preTripTask?.id) {
+      throw new Error("Unable to create the marked Test-only pre-trip task fixture: " + (preTripTaskError?.message ?? "missing task id"));
+    }
+
     // Safety managers may read same-fleet proof but cannot upload or delete it.
     const safetyManagerFixture = fixtures.find(item => item.role === "safety_manager");
     const { error: safetyManagerMembershipError } = await admin.from("fleet_members").insert({
@@ -1345,6 +1420,7 @@ async function main() {
       shipmentCustomerName: "Synthetic delivery-proof customer",
       shipmentItemName: "Synthetic cargo",
       stopAddress: "Synthetic Test address",
+      preTripTaskTitle,
       admin
     });
 
