@@ -318,7 +318,8 @@ begin
     join pg_catalog.pg_class pc on pc.oid=pt.tgrelid
     join pg_catalog.pg_namespace pn on pn.oid=pc.relnamespace
     where pn.nspname='public' and pc.relname='vehicles'
-      and pt.tgname='vehicles_prevent_unavailable_with_reserved_work'
+      and pt.tgname='aa_vehicles_prevent_unavailable_with_reserved_work'
+      and pt.tgfoid='private.prevent_vehicle_unavailable_with_reserved_work()'::regprocedure
       and pt.tgenabled='O' and not pt.tgisinternal
   ) then
     raise exception 'Immediate vehicle reservation guard trigger is missing or disabled';
