@@ -412,7 +412,7 @@ BEGIN
 
   PERFORM pg_temp.assert_assignment_rejected(
     $sql$UPDATE public.vehicles SET status='on_trip'
-      WHERE id='bd000000-0000-4000-8000-000000000001'
+      WHERE id='bd000000-0000-4000-8000-000000000002'
         AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
     'driver cannot update a vehicle not assigned through a task'
   );
