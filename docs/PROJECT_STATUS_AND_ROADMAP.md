@@ -1,8 +1,8 @@
 # TruckSafe Fleet V1 — Project Status and Roadmap
 
-Last reviewed: 2026-11-15
-Branch: `test/isolated-e2e-ci`
-Pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
+Last reviewed: 2026-12-01
+Candidate branch: `test/current-candidate-auth-e2e`
+Related earlier pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
 Production release: **not approved**
 
 This document is the working status record. It separates implemented software from capabilities that have not yet been proven safe or commercially authorized.
@@ -34,7 +34,7 @@ TruckSafe has a substantial fleet-management application and an isolated validat
 
 ## Verified engineering baseline
 
-The latest verified isolated validation run is [GitHub Actions run 43684930143](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/43684930143), on commit `a7aafe6705decbb4c63d0ea351e7c35bcea72aac`. All three jobs completed successfully on this exact commit: application validation, rollback-only database integration on the dedicated Test project, and signed Test Auth/local HTTP integration. This confirms the current branch head passed its isolated CI gates; it does not establish production readiness, authoritative restriction coverage, or road safety.
+The latest verified isolated validation run is [GitHub Actions run 46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770), on commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` in `test/current-candidate-auth-e2e`. All three jobs completed successfully on this exact commit: application validation/build/smoke tests, rollback-only database integration on the dedicated Test project, and signed Test Auth/local HTTP plus Chromium browser integration. This confirms the current branch head passed its isolated CI gates; it does not establish production readiness, authoritative restriction coverage, or road safety.
 
 Recorded results:
 - Application and safety tests passed (210 tests); delivery quantity, photo and GPS tests passed (19); fleet API access tests passed (40); enterprise-import tests passed (30); workflow safety tests passed (8).
