@@ -878,7 +878,51 @@ async function assertBrowserWorkspaceAccess({
       "A defect report becomes submittable only after the required details are supplied.");
     assert.equal(startTripRequests.length, 0,
       "Opening and completing the client-side checklist must not call the trip-start RPC until explicit submission.");
-    await driverPage.getByRole("button", { name: "ביטול" }).click();
+
+    // Submit a failed checklist against this disposable Test-only task. The
+    // real signed driver session must create an auditable failed inspection
+    // and safety incident, while leaving the task/vehicle untouched and
+    // creating no trip.
+    await defectSubmit.click();
+    await driverPage.getByText(/נמצאו ליקויים.*הבדיקה נשמרה.*הנסיעה לא נפתחה/)
+      .waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(startTripRequests.length, 1,
+      "Submitting the failed checklist must call the atomic trip-start RPC exactly once.");
+    const { data: failedInspectionTask, error: failedInspectionTaskError } = await admin
+      .from("tasks").select("id,fleet_id,assigned_vehicle_id,status")
+      .eq("title", preTripTaskTitle).single();
+    if (failedInspectionTaskError || !failedInspectionTask?.id) {
+      throw new Error("Unable to read the disposable failed-inspection task after browser submission.");
+    }
+    const { data: failedInspections, error: failedInspectionsError } = await admin
+      .from("inspections").select("id,defects,passed")
+      .eq("fleet_id", failedInspectionTask.fleet_id)
+      .eq("vehicle_id", failedInspectionTask.assigned_vehicle_id)
+      .eq("inspection_type", "pre_trip").eq("passed", false)
+      .ilike("defects", "%CI defect detail%");
+    if (failedInspectionsError || failedInspections?.length !== 1) {
+      throw new Error("A failed pre-trip checklist must create exactly one auditable failed inspection.");
+    }
+    const { data: safetyIncidents, error: safetyIncidentsError } = await admin
+      .from("incidents").select("id,status,incident_type,description")
+      .eq("fleet_id", failedInspectionTask.fleet_id)
+      .eq("vehicle_id", failedInspectionTask.assigned_vehicle_id)
+      .eq("incident_type", "ליקוי בבדיקת בטיחות לפני נסיעה")
+      .eq("status", "open").ilike("description", "%CI defect detail%");
+    if (safetyIncidentsError || safetyIncidents?.length !== 1) {
+      throw new Error("A failed pre-trip checklist must create exactly one open safety incident.");
+    }
+    const { data: failedTaskTrips, error: failedTaskTripsError } = await admin
+      .from("trips").select("id").eq("task_id", failedInspectionTask.id);
+    if (failedTaskTripsError || failedTaskTrips?.length !== 0) {
+      throw new Error("A failed pre-trip checklist must not create a trip.");
+    }
+    const { data: unchangedVehicle, error: unchangedVehicleError } = await admin
+      .from("vehicles").select("status").eq("id", failedInspectionTask.assigned_vehicle_id).single();
+    if (unchangedVehicleError || unchangedVehicle?.status !== "available" ||
+        failedInspectionTask.status !== "assigned") {
+      throw new Error("A failed pre-trip checklist must leave the assigned task and vehicle statuses unchanged.");
+    }
     await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
       .waitFor({ state: "visible", timeout: 10000 });
 
