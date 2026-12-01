@@ -1,16 +1,16 @@
 # Release-readiness gap register
 
-Updated: 2026-11-25
+Updated: 2026-12-01
 
 This is a verification register, not a release approval. The application remains unmerged and undeployed. Production must remain unchanged until the separate migration, routing-safety, and release gates below are accepted.
 
 ## Verified on the current candidate code
 
-The dedicated Test-only CI run [45676984131](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/45676984131) completed successfully on candidate commit `3d11a571188181eee26788c5e6647db1a3ab3b01`. All three jobs passed:
+The latest dedicated Test-only CI run [46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770) completed successfully on candidate commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` on branch `test/current-candidate-auth-e2e`. All three jobs passed:
 
 - **Validation:** dependency audit, application/safety/workflow tests, Next.js production build, and isolated smoke tests.
 - **Database integration:** the dedicated Test-project identity guard, rollback-only SQL suites, shipment/daily-load/delivery-document scenarios, and disposable Auth fixture cleanup.
-- **Live Auth and Storage:** seven disposable signed Auth identities; RLS and role checks; the actual Next.js HTTP route handlers; invalid-token and unassigned-user denial; immediate membership revocation and role demotion; cross-fleet BOLA checks; private Storage upload/read/delete behavior; MIME and size rejection; and exact-path fixture cleanup.
+- **Live Auth, Storage and browser:** seven disposable signed Auth identities; RLS and role checks; actual Next.js HTTP route handlers; invalid-token and unassigned-user denial; immediate membership revocation and role demotion; cross-fleet BOLA checks; private Storage upload/read/delete behavior; MIME and size rejection; exact-path fixture cleanup; Chromium owner/driver/unassigned browser flows; and responsive route checks at 360px, 390px and 768px widths.
 
 The live Storage assertions also cover both sides of the delivery-proof cleanup rule. A driver-owned signature and owner-owned photo are referenced by an immutable synthetic proof; the actual uploader cannot delete their referenced file, while each user can remove only their own unreferenced upload and cross-user deletion is denied. Temporary objects are removed by exact path.
 
