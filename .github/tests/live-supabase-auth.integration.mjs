@@ -972,8 +972,11 @@ async function assertBrowserWorkspaceAccess({
     assert.equal(await successfulStartButton.isEnabled(), true,
       "A fully reviewed, defect-free pre-trip checklist must enable trip start.");
     await successfulStartButton.click();
-    await driverPage.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true })
-      .waitFor({ state: "visible", timeout: 20000 });
+    const tripStartFeedback = driverPage.locator(".fleet-content > .auth-message");
+    await tripStartFeedback.waitFor({ state: "visible", timeout: 20000 });
+    const tripStartFeedbackText = (await tripStartFeedback.innerText()).trim();
+    assert.equal(tripStartFeedbackText, "בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.",
+      "Successful trip-start UI feedback expected; actual message: " + tripStartFeedbackText);
     assert.equal(successfulStartRequests.length, 1,
       "A valid pre-trip checklist must call the atomic trip-start RPC exactly once.");
     const { data: activeLifecycleTrip, error: activeLifecycleTripError } = await admin
