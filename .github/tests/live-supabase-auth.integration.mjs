@@ -799,6 +799,39 @@ async function assertBrowserWorkspaceAccess({
     await driverForm.getByRole("button", { name: "ביטול" }).click();
     await driverForm.waitFor({ state: "hidden", timeout: 10000 });
 
+    // Task-management browser coverage: the owner may open the task form,
+    // but an empty task must be rejected before any write reaches Supabase.
+    await ownerPage.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
+    await ownerPage.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
+    await ownerPage.getByRole("button", { name: /משימה חדשה/ }).click();
+    const taskForm = ownerPage.locator("form.task-form");
+    await taskForm.waitFor({ state: "visible", timeout: 10000 });
+    const taskTitle = taskForm.getByLabel("כותרת המשימה *");
+    const taskInsertRequests = [];
+    ownerPage.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/tasks")) {
+        taskInsertRequests.push(request.url());
+      }
+    });
+    await taskForm.getByRole("button", { name: "שמירת משימה" }).click();
+    assert.equal(await taskTitle.evaluate(el => el.validity.valid), false,
+      "Task title is required before a task can be saved.");
+    assert.ok(await taskTitle.evaluate(el => Boolean(el.validationMessage)),
+      "The browser must expose a native validation message for an empty task title.");
+    assert.equal(taskInsertRequests.length, 0,
+      "An empty task form must be rejected before any tasks-table insert request.");
+    await taskForm.getByRole("button", { name: "ביטול" }).click();
+    await taskForm.waitFor({ state: "hidden", timeout: 10000 });
+
+    // A driver may view assigned tasks but must not receive the manager-only
+    // task creation action.
+    await driverPage.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
+    await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
+      .waitFor({ state: "visible", timeout: 30000 });
+    if (await driverPage.getByRole("button", { name: /משימה חדשה/ }).count() !== 0) {
+      throw new Error("A driver was incorrectly shown the manager-only create-task action.");
+    }
+
     // Incident report form: an empty description must be rejected by native
     // required-field validation before any incident insert reaches Supabase.
     await ownerPage.goto(baseUrl + "/incidents", { waitUntil: "domcontentloaded" });
