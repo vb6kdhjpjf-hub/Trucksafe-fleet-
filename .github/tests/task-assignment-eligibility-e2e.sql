@@ -293,10 +293,6 @@ BEGIN
       'bb000000-0000-4000-8000-000000000001',valid_task,
       'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000001','active'),
     'trip start while vehicle has active daily plan');
-END
-$test$;
-
-
   -- The active daily plan fixture created above must also keep its driver active.
   PERFORM pg_temp.assert_assignment_rejected(
     $sql$UPDATE public.drivers SET status='off_duty'
@@ -365,5 +361,9 @@ $test$;
   ) THEN
     RAISE EXCEPTION 'Driver could not be deactivated after all reserved work was closed';
   END IF;
+END
+$test$;
+
+
 
 ROLLBACK;
