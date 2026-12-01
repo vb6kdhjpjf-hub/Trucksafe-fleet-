@@ -141,24 +141,43 @@ export default function DriversPage() {
     setBusy(true); setMessage("");
     try {
       if (nextStatus === "off_duty") {
-        const { data: activeTrips, error: tripError } = await supabase.from("trips")
-          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).eq("status", "active").limit(1);
+        const { data: reservedTrips, error: tripError } = await supabase.from("trips")
+          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1);
         if (!isCurrentSession()) return;
-        if (tripError) { setMessage("לא ניתן לבדוק נסיעות פעילות: " + tripError.message); return; }
-        if (activeTrips?.length) {
-          setMessage("לא ניתן להשבית נהג במהלך נסיעה פעילה. יש לסיים את הנסיעה תחילה.");
+        if (tripError) { setMessage("לא ניתן לבדוק נסיעות מתוכננות או פעילות: " + tripError.message); return; }
+        if (reservedTrips?.length) {
+          setMessage("לא ניתן להשבית נהג שמשויך לנסיעה מתוכננת או פעילה. יש להשלים או לבטל את הנסיעה תחילה.");
           return;
         }
 
-        const { data: activePlans, error: planError } = await supabase.from("daily_work_plans")
-          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).eq("status", "active").limit(1);
+        const { data: reservedTasks, error: taskError } = await supabase.from("tasks")
+          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id).in("status", ["assigned", "in_progress"]).limit(1);
         if (!isCurrentSession()) return;
-        if (planError) {
-          setMessage("לא ניתן לבדוק תוכניות עבודה פעילות: " + planError.message);
+        if (taskError) { setMessage("לא ניתן לבדוק משימות משובצות: " + taskError.message); return; }
+        if (reservedTasks?.length) {
+          setMessage("לא ניתן להשבית נהג שמשויכת אליו משימה משובצת או בתהליך. יש להשלים או לשחרר את המשימה תחילה.");
           return;
         }
-        if (activePlans?.length) {
-          setMessage("לא ניתן להשבית נהג בזמן תוכנית עבודה פעילה. יש להשלים או לבטל את התוכנית תחילה.");
+
+        const { data: reservedPlans, error: planError } = await supabase.from("daily_work_plans")
+          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1);
+        if (!isCurrentSession()) return;
+        if (planError) {
+          setMessage("לא ניתן לבדוק תוכניות עבודה מתוכננות או פעילות: " + planError.message);
+          return;
+        }
+        if (reservedPlans?.length) {
+          setMessage("לא ניתן להשבית נהג בזמן תוכנית עבודה מתוכננת או פעילה. יש להשלים או לבטל את התוכנית תחילה.");
+          return;
+        }
+
+        const { data: openShipments, error: shipmentError } = await supabase.from("shipments")
+          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id)
+          .in("status", ["planned", "assigned", "in_transit", "partially_delivered", "delivery_exception"]).limit(1);
+        if (!isCurrentSession()) return;
+        if (shipmentError) { setMessage("לא ניתן לבדוק משלוחים פתוחים: " + shipmentError.message); return; }
+        if (openShipments?.length) {
+          setMessage("לא ניתן להשבית נהג שמשויך למשלוח פתוח. יש להשלים, לבטל או לשייך מחדש את המשלוח תחילה.");
           return;
         }
       }
