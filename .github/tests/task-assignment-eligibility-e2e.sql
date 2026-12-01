@@ -429,8 +429,15 @@ BEGIN
   WHERE id='bd000000-0000-4000-8000-000000000005'
     AND fleet_id='bb000000-0000-4000-8000-000000000001';
   UPDATE public.tasks SET status='completed' WHERE id=activation_task;
-  SET CONSTRAINTS ALL IMMEDIATE;
-  SET CONSTRAINTS ALL DEFERRED;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.trips WHERE id=trip_id AND status='completed'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.vehicles WHERE id='bd000000-0000-4000-8000-000000000005' AND status='available'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.tasks WHERE id=activation_task AND status='completed'
+  ) THEN
+    RAISE EXCEPTION 'Assigned task driver could not complete the vehicle status lifecycle';
+  END IF;
 
   PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000001',true);
 
