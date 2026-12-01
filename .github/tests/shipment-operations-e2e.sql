@@ -24,7 +24,7 @@ declare
  vehicle_id uuid:='c2000000-0000-4000-8000-000000000002';
  vehicle2_id uuid:='c2000000-0000-4000-8000-000000000012';
  vehicle3_id uuid:='c2000000-0000-4000-8000-000000000013';
- shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; initial_event_count integer; final_event_count integer;
+ shipment_id uuid; stop_id uuid; result jsonb; rejected boolean; msg text; affected_rows integer; initial_event_count integer; final_event_count integer;
  replayed_shipment_id uuid;
  distinct_shipment_id uuid;
  shipment_key uuid:='12000000-0000-4000-8000-000000000010';
@@ -331,13 +331,14 @@ begin
        set status='maintenance'
      where id=shipment_test_block.vehicle2_id
        and fleet_id=shipment_test_block.fleet_id;
+    get diagnostics affected_rows = row_count;
   exception when others then
     get stacked diagnostics msg=message_text;
     rejected:=msg ilike '%planned or active daily work plan%';
   end;
   set constraints vehicles_active_work_status_consistency deferred;
   if not rejected then
-    raise exception 'Vehicle entered maintenance while a planned daily work plan still reserved it';
+    raise exception 'Vehicle entered maintenance while a planned daily work plan still reserved it (caught message: %, updated rows: %)', coalesce(msg,'<none>'), coalesce(affected_rows,-1);
   end if;
   insert into pg_temp.shipment_test_results
   values('vehicle cannot enter maintenance while reserved by a planned daily work plan','PASS');
