@@ -297,6 +297,20 @@ END
 $test$;
 
 
+  -- The active daily plan fixture created above must also keep its driver active.
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.drivers SET status='off_duty'
+      WHERE id='bc000000-0000-4000-8000-000000000001'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'driver cannot be deactivated while an active daily work plan remains'
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.drivers
+    WHERE id='bc000000-0000-4000-8000-000000000001' AND status='active'
+  ) THEN
+    RAISE EXCEPTION 'Active daily work plan deactivation rejection changed driver status';
+  END IF;
+
   -- A driver cannot be deactivated while an assigned task still requires them.
   INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
   VALUES ('bb000000-0000-4000-8000-000000000001','Driver reservation task',
