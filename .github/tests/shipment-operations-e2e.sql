@@ -304,6 +304,25 @@ begin
    where dwp.fleet_id=shipment_test_block.fleet_id
      and dwp.vehicle_id=shipment_test_block.vehicle2_id
      and dwp.measurement_reference='CI-DAILY-PLAN-RESERVATION';
+  if not exists (
+    select 1 from public.daily_work_plans dwp
+    where dwp.fleet_id=shipment_test_block.fleet_id
+      and dwp.vehicle_id=shipment_test_block.vehicle2_id
+      and dwp.measurement_reference='CI-DAILY-PLAN-RESERVATION'
+      and dwp.status='planned'
+  ) then
+    raise exception 'Test fixture did not retain the planned daily work reservation';
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_trigger pt
+    join pg_catalog.pg_class pc on pc.oid=pt.tgrelid
+    join pg_catalog.pg_namespace pn on pn.oid=pc.relnamespace
+    where pn.nspname='public' and pc.relname='vehicles'
+      and pt.tgname='vehicles_prevent_unavailable_with_reserved_work'
+      and pt.tgenabled='O' and not pt.tgisinternal
+  ) then
+    raise exception 'Immediate vehicle reservation guard trigger is missing or disabled';
+  end if;
   rejected:=false;
   begin
     set constraints vehicles_active_work_status_consistency immediate;
