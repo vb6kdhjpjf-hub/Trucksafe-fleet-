@@ -6,7 +6,7 @@ This is a verification register, not a release approval. The application remains
 
 ## Verified on the current candidate code
 
-The latest dedicated Test-only CI run [46605575999](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46605575999) completed successfully on candidate commit `3d9c446c9ed25be33a2295db1ae2f4fb49af0566` on branch `test/current-candidate-auth-e2e`. All three jobs passed:
+The last fully successful baseline run was [46605575999](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46605575999). The newer candidate run [46680972654](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46680972654) has validation and rollback-only database integration passing; its live Auth/browser job has not completed, so it is not yet a full green run.
 
 - **Validation:** dependency audit, application/safety/workflow tests, Next.js production build, and isolated smoke tests.
 - **Database integration:** the dedicated Test-project identity guard, rollback-only SQL suites, shipment/daily-load/delivery-document scenarios, and disposable Auth fixture cleanup.
