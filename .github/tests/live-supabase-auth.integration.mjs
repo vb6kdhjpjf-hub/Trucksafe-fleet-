@@ -271,7 +271,12 @@ async function createFixtureUser(admin, email, password) {
     app_metadata: { trucksafe_ci_fixture: FIXTURE_MARKER }
   });
   if (error || !data?.user?.id) {
-    throw new Error("Unable to create a disposable marked Test Auth fixture user.");
+    const details = [
+      error?.status ? `status=${error.status}` : null,
+      error?.code ? `code=${String(error.code).slice(0, 80)}` : null,
+      error?.message ? `message=${String(error.message).replace(/[\\r\\n]+/g, " ").slice(0, 240)}` : null
+    ].filter(Boolean).join("; ");
+    throw new Error(`Unable to create a disposable marked Test Auth fixture user${details ? ` (${details})` : ""}.`);
   }
   return data.user;
 }
