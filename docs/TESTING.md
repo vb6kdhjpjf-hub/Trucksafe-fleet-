@@ -50,12 +50,12 @@ The latest Test-project security advisor still reports two authenticated-callabl
 
 The Test performance advisor also reports two unindexed nullable reviewer foreign keys (`road_restrictions.verified_by` and `vehicles.registration_verified_by`). Additive index migration and rollback-only test candidates exist in the branch but have not been applied persistently. The advisor reports 17 currently unused indexes; do not remove them without workload evidence.
 
-## Latest trip-lifecycle and signed Auth validation — 15 November 2026
+## Latest isolated Auth, browser and responsive validation — 1 December 2026
 
 The latest branch head was validated by both pull-request and direct-push workflow events:
 
-- [PR validation run 43669829126](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/43669829126): application validation/build/smoke tests and rollback-only Test database integration passed. The live Auth job was correctly skipped for the pull-request event because PR jobs do not receive the Test Auth secrets.
-- [Direct-push validation run 43669825101](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/43669825101): application validation/build/smoke tests, rollback-only Test database integration, and live signed Test Auth integration all passed.
+- [Latest direct-push validation run 46588415770](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46588415770), candidate commit `0960a61c031c2bbcbaf2b41e4c32d79358833268` on `test/current-candidate-auth-e2e`: all three jobs passed — application validation/build/smoke tests, rollback-only database integration against the dedicated Test project, and live signed Test Auth plus Chromium browser integration.
+- The browser suite verifies owner sign-in and session reload, shipment and delivery-stop rendering, driver read-only access, unassigned-user no-auto-provision behavior, form validation and no-write behavior for invalid submissions, keyboard focus order, accessible names, and responsive rendering for operational routes at 360px, 390px and 768px viewport widths. This is automated headless-browser coverage, not a physical iPhone/device, GPS accuracy, offline-network or field test.
 
 The lifecycle SQL suite now asserts the complete finish_trip row-lock order — task, driver, trip, vehicle — verifies each query actually uses FOR UPDATE, and checks that driver/task assignments are revalidated after the parent locks are acquired. The migration is included only in the rollback-only Test SQL suite; it has not been applied persistently to Test or Production.
 
