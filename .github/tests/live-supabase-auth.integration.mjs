@@ -757,6 +757,28 @@ async function assertBrowserWorkspaceAccess({
       throw new Error("A driver was incorrectly shown the manager-only create-shipment action.");
     }
 
+    // A completed stop must expose the recipient-proof form to its assigned
+    // driver. An unsigned submission must be rejected in the browser before
+    // any private object upload or delivery-document RPC is attempted.
+    const proofPanel = driverPage.locator("form.proof-panel");
+    await proofPanel.waitFor({ state: "visible", timeout: 15000 });
+    await proofPanel.getByRole("heading", { name: "אישור מסירה ותעודת משלוח" })
+      .waitFor({ state: "visible", timeout: 5000 });
+    const deliveryDocumentRequests = [];
+    driverPage.on("request", request => {
+      if (request.url().includes("/rest/v1/rpc/complete_delivery_document") ||
+          request.url().includes("/storage/v1/object/delivery-proof-private/")) {
+        deliveryDocumentRequests.push(request.method() + " " + request.url());
+      }
+    });
+    await proofPanel.getByRole("button", { name: "שמירת אישור והפקת תעודה" }).click();
+    await driverPage.getByText(
+      "נדרשת חתימת מקבל. רק בעלים או מנהל צי יכולים לתעד חריגת חתימה מנומקת.",
+      { exact: true }
+    ).waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(deliveryDocumentRequests.length, 0,
+      "An unsigned driver delivery proof must be rejected before any Storage upload or delivery-document RPC.");
+
     // Unassigned account: login must end at the explicit empty-workspace state.
     // It must not silently provision a new fleet as a side effect of sign-in.
     const unassignedBrowser = await loginFixture(unassigned, "unassigned");
@@ -1493,6 +1515,33 @@ async function main() {
       .from("shipment_stops").select("id,status").eq("shipment_id", deliveryShipmentId).single();
     if (deliveryStopError || !deliveryStop?.id) {
       throw new Error("Unable to read the marked Test delivery stop.");
+    }
+    const { data: deliveryStopLine, error: deliveryStopLineError } = await ownerSession.client
+      .from("shipment_stop_lines")
+      .select("id,planned_quantity")
+      .eq("shipment_id", deliveryShipmentId)
+      .eq("stop_id", deliveryStop.id)
+      .single();
+    if (deliveryStopLineError || !deliveryStopLine?.id) {
+      throw new Error("Unable to read the marked Test delivery stop line.");
+    }
+    const { error: deliveryStopResultError } = await ownerSession.client.rpc("record_shipment_stop_result", {
+      p_fleet_id: createdFleet.id,
+      p_shipment_id: deliveryShipmentId,
+      p_stop_id: deliveryStop.id,
+      p_event_key: randomUUID(),
+      p_results: [{
+        stop_line_id: deliveryStopLine.id,
+        delivered_quantity: deliveryStopLine.planned_quantity,
+        damaged_quantity: 0,
+        rejected_quantity: 0,
+        returned_quantity: 0
+      }],
+      p_exception_reason: null
+    });
+    if (deliveryStopResultError) {
+      throw new Error("Unable to prepare a completed Test-only delivery stop for browser proof validation: " +
+        deliveryStopResultError.message);
     }
 
     await assertBrowserWorkspaceAccess({
