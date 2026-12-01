@@ -4,6 +4,7 @@ begin;
 \ir ../../supabase/migrations/20261130150000_enforce_shipment_vehicle_eligibility.sql
 \ir ../../supabase/migrations/20261130170000_guard_vehicle_status_for_active_work.sql
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
+\ir ../../supabase/migrations/20261201110000_guard_vehicle_with_planned_daily_work.sql
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
@@ -295,6 +296,31 @@ begin
   end if;
   insert into pg_temp.shipment_test_results
   values('shipment vehicle reassignment rejects a vehicle reserved by an active daily work plan without changing current assignment','PASS');
+
+  -- A planned daily work plan is a reservation too: maintenance must be blocked
+  -- before the plan is activated, not only while it is active.
+  update public.daily_work_plans
+     set status='planned'
+   where fleet_id=shipment_test_block.fleet_id
+     and vehicle_id=shipment_test_block.vehicle2_id
+     and measurement_reference='CI-DAILY-PLAN-RESERVATION';
+  rejected:=false;
+  begin
+    set constraints vehicles_active_work_status_consistency immediate;
+    update public.vehicles
+       set status='maintenance'
+     where id=shipment_test_block.vehicle2_id
+       and fleet_id=shipment_test_block.fleet_id;
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%planned or active daily work plan%';
+  end;
+  set constraints vehicles_active_work_status_consistency deferred;
+  if not rejected then
+    raise exception 'Vehicle entered maintenance while a planned daily work plan still reserved it';
+  end if;
+  insert into pg_temp.shipment_test_results
+  values('vehicle cannot enter maintenance while reserved by a planned daily work plan','PASS');
 
   replayed_shipment_id:=public.create_shipment(
   fleet_id,'לקוח לדוגמה','PO-100','DEL-100',shipment_scheduled_at,driver_id,vehicle_id,'',
