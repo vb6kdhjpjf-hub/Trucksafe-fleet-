@@ -1220,6 +1220,7 @@ async function main() {
   let httpServer;
   let incidentPhotoFixturePath = null;
   let registrationDocumentFixturePath = null;
+  let preTripRegistrationDocumentFixturePath = null;
   const deliveryProofFixturePaths = [];
 
   try {
@@ -1409,11 +1410,11 @@ async function main() {
     // explicitly verified Test-only registration evidence so the browser test
     // reaches the failed-inspection branch rather than correctly stopping at
     // the earlier legal-document gate.
-    registrationDocumentFixturePath = createdFleet.id + "/" + preTripVehicle.id + "/pre-trip-" + runId.slice(0, 12) + ".pdf";
+    preTripRegistrationDocumentFixturePath = createdFleet.id + "/" + preTripVehicle.id + "/pre-trip-" + runId.slice(0, 12) + ".pdf";
     const preTripRegistrationBytes = Buffer.from("%PDF-1.4\\n% TruckSafe synthetic pre-trip registration fixture\\n");
     const { error: preTripRegistrationUploadError } = await ownerSession.client.storage
       .from("vehicle-registrations")
-      .upload(registrationDocumentFixturePath, preTripRegistrationBytes, {
+      .upload(preTripRegistrationDocumentFixturePath, preTripRegistrationBytes, {
         contentType: "application/pdf",
         upsert: false
       });
@@ -1421,22 +1422,26 @@ async function main() {
       throw new Error("Unable to upload the marked Test-only pre-trip registration fixture: " + preTripRegistrationUploadError.message);
     }
     const preTripVerifiedAt = new Date().toISOString();
-    const { error: preTripVehicleComplianceError } = await admin.from("vehicles")
+    const { error: preTripVehicleComplianceError } = await ownerSession.client.from("vehicles")
       .update({
         test_due_at: "2099-12-31",
         insurance_due_at: "2099-12-31",
         registration_due_at: "2099-12-31",
-        registration_verification_status: "verified",
-        registration_document_path: registrationDocumentFixturePath,
-        registration_document_uploaded_at: preTripVerifiedAt,
-        registration_verified_at: preTripVerifiedAt,
-        registration_verified_by: owner.user.id,
-        registration_verification_note: "CI synthetic fixture; no real vehicle evidence"
+        registration_document_path: preTripRegistrationDocumentFixturePath,
+        registration_document_uploaded_at: preTripVerifiedAt
       })
       .eq("id", preTripVehicle.id)
       .eq("fleet_id", createdFleet.id);
     if (preTripVehicleComplianceError) {
-      throw new Error("Unable to mark the disposable Test-only pre-trip vehicle compliant: " + preTripVehicleComplianceError.message);
+      throw new Error("Unable to prepare the disposable Test-only pre-trip vehicle documents: " + preTripVehicleComplianceError.message);
+    }
+    const { data: preTripReview, error: preTripReviewError } = await ownerSession.client.rpc("review_vehicle_registration", {
+      p_vehicle_id: preTripVehicle.id,
+      p_decision: "verified",
+      p_note: "CI synthetic fixture; no real vehicle evidence"
+    });
+    if (preTripReviewError || preTripReview?.status !== "verified") {
+      throw new Error("Unable to approve the disposable Test-only pre-trip registration through the trusted review RPC: " + (preTripReviewError?.message ?? "unexpected review result"));
     }
     const preTripTaskTitle = "TruckSafe CI pre-trip " + runId.slice(0, 12);
     const { data: preTripTask, error: preTripTaskError } = await admin.from("tasks").insert({
@@ -2041,6 +2046,14 @@ async function main() {
           .remove([incidentPhotoFixturePath]);
         if (photoCleanupError) {
           throw new Error("Unable to remove the marked private incident photo fixture from Test Storage.");
+        }
+      }
+      if (preTripRegistrationDocumentFixturePath) {
+        const { error: preTripRegistrationCleanupError } = await admin.storage
+          .from("vehicle-registrations")
+          .remove([preTripRegistrationDocumentFixturePath]);
+        if (preTripRegistrationCleanupError) {
+          throw new Error("Unable to remove the marked pre-trip registration fixture from Test Storage.");
         }
       }
       if (registrationDocumentFixturePath) {
