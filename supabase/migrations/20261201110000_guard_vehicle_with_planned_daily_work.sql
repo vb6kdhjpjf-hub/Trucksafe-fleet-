@@ -193,8 +193,11 @@ $before$;
 REVOKE ALL ON FUNCTION private.prevent_vehicle_unavailable_with_reserved_work()
   FROM PUBLIC, anon, authenticated;
 
+-- PostgreSQL fires same-kind triggers alphabetically. Run this guard first so
+-- no later BEFORE trigger can suppress the reservation check by returning NULL.
 DROP TRIGGER IF EXISTS vehicles_prevent_unavailable_with_reserved_work ON public.vehicles;
-CREATE TRIGGER vehicles_prevent_unavailable_with_reserved_work
-BEFORE UPDATE ON public.vehicles
+DROP TRIGGER IF EXISTS aa_vehicles_prevent_unavailable_with_reserved_work ON public.vehicles;
+CREATE TRIGGER aa_vehicles_prevent_unavailable_with_reserved_work
+BEFORE UPDATE OF status ON public.vehicles
 FOR EACH ROW
 EXECUTE FUNCTION private.prevent_vehicle_unavailable_with_reserved_work();
