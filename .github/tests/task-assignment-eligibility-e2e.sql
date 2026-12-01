@@ -7,6 +7,7 @@ BEGIN;
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 \ir ../../supabase/migrations/20261130210000_revalidate_task_driver_on_assignment_activation.sql
 \ir ../../supabase/migrations/20261130220000_prevent_task_cancellation_during_trip.sql
+\ir ../../supabase/migrations/20261201090000_guard_driver_deactivation_for_reserved_work.sql
 
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
@@ -23,6 +24,7 @@ VALUES
  ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver','active',(now() at time zone 'Asia/Jerusalem')::date - 1),
  ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver','active',NULL),
  ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
+ ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
  ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
 
 INSERT INTO public.vehicles (id, fleet_id, registration_number, status, is_demo)
@@ -293,5 +295,61 @@ BEGIN
     'trip start while vehicle has active daily plan');
 END
 $test$;
+
+
+  -- A driver cannot be deactivated while an assigned task still requires them.
+  INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+  VALUES ('bb000000-0000-4000-8000-000000000001','Driver reservation task',
+    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000005','assigned',
+    'ba000000-0000-4000-8000-000000000001')
+  RETURNING id INTO activation_task;
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.drivers SET status='off_duty'
+      WHERE id='bc000000-0000-4000-8000-000000000006'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'driver cannot be deactivated while an assigned task remains'
+  );
+
+  -- Planned trips and open shipments are also reservations, even before a trip starts.
+  UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
+  INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
+  VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
+    'bc000000-0000-4000-8000-000000000006','bd000000-0000-4000-8000-000000000005','planned')
+  RETURNING id INTO trip_id;
+
+  INSERT INTO public.shipments (fleet_id,customer_name,status,assigned_driver_id,created_by)
+  VALUES ('bb000000-0000-4000-8000-000000000001','Driver reservation shipment','assigned',
+    'bc000000-0000-4000-8000-000000000006','ba000000-0000-4000-8000-000000000001');
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.drivers SET status='off_duty'
+      WHERE id='bc000000-0000-4000-8000-000000000006'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'driver cannot be deactivated while a planned trip and open shipment remain'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.drivers
+    WHERE id='bc000000-0000-4000-8000-000000000006' AND status='active'
+  ) THEN
+    RAISE EXCEPTION 'Rejected driver deactivation changed the driver status';
+  END IF;
+
+  UPDATE public.trips SET status='completed' WHERE id=trip_id;
+  UPDATE public.shipments SET status='cancelled'
+    WHERE fleet_id='bb000000-0000-4000-8000-000000000001'
+      AND customer_name='Driver reservation shipment';
+  UPDATE public.tasks SET status='completed' WHERE id=activation_task;
+
+  UPDATE public.drivers SET status='off_duty'
+    WHERE id='bc000000-0000-4000-8000-000000000006'
+      AND fleet_id='bb000000-0000-4000-8000-000000000001';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.drivers
+    WHERE id='bc000000-0000-4000-8000-000000000006' AND status='off_duty'
+  ) THEN
+    RAISE EXCEPTION 'Driver could not be deactivated after all reserved work was closed';
+  END IF;
 
 ROLLBACK;
