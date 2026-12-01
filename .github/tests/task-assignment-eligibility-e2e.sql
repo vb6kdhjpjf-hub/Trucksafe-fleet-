@@ -8,9 +8,11 @@ BEGIN;
 \ir ../../supabase/migrations/20261130210000_revalidate_task_driver_on_assignment_activation.sql
 \ir ../../supabase/migrations/20261130220000_prevent_task_cancellation_during_trip.sql
 \ir ../../supabase/migrations/20261201090000_guard_driver_deactivation_for_reserved_work.sql
+\ir ../../supabase/migrations/20261201130000_allow_assigned_task_driver_vehicle_status_transition.sql
 
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000001' task-guard-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
+-- @auth-fixture 'ba000000-0000-4000-8000-000000000003' task-guard-assigned-driver@example.invalid
 
 INSERT INTO public.fleets (id, name, owner_user_id)
 VALUES
@@ -26,6 +28,13 @@ VALUES
  ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
  ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
  ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
+
+UPDATE public.drivers SET user_id = 'ba000000-0000-4000-8000-000000000003'
+WHERE id = 'bc000000-0000-4000-8000-000000000001'
+  AND fleet_id = 'bb000000-0000-4000-8000-000000000001';
+INSERT INTO public.fleet_members (fleet_id,user_id,role)
+VALUES ('bb000000-0000-4000-8000-000000000001','ba000000-0000-4000-8000-000000000003','driver')
+ON CONFLICT DO NOTHING;
 
 INSERT INTO public.vehicles (id, fleet_id, registration_number, status, is_demo)
 VALUES
@@ -364,6 +373,68 @@ BEGIN
 END
 $test$;
 
+DO $vehicle_driver_guard$
+DECLARE
+  activation_task uuid;
+  trip_id uuid;
+BEGIN
 
+  -- A driver assigned through a task (not vehicles.assigned_driver_id) may
+  -- perform the narrowly allowed on_trip -> available status lifecycle.
+  INSERT INTO public.tasks (fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by)
+  VALUES ('bb000000-0000-4000-8000-000000000001',
+    'Task-based vehicle status permission',
+    'bc000000-0000-4000-8000-000000000001',
+    'bd000000-0000-4000-8000-000000000005',
+    'assigned','ba000000-0000-4000-8000-000000000001')
+  RETURNING id INTO activation_task;
+
+  INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
+  VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
+    'bc000000-0000-4000-8000-000000000001',
+    'bd000000-0000-4000-8000-000000000005','active')
+  RETURNING id INTO trip_id;
+
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000003',true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+
+  UPDATE public.vehicles SET status='on_trip'
+  WHERE id='bd000000-0000-4000-8000-000000000005'
+    AND fleet_id='bb000000-0000-4000-8000-000000000001';
+  UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.vehicles
+    WHERE id='bd000000-0000-4000-8000-000000000005' AND status='on_trip'
+  ) THEN
+    RAISE EXCEPTION 'Assigned task driver could not move the vehicle to on_trip';
+  END IF;
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.vehicles SET status='on_trip'
+      WHERE id='bd000000-0000-4000-8000-000000000001'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'driver cannot update a vehicle not assigned through a task'
+  );
+
+  PERFORM pg_temp.assert_assignment_rejected(
+    $sql$UPDATE public.vehicles SET registration_number='UNAUTHORIZED-CHANGE'
+      WHERE id='bd000000-0000-4000-8000-000000000005'
+        AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
+    'task-assigned driver cannot change vehicle identity or registration'
+  );
+
+  UPDATE public.trips SET status='completed' WHERE id=trip_id;
+  UPDATE public.vehicles SET status='available'
+  WHERE id='bd000000-0000-4000-8000-000000000005'
+    AND fleet_id='bb000000-0000-4000-8000-000000000001';
+  UPDATE public.tasks SET status='completed' WHERE id=activation_task;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+
+  PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000001',true);
+
+END
+$vehicle_driver_guard$;
 
 ROLLBACK;
