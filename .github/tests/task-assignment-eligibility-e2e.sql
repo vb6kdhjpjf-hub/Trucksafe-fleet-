@@ -43,6 +43,7 @@ VALUES
  ('bd000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DEMO','available',true),
  ('bd000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','TASK-GUARD-TRIP','on_trip',false),
  ('bd000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','TASK-GUARD-ACTIVATION','available',false),
+ ('bd000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DRIVER-STATUS','available',false),
  ('bd000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','TASK-GUARD-OTHER','available',false);
 
 CREATE FUNCTION pg_temp.assert_assignment_rejected(statement text, scenario text)
@@ -385,7 +386,7 @@ BEGIN
   VALUES ('bb000000-0000-4000-8000-000000000001',
     'Task-based vehicle status permission',
     'bc000000-0000-4000-8000-000000000001',
-    'bd000000-0000-4000-8000-000000000005',
+    'bd000000-0000-4000-8000-000000000006',
     'pending','ba000000-0000-4000-8000-000000000001')
   RETURNING id INTO activation_task;
 
@@ -394,14 +395,14 @@ BEGIN
 
   PERFORM pg_temp.assert_assignment_rejected(
     $sql$UPDATE public.vehicles SET status='on_trip'
-      WHERE id='bd000000-0000-4000-8000-000000000005'
+      WHERE id='bd000000-0000-4000-8000-000000000006'
         AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
     'pending task does not authorize driver vehicle status change'
   );
 
   IF NOT EXISTS (
     SELECT 1 FROM public.vehicles
-    WHERE id='bd000000-0000-4000-8000-000000000005' AND status='available'
+    WHERE id='bd000000-0000-4000-8000-000000000006' AND status='available'
   ) THEN
     RAISE EXCEPTION 'Rejected pending-task status change modified the vehicle';
   END IF;
@@ -414,19 +415,19 @@ BEGIN
   INSERT INTO public.trips (fleet_id,task_id,driver_id,vehicle_id,status)
   VALUES ('bb000000-0000-4000-8000-000000000001',activation_task,
     'bc000000-0000-4000-8000-000000000001',
-    'bd000000-0000-4000-8000-000000000005','active')
+    'bd000000-0000-4000-8000-000000000006','active')
   RETURNING id INTO trip_id;
 
   PERFORM set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000003',true);
 
   UPDATE public.vehicles SET status='on_trip'
-  WHERE id='bd000000-0000-4000-8000-000000000005'
+  WHERE id='bd000000-0000-4000-8000-000000000006'
     AND fleet_id='bb000000-0000-4000-8000-000000000001';
   UPDATE public.tasks SET status='in_progress' WHERE id=activation_task;
 
   IF NOT EXISTS (
     SELECT 1 FROM public.vehicles
-    WHERE id='bd000000-0000-4000-8000-000000000005' AND status='on_trip'
+    WHERE id='bd000000-0000-4000-8000-000000000006' AND status='on_trip'
   ) THEN
     RAISE EXCEPTION 'Assigned task driver could not move the vehicle to on_trip';
   END IF;
@@ -440,20 +441,20 @@ BEGIN
 
   PERFORM pg_temp.assert_assignment_rejected(
     $sql$UPDATE public.vehicles SET registration_number='UNAUTHORIZED-CHANGE'
-      WHERE id='bd000000-0000-4000-8000-000000000005'
+      WHERE id='bd000000-0000-4000-8000-000000000006'
         AND fleet_id='bb000000-0000-4000-8000-000000000001'$sql$,
     'task-assigned driver cannot change vehicle identity or registration'
   );
 
   UPDATE public.trips SET status='completed' WHERE id=trip_id;
   UPDATE public.vehicles SET status='available'
-  WHERE id='bd000000-0000-4000-8000-000000000005'
+  WHERE id='bd000000-0000-4000-8000-000000000006'
     AND fleet_id='bb000000-0000-4000-8000-000000000001';
   UPDATE public.tasks SET status='completed' WHERE id=activation_task;
   IF NOT EXISTS (
     SELECT 1 FROM public.trips WHERE id=trip_id AND status='completed'
   ) OR NOT EXISTS (
-    SELECT 1 FROM public.vehicles WHERE id='bd000000-0000-4000-8000-000000000005' AND status='available'
+    SELECT 1 FROM public.vehicles WHERE id='bd000000-0000-4000-8000-000000000006' AND status='available'
   ) OR NOT EXISTS (
     SELECT 1 FROM public.tasks WHERE id=activation_task AND status='completed'
   ) THEN
