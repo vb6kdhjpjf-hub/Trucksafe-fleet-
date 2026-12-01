@@ -6,7 +6,7 @@ This is a verification register, not a release approval. The application remains
 
 ## Verified on the current candidate code
 
-The latest completed candidate run is [46682021091](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46682021091) on `test/current-candidate-auth-e2e`; all three jobs completed successfully: application validation/build/smoke tests, rollback-only database integration, and live signed Test Auth plus Chromium integration. The browser job explicitly logged that the full trip lifecycle was skipped because the hosted Test project's vehicle guard has not been updated with the candidate task-assignment authorization migration.
+The latest completed candidate run is [46695640612](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46695640612) on `test/current-candidate-auth-e2e`; all three jobs completed successfully: application validation/build/smoke tests, rollback-only database integration, and live signed Test Auth plus Chromium integration. The browser job explicitly logged that the full trip lifecycle was skipped because the hosted Test project's vehicle guard has not been updated with the candidate task-assignment authorization migration.
 
 - **Validation:** dependency audit, application/safety/workflow tests, Next.js production build, and isolated smoke tests.
 - **Database integration:** the dedicated Test-project identity guard, rollback-only SQL suites, shipment/daily-load/delivery-document scenarios, and disposable Auth fixture cleanup.
@@ -49,4 +49,11 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 
 ## Current disposition
 
-**Not release-ready.** Application validation/build, rollback-only database integration, live signed Auth, and live Test Storage checks are green in run 46682021091. Some Chromium browser flows pass, but full trip start/finish is explicitly skipped pending the candidate vehicle-authorization migration; successful signed/photo delivery-proof capture and device-level acceptance also remain outstanding. Authoritative truck-restriction coverage, Production migration reconciliation, Auth hardening, and Production rollout approval remain outstanding.
+**Not release-ready.** Application validation/build, rollback-only database integration, live signed Auth, and live Test Storage checks are green in run 46695640612. Some Chromium browser flows pass, but full trip start/finish is explicitly skipped pending the candidate vehicle-authorization migration; successful signed/photo delivery-proof capture and device-level acceptance also remain outstanding. Authoritative truck-restriction coverage, Production migration reconciliation, Auth hardening, and Production rollout approval remain outstanding.
+
+
+## Follow-up validation — 1 December 2026 (run 46695640612)
+
+All three candidate CI jobs completed successfully. The validation job reported 261 automated tests passed with zero failures or skips; the application build and smoke tests passed. Rollback-only database integration passed, including the task-based vehicle-status authorization regression. Live signed Test Auth and Chromium integration passed, including seven signed identities, actual HTTP authorization, RLS and role-revocation checks, cross-fleet BOLA denial, private delivery-proof Storage controls, browser flows, and fixture cleanup.
+
+Important limitation: the browser log still explicitly skips full trip start/finish because the hosted Test schema has not received the candidate task-based vehicle guard. The candidate migration remains code-only and rollback-SQL-tested. Successful signed/photo delivery-proof capture in the browser and physical-device acceptance are still outstanding. No hosted Test or Production migration, merge, deployment, or provider activation occurred. **Not release-ready.**
