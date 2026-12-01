@@ -195,6 +195,6 @@ REVOKE ALL ON FUNCTION private.prevent_vehicle_unavailable_with_reserved_work()
 
 DROP TRIGGER IF EXISTS vehicles_prevent_unavailable_with_reserved_work ON public.vehicles;
 CREATE TRIGGER vehicles_prevent_unavailable_with_reserved_work
-BEFORE UPDATE OF status ON public.vehicles
+BEFORE UPDATE ON public.vehicles
 FOR EACH ROW
 EXECUTE FUNCTION private.prevent_vehicle_unavailable_with_reserved_work();
