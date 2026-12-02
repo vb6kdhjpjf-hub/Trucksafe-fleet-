@@ -93,3 +93,10 @@ Run [46821530911](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/run
 ### Candidate run 46822647475 — 2 December 2026
 
 The follow-up commit `3f41958c2f8fd2584cd0a1733980e55834179bf2` passed all three isolated workflow jobs: `validate`, `database-integration`, and `auth-integration`. No hosted Test or Production schema mutation occurred. This is the latest candidate-branch CI confirmation, not release approval.
+
+
+### Documentation reconciliation — 2 December 2026
+
+The earlier paragraphs in this guide that say the full browser trip lifecycle is skipped and that signed/photo delivery-proof capture is outstanding are historical snapshots and are superseded by the later evidence below. Candidate run [46821530911](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46821530911) passed all three jobs. Chromium exercised the seven-item pre-trip checklist and trip start/finish UI lifecycle while intercepting both trip RPC writes and simulating the subsequent read responses; it verified the hosted Test fixtures remained unchanged and no trip or inspection rows were persisted. This is mocked-write browser UI coverage, not a persisted live trip lifecycle or proof that the hosted Test trigger accepts the candidate migration. The same candidate branch had already passed the successful signed/photo delivery-proof UI sequence in run [46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187), with browser write endpoints intercepted and live Storage authorization tested separately.
+
+The latest documentation-only candidate commit `3f41958c2f8fd2584cd0a1733980e55834179bf2` passed [run 46822647475](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46822647475), all three jobs green. This confirms the current candidate branch validation. It does not authorize merge, deployment, hosted migration, provider activation, or release. Physical iPhone/device acceptance, GPS accuracy, offline/intermittent-network behavior, authoritative/licensed restriction coverage, and Production migration reconciliation remain open.
