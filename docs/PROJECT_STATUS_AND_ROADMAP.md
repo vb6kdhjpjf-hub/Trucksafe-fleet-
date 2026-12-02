@@ -1,6 +1,6 @@
 # TruckSafe Fleet V1 — Project Status and Roadmap
 
-Last reviewed: 2026-12-01
+Last reviewed: 2026-12-02
 Candidate branch: `test/current-candidate-auth-e2e`
 Related earlier pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
 Production release: **not approved**
@@ -412,3 +412,10 @@ Enterprise adoption also needs a labelled synthetic demo fleet, role-based onboa
 - The validation job reported 261 tests passed, zero failed and zero skipped. The Chromium job installed its browser runtime, built the application, completed browser checks, and cleaned disposable Auth fixtures. Live checks covered seven signed Test identities, actual HTTP authorization, RLS, immediate membership/role changes, forged-metadata rejection, cross-fleet BOLA denial, and private delivery-proof Storage controls.
 - The full browser trip start/finish lifecycle remains explicitly skipped because the hosted Test schema still has the old vehicle guard. The candidate task-based guard is covered by rollback-only SQL only and has not been applied to hosted Test or Production. Successful signed/photo proof capture in the browser and physical-device acceptance remain open.
 - No merge, deployment, hosted Test migration, Production change, routing-provider activation, or external authority contact occurred. Release readiness remains blocked.
+
+
+## Candidate security regression follow-up — 2 December 2026
+
+- Candidate commit [`fb62e39`](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/commit/fb62e39a31993f579d677c4d397f9638b0c7c501) adds rollback-only SQL coverage for task-based vehicle status authorization: a second authenticated driver in the same fleet is denied, and the assigned driver is denied an unauthorized transition to maintenance.
+- CI run [46712816771](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46712816771) passed all three jobs: validation/build/smoke, isolated rollback-only database integration, and signed Test Auth plus Chromium integration.
+- The hosted Test schema was not changed. The task-based authorization migration remains code-only; the browser trip start/finish scenario remains skipped until it can be exercised safely against an isolated schema. Successful signed/photo delivery-proof capture in Chromium, physical-device acceptance, GPS/network testing, authoritative truck restriction coverage, and Production migration reconciliation remain open. No merge, deployment, Production mutation, or routing-provider activation occurred.
