@@ -304,3 +304,19 @@ Two public records establish that Netivei Israel has operated structured bridge-
 Sources:
 - [State Comptroller — Interurban Road Maintenance, Report 68A (published 2017)](https://library.mevaker.gov.il/sites/DigitalLibrary/Pages/Reports/153-16.aspx).
 - [Netivei Israel — 2021 annual report, section 5.2.5–5.2.6 (bridge-management surveys and maintenance)](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/israelroads_financial_report_2021_year/he/companies_data_and_reports_israelroads_financial_report_2021_year.pdf).
+
+
+
+## 23. Historical bridge-height spreadsheet published by the road-safety officers' association — stale acquisition lead only (reviewed 2 December 2026)
+
+The Association of Professional Traffic Safety Officers published a 11 December 2021 notice titled “Height restrictions for bridges and passages”. The notice says its chair requested bridge-height information from Netivei Israel and the Ministry of Transport, and that the information was passed to the association through the Ministry's traffic-safety-officer channel. It describes the attached spreadsheet as a list of road bridges, pedestrian bridges and vehicle underpasses across Israel, containing bridge heights and values displayed on signs, including height limits.
+
+The linked spreadsheet filename itself contains the date marker “נכון ל-100917” (correct as of 10 September 2017). The public notice date (2021) is therefore not the data's measurement or currency date. The workbook could not be independently inspected in this review because the file endpoint did not return a readable spreadsheet through the available retrieval path. Its schema, completeness, exact geographic coverage, measurement method, per-lane applicability, source-document provenance, licence and subsequent updates remain unverified.
+
+**Interpretation:** this is a valuable historical lead showing that a bridge-height list was once circulated from a Netivei Israel / Ministry channel. It is not a current operational feed, and the filename's 2017 date is too old to support present-day route decisions. Even if individual rows are useful for identifying assets or asking the responsible authority for current records, none may be imported as verified, used to clear a route, or treated as a current posted/physical clearance without fresh source-owner confirmation and survey evidence.
+
+**Acquisition follow-up:** ask Netivei Israel / the Ministry whether this historical workbook has been superseded; request the current bridge-management extract and its authoritative data owner, full data dictionary, per-record survey and sign provenance, lane/direction coverage, update/withdrawal process, geographic completeness, and written commercial-use rights. Keep the original workbook as a historical reference only if it is later obtained and its provenance/licence are confirmed.
+
+Sources:
+- [Association notice, 11 December 2021](https://igudkb.co.il/ארכיון-האתר/ארכיון-המשך-19/הגבלות-גובה-לגשרים-ומעברים/).
+- [Linked historical spreadsheet (filename indicates 10 September 2017)](https://igudkb.co.il/wp-content/uploads/2021/12/גובה-גשרים-נכון-ל-100917.xlsx).
