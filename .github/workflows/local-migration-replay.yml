@@ -1,0 +1,83 @@
+name: TruckSafe isolated local migration replay
+
+on:
+  push:
+    branches:
+      - test/current-candidate-auth-e2e
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-local-migration-replay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Check out candidate branch
+        uses: actions/checkout@v7
+
+      - name: Verify isolated local-only inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f supabase/config.toml
+          test -d supabase/migrations
+          if [ -e .supabase/project-ref ]; then
+            echo "::error::A linked Supabase project reference is present; refusing to continue."
+            exit 1
+          fi
+          migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          if [ "$migration_count" -lt 1 ]; then
+            echo "::error::No migration files found."
+            exit 1
+          fi
+          echo "Found $migration_count migration files. No hosted project credentials are configured."
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+
+      - name: Start disposable local Supabase stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          supabase start -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor
+
+      - name: Replay every migration from a clean local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          expected="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          log_file="$(mktemp)"
+          set +e
+          supabase db reset --local --no-seed 2>&1 | tee "$log_file"
+          reset_status=${PIPESTATUS[0]}
+          set -e
+          if [ "$reset_status" -ne 0 ]; then
+            echo "::error::Local migration replay failed."
+            exit "$reset_status"
+          fi
+          applied="$(grep -cE 'Applying migration .*\.sql' "$log_file" || true)"
+          echo "Expected migrations: $expected"
+          echo "Applied migrations:  $applied"
+          if [ "$applied" -ne "$expected" ]; then
+            echo "::error::The clean local replay did not report every migration as applied."
+            exit 1
+          fi
+
+      - name: Stop and delete disposable local database
+        if: always()
+        shell: bash
+        run: |
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          supabase stop --no-backup || true
