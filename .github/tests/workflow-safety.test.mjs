@@ -11,7 +11,11 @@ const supabaseConfig = await readFile("supabase/config.toml", "utf8");
 const liveAuth = await readFile(".github/tests/live-supabase-auth.integration.mjs", "utf8");
 
 test("schema backup exports schema only and retains its artifact for seven days", () => {
-  assert.match(backup, /supabase db dump --db-url="\$SUPABASE_DB_URL" --file=schema\.sql/);
+  assert.match(backup, /supabase db dump --db-url="\\$SUPABASE_TEST_DB_URL" --file=schema\\.sql/);
+  assert.match(backup, /secrets\\.SUPABASE_TEST_DB_URL/);
+  assert.match(backup, /postgres\\.yxxrgblpqzhnnyojbwcr/);
+  assert.match(backup, /Refusing snapshot: URI is not the exact dedicated TruckSafe Test database endpoint/);
+  assert.doesNotMatch(backup, /SUPABASE_DB_URL|jqebxlhhffwiebijiug/);
   assert.match(backup, /name: trucksafe-schema-only/);
   assert.match(backup, /retention-days: 7/);
   assert.doesNotMatch(backup, /pg_dumpall|--data-only|COPY\s+.*FROM\s+stdin/i);
