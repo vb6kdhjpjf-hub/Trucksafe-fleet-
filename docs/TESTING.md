@@ -74,3 +74,10 @@ The browser log still explicitly skips the full trip start/finish lifecycle beca
 ### Follow-up candidate run 46712816771 — 2 December 2026
 
 All three jobs passed on commit `fb62e39a31993f579d677c4d397f9638b0c7c501`: validation/build/smoke tests, rollback-only database integration, and signed Test Auth plus Chromium integration. The task-based vehicle guard regression now includes a second signed driver identity in the same fleet and verifies both identity scoping and rejection of disallowed maintenance transitions. The full browser trip lifecycle remains gated because the hosted Test schema still has the old trigger; successful signed/photo proof capture in the browser and physical-device acceptance also remain open. No hosted Test or Production migration, merge, or deployment occurred.
+
+
+### Candidate run 46814491187 — 2 December 2026
+
+All three jobs passed on commit `b17d9712d21b346dc819ff095e44303771254928`. Application validation reported 261 tests passed, zero failures or skips; production build and isolated smoke tests passed. Rollback-only SQL integration passed. Live signed Test Auth/Storage/HTTP authorization passed for seven identities, including RLS, role/membership revocation, forged metadata denial, cross-fleet BOLA controls, private proof Storage authorization, and fixture cleanup.
+
+Chromium also passed the successful delivery-proof UI path: recipient name, drawn signature, selected image, two ordered upload requests, then one document-issuance RPC. These write endpoints were intercepted by the browser test; live Storage permission and rollback-only issuance checks are independently covered. The full browser trip lifecycle remains skipped because the hosted Test schema still has the old vehicle guard; the candidate migration has not been applied to hosted Test or Production. No merge or deployment occurred.
