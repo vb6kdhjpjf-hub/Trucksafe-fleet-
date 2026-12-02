@@ -1024,9 +1024,10 @@ async function assertBrowserWorkspaceAccess({
     await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
       .waitFor({ state: "visible", timeout: 10000 });
 
-    // Successful trip lifecycle: all seven checks must be accepted, the atomic
-    // start RPC must create an active trip and move task/vehicle states together,
-    // and the assigned driver must be able to finish it through the UI.
+    // Successful trip lifecycle UI harness: exercise the real Chromium page and
+    // state transitions while intercepting both write RPCs and the subsequent
+    // workspace reads. This avoids mutating hosted Test, whose legacy vehicle
+    // guard intentionally has not received the candidate task-based migration.
     await driverPage.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
     await driverPage.getByRole("heading", { name: "משימות ונסיעות" })
       .waitFor({ state: "visible", timeout: 30000 });
@@ -1038,91 +1039,180 @@ async function assertBrowserWorkspaceAccess({
     for (const item of preTripItems) {
       await driverPage.getByLabel(item).selectOption("ok");
     }
+
+    const simulatedLifecycle = {
+      started: false,
+      finished: false,
+      tripId: randomUUID(),
+      inspectionId: randomUUID(),
+      startedAt: new Date().toISOString(),
+      checklist: null
+    };
+    const mockedLifecycleWrites = [];
     const successfulStartRequests = [];
-    driverPage.on("request", request => {
-      if (request.method() === "POST" && request.url().includes("/rest/v1/rpc/start_trip_with_inspection")) {
-        successfulStartRequests.push(request.url());
-      }
+    const finishTripRequests = [];
+
+    // These handlers intercept all lifecycle writes before they can reach
+    // Supabase. The app still executes its normal client code and receives
+    // realistic RPC response shapes.
+    await driverPage.route("**/rest/v1/rpc/start_trip_with_inspection", async route => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      const payload = request.postDataJSON();
+      successfulStartRequests.push(request.url());
+      mockedLifecycleWrites.push({ rpc: "start_trip_with_inspection", payload });
+      assert.equal(payload.p_task_id, tripLifecycleTask.id);
+      assert.equal(payload.p_driver_id, deliveryDriver.id);
+      assert.equal(payload.p_vehicle_id, lifecycleVehicle.id);
+      assert.equal(payload.p_checklist?.length, 7,
+        "The start RPC must receive all seven pre-trip checklist entries.");
+      assert.ok(payload.p_checklist.every(item => item.result === "ok"),
+        "The successful lifecycle harness must submit seven passing checklist entries.");
+      simulatedLifecycle.checklist = payload.p_checklist;
+      simulatedLifecycle.started = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(simulatedLifecycle.tripId)
+      });
     });
+    await driverPage.route("**/rest/v1/rpc/finish_trip", async route => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      const payload = request.postDataJSON();
+      finishTripRequests.push(request.url());
+      mockedLifecycleWrites.push({ rpc: "finish_trip", payload });
+      assert.equal(payload.p_trip_id, simulatedLifecycle.tripId);
+      assert.equal(simulatedLifecycle.started, true);
+      assert.equal(simulatedLifecycle.finished, false);
+      simulatedLifecycle.finished = true;
+      await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+    });
+
+    // Reflect the simulated transaction in the normal PostgREST reads that
+    // loadWorkspace performs after each RPC. All unrelated rows remain sourced
+    // from the read-only hosted Test project.
+    await driverPage.route("**/rest/v1/tasks?*", async route => {
+      const response = await route.fetch();
+      const rows = await response.json();
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (row.id === tripLifecycleTask.id && simulatedLifecycle.started) {
+            row.status = simulatedLifecycle.finished ? "completed" : "in_progress";
+          }
+        }
+      }
+      await route.fulfill({ response, body: JSON.stringify(rows) });
+    });
+    await driverPage.route("**/rest/v1/vehicles?*", async route => {
+      const response = await route.fetch();
+      const rows = await response.json();
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (row.id === lifecycleVehicle.id && simulatedLifecycle.started) {
+            row.status = simulatedLifecycle.finished ? "available" : "on_trip";
+          }
+        }
+      }
+      await route.fulfill({ response, body: JSON.stringify(rows) });
+    });
+    await driverPage.route("**/rest/v1/trips?*", async route => {
+      const response = await route.fetch();
+      const rows = await response.json();
+      if (Array.isArray(rows) && simulatedLifecycle.started &&
+          !rows.some(row => row.id === simulatedLifecycle.tripId)) {
+        rows.unshift({
+          id: simulatedLifecycle.tripId,
+          task_id: tripLifecycleTask.id,
+          driver_id: deliveryDriver.id,
+          vehicle_id: lifecycleVehicle.id,
+          status: simulatedLifecycle.finished ? "completed" : "active",
+          origin_address: tripLifecycleTask.pickup_address ?? null,
+          destination_address: tripLifecycleTask.delivery_address ?? null,
+          started_at: simulatedLifecycle.startedAt,
+          ended_at: simulatedLifecycle.finished ? new Date().toISOString() : null
+        });
+      } else if (Array.isArray(rows) && simulatedLifecycle.started && simulatedLifecycle.finished) {
+        const row = rows.find(item => item.id === simulatedLifecycle.tripId);
+        if (row) {
+          row.status = "completed";
+          row.ended_at = new Date().toISOString();
+        }
+      }
+      await route.fulfill({ response, body: JSON.stringify(rows) });
+    });
+    await driverPage.route("**/rest/v1/inspections?*", async route => {
+      const response = await route.fetch();
+      const rows = await response.json();
+      if (Array.isArray(rows) && simulatedLifecycle.started &&
+          !rows.some(row => row.id === simulatedLifecycle.inspectionId)) {
+        rows.unshift({
+          id: simulatedLifecycle.inspectionId,
+          trip_id: simulatedLifecycle.tripId,
+          vehicle_id: lifecycleVehicle.id,
+          driver_id: deliveryDriver.id,
+          inspection_type: "pre_trip",
+          checklist: simulatedLifecycle.checklist,
+          defects: null,
+          passed: true,
+          inspected_at: simulatedLifecycle.startedAt
+        });
+      }
+      await route.fulfill({ response, body: JSON.stringify(rows) });
+    });
+
     const successfulStartButton = driverPage.getByRole("button", { name: "אישור בדיקה ופתיחת נסיעה" });
     assert.equal(await successfulStartButton.isEnabled(), true,
       "A fully reviewed, defect-free pre-trip checklist must enable trip start.");
     await successfulStartButton.click();
-    const tripStartFeedback = driverPage.locator(".fleet-content > .auth-message");
-    await tripStartFeedback.waitFor({ state: "visible", timeout: 20000 });
-    const tripStartFeedbackText = (await tripStartFeedback.innerText()).trim();
-    if (tripStartFeedbackText === "לא ניתן לפתוח נסיעה או לשמור בדיקת רכב: אין הרשאה לעדכן רכב זה") {
-      // The Test project's schema is deliberately not mutated by this CI run.
-      // Until the candidate migration is rolled out to that project, the legacy
-      // trigger rejects the task-based driver assignment. Verify that the failed
-      // RPC made no partial writes, then report an explicit gated skip.
-      assert.equal(successfulStartRequests.length, 1,
-        "The browser must attempt the secured trip-start RPC exactly once.");
-      const { data: staleGuardTask, error: staleGuardTaskError } = await admin
-        .from("tasks").select("status,assigned_vehicle_id").eq("id", tripLifecycleTask.id).single();
-      const { data: staleGuardVehicle, error: staleGuardVehicleError } = await admin
-        .from("vehicles").select("status").eq("id", lifecycleVehicle.id).single();
-      const { data: staleGuardTrips, error: staleGuardTripsError } = await admin
-        .from("trips").select("id").eq("task_id", tripLifecycleTask.id);
-      if (staleGuardTaskError || staleGuardTask?.status !== "assigned" ||
-          staleGuardTask?.assigned_vehicle_id !== lifecycleVehicle.id ||
-          staleGuardVehicleError || staleGuardVehicle?.status !== "available" ||
-          staleGuardTripsError || staleGuardTrips?.length !== 0) {
-        throw new Error("The legacy Test vehicle guard failure must leave task, vehicle and trip records unchanged.");
-      }
-      console.log("SKIP: full browser trip lifecycle awaits the task-based vehicle status guard migration in the Test project; rollback-only SQL coverage validates the candidate migration.");
-    } else {
-    assert.equal(tripStartFeedbackText, "בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.",
-      "Successful trip-start UI feedback expected; actual message: " + tripStartFeedbackText);
+    await driverPage.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true })
+      .waitFor({ state: "visible", timeout: 20000 });
     assert.equal(successfulStartRequests.length, 1,
-      "A valid pre-trip checklist must call the atomic trip-start RPC exactly once.");
-    const { data: activeLifecycleTrip, error: activeLifecycleTripError } = await admin
-      .from("trips").select("id,status,task_id,driver_id,vehicle_id")
-      .eq("task_id", tripLifecycleTask.id).eq("status", "active").single();
-    if (activeLifecycleTripError || !activeLifecycleTrip?.id ||
-        activeLifecycleTrip.driver_id !== deliveryDriver.id ||
-        activeLifecycleTrip.vehicle_id !== lifecycleVehicle.id) {
-      throw new Error("A valid browser pre-trip inspection must create one active trip with the assigned driver and vehicle.");
-    }
-    const { data: startedLifecycleTask, error: startedLifecycleTaskError } = await admin
-      .from("tasks").select("status").eq("id", tripLifecycleTask.id).single();
-    const { data: startedLifecycleVehicle, error: startedLifecycleVehicleError } = await admin
-      .from("vehicles").select("status").eq("id", lifecycleVehicle.id).single();
-    const { data: passedLifecycleInspections, error: passedLifecycleInspectionsError } = await admin
-      .from("inspections").select("id,passed").eq("trip_id", activeLifecycleTrip.id)
-      .eq("inspection_type", "pre_trip").eq("passed", true);
-    if (startedLifecycleTaskError || startedLifecycleTask?.status !== "in_progress" ||
-        startedLifecycleVehicleError || startedLifecycleVehicle?.status !== "on_trip" ||
-        passedLifecycleInspectionsError || passedLifecycleInspections?.length !== 1) {
-      throw new Error("Trip start must atomically advance task/vehicle status and save exactly one passed inspection.");
-    }
+      "A valid pre-trip checklist must call the intercepted atomic trip-start RPC exactly once.");
+    assert.equal(mockedLifecycleWrites.length, 1,
+      "Only the intercepted start RPC should have been issued at this point.");
+
     const activeTripsPanel = driverPage.locator(".fleet-panel")
       .filter({ has: driverPage.getByRole("heading", { name: "נסיעות פעילות" }) });
     const activeTripCard = activeTripsPanel.locator(".task-card").filter({ hasText: tripLifecycleTaskTitle });
     await activeTripCard.waitFor({ state: "visible", timeout: 15000 });
-    const finishTripRequests = [];
-    driverPage.on("request", request => {
-      if (request.method() === "POST" && request.url().includes("/rest/v1/rpc/finish_trip")) {
-        finishTripRequests.push(request.url());
-      }
-    });
+    assert.equal(simulatedLifecycle.started, true);
+    assert.equal(simulatedLifecycle.finished, false);
+
     await activeTripCard.getByRole("button", { name: "סיום נסיעה" }).click();
     await driverPage.getByText("הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.", { exact: true })
       .waitFor({ state: "visible", timeout: 20000 });
     assert.equal(finishTripRequests.length, 1,
-      "The assigned driver must call the atomic trip-finish RPC exactly once.");
-    const { data: finishedLifecycleTrip, error: finishedLifecycleTripError } = await admin
-      .from("trips").select("status,ended_at").eq("id", activeLifecycleTrip.id).single();
-    const { data: finishedLifecycleTask, error: finishedLifecycleTaskError } = await admin
-      .from("tasks").select("status").eq("id", tripLifecycleTask.id).single();
-    const { data: finishedLifecycleVehicle, error: finishedLifecycleVehicleError } = await admin
+      "The assigned driver must call the intercepted atomic trip-finish RPC exactly once.");
+    assert.equal(mockedLifecycleWrites.length, 2);
+    assert.equal(mockedLifecycleWrites[1].rpc, "finish_trip");
+    assert.equal(simulatedLifecycle.finished, true);
+
+    // Verify the harness did not accidentally persist any lifecycle writes to
+    // hosted Test: the real task/vehicle remain in their initial states and no
+    // trip or inspection was created. Candidate SQL authorization is tested
+    // separately in rollback-only integration, never by changing hosted schema.
+    const { data: untouchedLifecycleTask, error: untouchedLifecycleTaskError } = await admin
+      .from("tasks").select("status,assigned_vehicle_id").eq("id", tripLifecycleTask.id).single();
+    const { data: untouchedLifecycleVehicle, error: untouchedLifecycleVehicleError } = await admin
       .from("vehicles").select("status").eq("id", lifecycleVehicle.id).single();
-    if (finishedLifecycleTripError || finishedLifecycleTrip?.status !== "completed" || !finishedLifecycleTrip.ended_at ||
-        finishedLifecycleTaskError || finishedLifecycleTask?.status !== "completed" ||
-        finishedLifecycleVehicleError || finishedLifecycleVehicle?.status !== "available") {
-      throw new Error("Trip finish must complete the trip/task and release the vehicle to available status.");
+    const { data: untouchedLifecycleTrips, error: untouchedLifecycleTripsError } = await admin
+      .from("trips").select("id").eq("task_id", tripLifecycleTask.id);
+    const { data: untouchedLifecycleInspections, error: untouchedLifecycleInspectionsError } = await admin
+      .from("inspections").select("id").eq("vehicle_id", lifecycleVehicle.id).eq("inspection_type", "pre_trip");
+    if (untouchedLifecycleTaskError || untouchedLifecycleTask?.status !== "assigned" ||
+        untouchedLifecycleTask?.assigned_vehicle_id !== lifecycleVehicle.id ||
+        untouchedLifecycleVehicleError || untouchedLifecycleVehicle?.status !== "available" ||
+        untouchedLifecycleTripsError || untouchedLifecycleTrips?.length !== 0 ||
+        untouchedLifecycleInspectionsError || untouchedLifecycleInspections?.length !== 0) {
+      throw new Error("Mocked browser lifecycle must leave every hosted Test task, vehicle, trip and inspection row unchanged.");
     }
-    }
+    await driverPage.unroute("**/rest/v1/rpc/start_trip_with_inspection");
+    await driverPage.unroute("**/rest/v1/rpc/finish_trip");
+    await driverPage.unroute("**/rest/v1/tasks?*");
+    await driverPage.unroute("**/rest/v1/vehicles?*");
+    await driverPage.unroute("**/rest/v1/trips?*");
+    await driverPage.unroute("**/rest/v1/inspections?*");
 
     // Daily-work planning form: verify required driver selection and keyboard
     // order, while ensuring an incomplete plan never reaches its atomic RPC.
