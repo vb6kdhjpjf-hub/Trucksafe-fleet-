@@ -635,17 +635,25 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
 
     const routeRecoveryRedirectToLocalApp = async page => {
       await page.route("**/auth/v1/verify**", async route => {
-        const response = await route.fetch({ maxRedirects: 0 });
-        const headers = { ...response.headers() };
-        if (headers.location) {
-          const redirect = new URL(headers.location);
-          const local = new URL(baseUrl);
-          redirect.protocol = local.protocol;
-          redirect.host = local.host;
-          redirect.searchParams.set("reset", "1");
-          headers.location = redirect.toString();
+        // Use Node's fetch for the upstream one-time verification request.
+        // Playwright's route.fetch uses the browser request stack, which can
+        // fail to reach the hosted Auth endpoint on CI runners even though
+        // the Node-based Supabase integration client can reach it.
+        const upstream = await fetch(route.request().url(), { redirect: "manual" });
+        const location = upstream.headers.get("location");
+        if (!location || upstream.status < 300 || upstream.status >= 400) {
+          throw new Error("Supabase recovery verification did not return an HTTP redirect.");
         }
-        await route.fulfill({ response, headers });
+        const redirect = new URL(location);
+        const local = new URL(baseUrl);
+        redirect.protocol = local.protocol;
+        redirect.host = local.host;
+        redirect.searchParams.set("reset", "1");
+        await route.fulfill({
+          status: upstream.status,
+          headers: { location: redirect.toString(), "cache-control": "no-store" },
+          body: ""
+        });
       });
     };
 
