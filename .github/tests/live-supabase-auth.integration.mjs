@@ -625,9 +625,19 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     const actionLink = generated?.properties?.action_link || generated?.action_link;
     if (!actionLink) throw new Error("Supabase did not return a recovery action link for the disposable Test identity.");
 
+    // Supabase may construct action_link using its configured Site URL, which
+    // can be localhost in a dedicated Test project. Keep the one-time token
+    // and verification query, but always send verification to the exact
+    // configured Test Auth host; only the post-verification redirect is local.
+    const testAuthOrigin = new URL(process.env.SUPABASE_TEST_URL).origin;
+    const recoveryVerificationUrl = new URL(actionLink);
+    recoveryVerificationUrl.protocol = "https:";
+    recoveryVerificationUrl.host = new URL(testAuthOrigin).host;
+    recoveryVerificationUrl.searchParams.set("redirect_to", baseUrl + "/?reset=1");
+
     // Corrupt only a copy of the one-time link. The original remains available
     // for the positive recovery test below.
-    const invalidLink = new URL(actionLink);
+    const invalidLink = new URL(recoveryVerificationUrl.toString());
     const tokenParam = invalidLink.searchParams.has("token_hash") ? "token_hash" :
       invalidLink.searchParams.has("token") ? "token" : null;
     if (!tokenParam) throw new Error("Generated recovery link did not contain a recognized one-time token parameter.");
@@ -670,7 +680,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     const recoveryContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const recoveryPage = await recoveryContext.newPage();
     await routeRecoveryRedirectToLocalApp(recoveryPage);
-    await recoveryPage.goto(actionLink, { waitUntil: "domcontentloaded" });
+    await recoveryPage.goto(recoveryVerificationUrl.toString(), { waitUntil: "domcontentloaded" });
     const newPassword = "TruckSafe-Recovered-" + randomBytes(12).toString("hex");
     await recoveryPage.getByLabel("סיסמה חדשה").waitFor({ state: "visible", timeout: 20000 });
     await recoveryPage.getByLabel("סיסמה חדשה").fill(newPassword);
