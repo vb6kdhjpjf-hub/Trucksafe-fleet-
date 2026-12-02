@@ -419,3 +419,10 @@ Enterprise adoption also needs a labelled synthetic demo fleet, role-based onboa
 - Candidate commit [`fb62e39`](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/commit/fb62e39a31993f579d677c4d397f9638b0c7c501) adds rollback-only SQL coverage for task-based vehicle status authorization: a second authenticated driver in the same fleet is denied, and the assigned driver is denied an unauthorized transition to maintenance.
 - CI run [46712816771](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46712816771) passed all three jobs: validation/build/smoke, isolated rollback-only database integration, and signed Test Auth plus Chromium integration.
 - The hosted Test schema was not changed. The task-based authorization migration remains code-only; the browser trip start/finish scenario remains skipped until it can be exercised safely against an isolated schema. Successful signed/photo delivery-proof capture in Chromium, physical-device acceptance, GPS/network testing, authoritative truck restriction coverage, and Production migration reconciliation remain open. No merge, deployment, Production mutation, or routing-provider activation occurred.
+
+
+## Delivery-proof UI validation — 2 December 2026
+
+- Candidate run [46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187) passed all three CI jobs on commit `b17d9712d21b346dc819ff095e44303771254928`; application suite: 261 passed, 0 failed, 0 skipped.
+- Chromium now covers the successful delivery-proof UI sequence (recipient name, drawn signature, selected photo, two ordered upload calls, and document issuance call). Browser write endpoints are intercepted to avoid irreversible Test records; live Storage authorization and rollback-only issuance are tested separately.
+- Full browser trip start/finish remains skipped pending a truly isolated schema with the candidate task-based vehicle guard. Physical-device acceptance, GPS/network tests, authoritative truck-restriction coverage and Production migration reconciliation remain open. No merge, deployment, hosted Test migration, or Production mutation occurred.
