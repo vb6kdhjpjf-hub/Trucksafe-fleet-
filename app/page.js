@@ -298,7 +298,7 @@ export default function Home() {
     try {
       const cleanEmail=email.trim().toLowerCase();
       const result=mode==="signup"
-        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:"https://trucksafe-fleet-v1.vercel.app/"}})
+        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/"}})
         : await supabase.auth.signInWithPassword({email:cleanEmail,password});
       if(result.error){
         const msg=result.error.message||"Unknown authentication error";
