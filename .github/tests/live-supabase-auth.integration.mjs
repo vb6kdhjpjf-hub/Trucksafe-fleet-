@@ -589,6 +589,88 @@ async function startLocalHttpServer(url, anonKey) {
 }
 
 
+async function assertPasswordRecoveryBrowserFlow({ url, anonKey, admin, baseUrl, email, initialPassword }) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const expectedRedirect = baseUrl + "/?reset=1";
+  try {
+    const requestContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const requestPage = await requestContext.newPage();
+    let recoveryRequests = 0;
+    await requestPage.route("**/auth/v1/recover**", async route => {
+      const requestUrl = new URL(route.request().url());
+      assert.equal(route.request().method(), "POST", "Password recovery must use the Auth recovery POST endpoint.");
+      assert.equal(requestUrl.searchParams.get("redirect_to"), expectedRedirect,
+        "Password recovery must return to the current browser origin, not a hard-coded deployment URL.");
+      const payload = route.request().postDataJSON();
+      assert.equal(String(payload?.email || "").toLowerCase(), email.toLowerCase(),
+        "The recovery request must use the entered account email.");
+      recoveryRequests += 1;
+      await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    });
+    await requestPage.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
+    const emailInput = requestPage.getByLabel("כתובת אימייל");
+    await emailInput.waitFor({ state: "visible", timeout: 20000 });
+    await emailInput.fill(email);
+    await requestPage.getByRole("button", { name: /שכחתי סיסמה/ }).click();
+    await requestPage.getByText(/נשלח אליה קישור לאיפוס סיסמה/).waitFor({ state: "visible", timeout: 10000 });
+    assert.equal(recoveryRequests, 1, "The UI must issue exactly one password-recovery request.");
+    await requestContext.close();
+
+    const { data: generated, error: generateError } = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email,
+      options: { redirectTo: expectedRedirect }
+    });
+    if (generateError) throw new Error("Unable to generate a disposable Test-only recovery link: " + generateError.message);
+    const actionLink = generated?.properties?.action_link || generated?.action_link;
+    if (!actionLink) throw new Error("Supabase did not return a recovery action link for the disposable Test identity.");
+
+    // Corrupt only a copy of the one-time link. The original remains available
+    // for the positive recovery test below.
+    const invalidLink = new URL(actionLink);
+    const tokenParam = invalidLink.searchParams.has("token_hash") ? "token_hash" :
+      invalidLink.searchParams.has("token") ? "token" : null;
+    if (!tokenParam) throw new Error("Generated recovery link did not contain a recognized one-time token parameter.");
+    invalidLink.searchParams.set(tokenParam, "invalid-trucksafe-recovery-token");
+
+    const invalidContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const invalidPage = await invalidContext.newPage();
+    await invalidPage.goto(invalidLink.toString(), { waitUntil: "domcontentloaded" });
+    await invalidPage.locator('input[type="password"]').waitFor({ state: "visible", timeout: 20000 });
+    await invalidPage.locator('input[type="password"]').fill("InvalidRecoveryPassword!2026");
+    await invalidPage.getByRole("button", { name: "שמירת סיסמה חדשה" }).click();
+    await invalidPage.getByText(/לא הצלחנו לעדכן את הסיסמה/).waitFor({ state: "visible", timeout: 15000 });
+    await invalidContext.close();
+
+    const recoveryContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const recoveryPage = await recoveryContext.newPage();
+    await recoveryPage.goto(actionLink, { waitUntil: "domcontentloaded" });
+    const newPassword = "TruckSafe-Recovered-" + randomBytes(12).toString("hex");
+    await recoveryPage.getByLabel("סיסמה חדשה").waitFor({ state: "visible", timeout: 20000 });
+    await recoveryPage.getByLabel("סיסמה חדשה").fill(newPassword);
+    await recoveryPage.getByRole("button", { name: "שמירת סיסמה חדשה" }).click();
+    await recoveryPage.getByText("הסיסמה עודכנה בהצלחה. כעת אפשר להמשיך למערכת.", { exact: true })
+      .waitFor({ state: "visible", timeout: 20000 });
+    await recoveryContext.close();
+
+    // Prove the newly chosen password works in a clean browser context.
+    const loginContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const loginPage = await loginContext.newPage();
+    await loginPage.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
+    await loginPage.getByLabel("כתובת אימייל").waitFor({ state: "visible", timeout: 20000 });
+    await loginPage.getByLabel("כתובת אימייל").fill(email);
+    await loginPage.getByLabel("סיסמה", { exact: true }).fill(newPassword);
+    await loginPage.getByRole("button", { name: "התחברות" }).click();
+    await loginPage.getByRole("heading", { name: "לא נמצא ארגון בחשבון" })
+      .waitFor({ state: "visible", timeout: 20000 });
+    await loginContext.close();
+    process.stdout.write("Password recovery browser E2E passed: UI request/current-origin redirect, invalid token rejection, valid recovery, password update, and clean-context sign-in.\\n");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function assertBrowserWorkspaceAccess({
   baseUrl, owner, driver, unassigned, shipmentCustomerName, shipmentItemName, stopAddress,
   preTripTaskTitle, tripLifecycleTaskTitle, tripLifecycleTask, lifecycleVehicle, deliveryDriver, admin
@@ -1516,6 +1598,13 @@ async function main() {
 
   try {
     httpServer = await startLocalHttpServer(url, anonKey);
+    const recoveryFixtureEmail = `${FIXTURE_EMAIL_PREFIX}password-recovery-${runId}@example.com`;
+    const recoveryFixturePassword = randomBytes(36).toString("base64url");
+    await createFixtureUser(admin, recoveryFixtureEmail, recoveryFixturePassword);
+    await assertPasswordRecoveryBrowserFlow({
+      url, anonKey, admin, baseUrl: httpServer.baseUrl,
+      email: recoveryFixtureEmail, initialPassword: recoveryFixturePassword
+    });
     for (const role of roles) {
       const email = `${FIXTURE_EMAIL_PREFIX}${role}-${runId}@example.com`;
       const password = randomBytes(36).toString("base64url");
