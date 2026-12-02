@@ -833,23 +833,25 @@ async function assertBrowserWorkspaceAccess({
       "אישור המסירה נשמר. תעודת משלוח CI-UI-TEST הופקה בהצלחה.",
       { exact: true }
     ).waitFor({ state: "visible", timeout: 15000 });
-    assert.equal(mockedProofWrites.length, 2,
+    assert.equal(mockedProofWrites.length, 3,
       "The signed/photo UI path must upload one signature, one photo, and issue one document.");
     assert.equal(mockedProofWrites[0].kind, "storage",
-      "Private signature and photo uploads must finish before the document RPC.");
-    assert.equal(mockedProofWrites[1].kind, "rpc",
+      "The signature must upload before the delivery photo and document RPC.");
+    assert.equal(mockedProofWrites[1].kind, "storage",
+      "The delivery photo must upload before document issuance.");
+    assert.equal(mockedProofWrites[2].kind, "rpc",
       "Document issuance must occur only after both proof uploads.");
-    assert.equal(mockedProofWrites[0].method, "POST");
-    assert.equal(mockedProofWrites[1].method, "POST");
-    const issuedProofPayload = mockedProofWrites[1].body;
+    assert.ok(mockedProofWrites.slice(0, 2).every(write => write.method === "POST"));
+    assert.equal(mockedProofWrites[2].method, "POST");
+    const issuedProofPayload = mockedProofWrites[2].body;
     assert.equal(issuedProofPayload.p_recipient_name, "CI recipient");
     assert.ok(typeof issuedProofPayload.p_signature_object_path === "string" &&
       issuedProofPayload.p_signature_object_path.endsWith(".png"),
       "The document RPC must receive the uploaded signature object path.");
     assert.equal(issuedProofPayload.p_photo_object_paths?.length, 1,
       "The document RPC must receive the uploaded delivery photo path.");
-    assert.equal(deliveryDocumentRequests.length, 2,
-      "The successful UI branch must issue exactly one private upload and one document RPC request.");
+    assert.equal(deliveryDocumentRequests.length, 3,
+      "The successful UI branch must issue exactly two private uploads and one document RPC request.");
     await driverPage.unroute("**/storage/v1/object/delivery-proof-private/**");
     await driverPage.unroute("**/rest/v1/rpc/complete_delivery_document");
 
