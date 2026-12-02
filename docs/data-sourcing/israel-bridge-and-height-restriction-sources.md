@@ -334,3 +334,21 @@ The requests seek authoritative current datasets and data-owner referrals for br
 The outreach explicitly states that TruckSafe is in development and is not currently operating truck navigation. It does not provide personal information about the project owner. No external response has been received or verified as of this documentation update.
 
 **Release rule:** do not treat silence, receipt of an email, a public GIS layer, or a referral as data approval. Each source remains candidate-only until its responsible authority confirms scope, freshness, coverage, provenance, update process and commercial-use rights in writing. No records are imported and no operational route gate is enabled by this outreach.
+
+
+## 25. Public Ministry GIS catalogue triage — refreshed catalogue pages do not establish current truck restrictions (reviewed 2 December 2026)
+
+A further review of public Ministry catalogue entries found several useful discovery layers, but none independently establishes a complete, enforceable and current truck-restriction feed:
+
+- **Road-signing authority in roads (רשות תמרור בכבישים):** the data.gov.il catalogue page reports a 22 July 2026 update and describes road segments where traffic-signing authority was delegated to a body other than the local authority. This identifies who may be responsible for signing a segment; it does not enumerate every sign, legal restriction, vehicle class, height/weight limit or effective time window. Catalogue update date is not evidence that every underlying restriction was surveyed or refreshed on that date.
+- **Railway grade separations:** the catalogue describes bridge/grade-separation locations and the body responsible for maintenance; files were last updated 30 June 2024 (metadata 2 July 2024). The description does not establish clearance heights, width, axle/weight limits or truck-route legality.
+- **Road tunnels:** the Ministry catalogue metadata page itself was updated 1 June 2026, but the metadata reports the layer's data version as 2.0, last updated 15 November 2022, temporal coverage 2022 and update frequency “variable”. A recent metadata-page timestamp must not be confused with a current field survey or operational restriction feed.
+- **Heavy vehicles over 3.5 tonnes:** the public vehicle registry includes technical vehicle fields such as gross weight and is useful as a possible vehicle-profile data source. It describes vehicles, not road-specific permissible loads, axle limits or route restrictions.
+
+**Engineering consequence:** these layers may be used for discovery, routing of data-owner questions, or later correlation only after schema and licence review. They must not be used to infer a clearance, infer absence of a restriction, or mark a route safe. In particular, the road-signing authority layer is a responsibility map, not a sign inventory or restriction register.
+
+Sources:
+- [Ministry catalogue — Road-signing authority in roads](https://data.gov.il/he/datasets/ministry_of_transport/roadauthority).
+- [Ministry catalogue — Railway grade separations](https://data.gov.il/he/datasets/ministry_of_transport/levelseparation).
+- [Ministry catalogue — Road tunnels metadata](https://data.gov.il/he/datasets/ministry_of_transport/tunnels/3fe6e54c-88ef-449d-a77e-5904062a17b4).
+- [Ministry catalogue — Heavy vehicles over 3.5 tonnes](https://data.gov.il/he/datasets/ministry_of_transport/heavy-truck).
