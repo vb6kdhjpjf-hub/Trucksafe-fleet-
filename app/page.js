@@ -333,7 +333,7 @@ export default function Home() {
     if(!email.trim()){setMessage("יש להזין תחילה את כתובת המייל.");return;}
     setBusy(true);setMessage("");
     try {
-      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:"https://trucksafe-fleet-v1.vercel.app/?reset=1"});
+      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1"});
       if(error)setMessage("לא הצלחנו לשלוח קישור לאיפוס סיסמה: "+error.message);
       else setMessage("אם קיימת כתובת כזו במערכת, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.");
     } catch(error) {
