@@ -15,7 +15,8 @@ test("schema backup exports schema only and retains its artifact for seven days"
   assert.match(backup, /secrets\.SUPABASE_TEST_DB_URL/);
   assert.match(backup, /postgres\.yxxrgblpqzhnnyojbwcr/);
   assert.match(backup, /Refusing snapshot: URI is not the exact dedicated TruckSafe Test database endpoint/);
-  assert.doesNotMatch(backup, /(?:^|[^A-Z0-9_])SUPABASE_DB_URL(?:$|[^A-Z0-9_])|jqebxlhhffwiebijiug/);
+  assert.doesNotMatch(backup, /\bSUPABASE_DB_URL\b/);
+  assert.match(backup, /if "jqebxlhhffwiebijiug" in identity/);
   assert.match(backup, /name: trucksafe-schema-only/);
   assert.match(backup, /retention-days: 7/);
   assert.doesNotMatch(backup, /pg_dumpall|--data-only|COPY\s+.*FROM\s+stdin/i);
