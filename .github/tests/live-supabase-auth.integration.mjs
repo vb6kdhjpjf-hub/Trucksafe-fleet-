@@ -1064,9 +1064,11 @@ async function assertBrowserWorkspaceAccess({
       assert.equal(payload.p_task_id, tripLifecycleTask.id);
       assert.equal(payload.p_driver_id, deliveryDriver.id);
       assert.equal(payload.p_vehicle_id, lifecycleVehicle.id);
-      assert.equal(payload.p_checklist?.length, 7,
+      const checklistEntries = Object.entries(payload.p_checklist ?? {})
+        .filter(([key]) => key !== "_defect_details");
+      assert.equal(checklistEntries.length, 7,
         "The start RPC must receive all seven pre-trip checklist entries.");
-      assert.ok(payload.p_checklist.every(item => item.result === "ok"),
+      assert.ok(checklistEntries.every(([, passed]) => passed === true),
         "The successful lifecycle harness must submit seven passing checklist entries.");
       simulatedLifecycle.checklist = payload.p_checklist;
       simulatedLifecycle.started = true;
