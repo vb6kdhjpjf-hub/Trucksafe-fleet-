@@ -114,3 +114,8 @@ This run validates the candidate branch only. It does not approve the route prov
 ## Latest candidate workflow confirmation — 2 December 2026
 
 The current documentation commit `320609314cb9bd3da1df2e12c8ed4f78114d5062` passed [run 46826774507](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46826774507): all three jobs (`validate`, `database-integration`, and `auth-integration`) completed successfully. This confirms the isolated candidate workflow after the documentation update. It does not authorize merge, deployment, hosted migration, Production changes, provider activation, or release. Existing limitations remain: trip lifecycle browser writes are intercepted, physical-device acceptance is outstanding, and authoritative/licensed nationwide truck-restriction coverage has not been established.
+
+
+## Latest candidate workflow confirmation — run 46829264280
+
+Commit `6de3d86f8155bcd597ecb02f2bdd459c01fca8e4` passed [run 46829264280](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46829264280); `validate`, `database-integration`, and `auth-integration` all succeeded. Logs confirm 261 primary tests passed with zero failures or skips, zero production-dependency vulnerabilities, a successful Next.js build, 20 concurrent API smoke requests, all 11 rollback-only SQL test files, and live signed Test Auth/HTTP authorization checks. This is isolated candidate verification only. Trip lifecycle writes remain intercepted in browser E2E; physical-device acceptance, GPS/network acceptance, authoritative/licensed nationwide restriction coverage, and Production migration reconciliation remain outstanding.
