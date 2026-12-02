@@ -320,3 +320,17 @@ The linked spreadsheet filename itself contains the date marker “נכון ל-1
 Sources:
 - [Association notice, 11 December 2021](https://igudkb.co.il/ארכיון-האתר/ארכיון-המשך-19/הגבלות-גובה-לגשרים-ומעברים/).
 - [Linked historical spreadsheet (filename indicates 10 September 2017)](https://igudkb.co.il/wp-content/uploads/2021/12/גובה-גשרים-נכון-ל-100917.xlsx).
+
+
+## 24. Official data-owner outreach — sent 2 December 2026
+
+Following explicit project-owner approval, two information requests were sent on 2 December 2026:
+
+- Netivei Israel infrastructure-information contact published by the Israeli Smart Transportation Research Center: `MeyJ@iroads.co.il`.
+- Ministry of Transport GIS/Hazav contact published on the Ministry GIS portal: `geo@mot.gov.il`.
+
+The requests seek authoritative current datasets and data-owner referrals for bridge/tunnel clearances, weight and axle restrictions, dimensions, time/day restrictions, temporary closures, traffic-signing authority, GIS/API access, update cadence, geographic coverage, measurement/sign/legal provenance, metadata and commercial-use licensing.
+
+The outreach explicitly states that TruckSafe is in development and is not currently operating truck navigation. It does not provide personal information about the project owner. No external response has been received or verified as of this documentation update.
+
+**Release rule:** do not treat silence, receipt of an email, a public GIS layer, or a referral as data approval. Each source remains candidate-only until its responsible authority confirms scope, freshness, coverage, provenance, update process and commercial-use rights in writing. No records are imported and no operational route gate is enabled by this outreach.
