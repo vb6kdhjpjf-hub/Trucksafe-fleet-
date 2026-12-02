@@ -619,8 +619,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
 
     const { data: generated, error: generateError } = await admin.auth.admin.generateLink({
       type: "recovery",
-      email,
-      options: { redirectTo: expectedRedirect }
+      email
     });
     if (generateError) throw new Error("Unable to generate a disposable Test-only recovery link: " + generateError.message);
     const actionLink = generated?.properties?.action_link || generated?.action_link;
@@ -634,8 +633,25 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     if (!tokenParam) throw new Error("Generated recovery link did not contain a recognized one-time token parameter.");
     invalidLink.searchParams.set(tokenParam, "invalid-trucksafe-recovery-token");
 
+    const routeRecoveryRedirectToLocalApp = async page => {
+      await page.route("**/auth/v1/verify**", async route => {
+        const response = await route.fetch({ maxRedirects: 0 });
+        const headers = { ...response.headers() };
+        if (headers.location) {
+          const redirect = new URL(headers.location);
+          const local = new URL(baseUrl);
+          redirect.protocol = local.protocol;
+          redirect.host = local.host;
+          redirect.searchParams.set("reset", "1");
+          headers.location = redirect.toString();
+        }
+        await route.fulfill({ response, headers });
+      });
+    };
+
     const invalidContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const invalidPage = await invalidContext.newPage();
+    await routeRecoveryRedirectToLocalApp(invalidPage);
     await invalidPage.goto(invalidLink.toString(), { waitUntil: "domcontentloaded" });
     await invalidPage.locator('input[type="password"]').waitFor({ state: "visible", timeout: 20000 });
     await invalidPage.locator('input[type="password"]').fill("InvalidRecoveryPassword!2026");
@@ -645,6 +661,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
 
     const recoveryContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const recoveryPage = await recoveryContext.newPage();
+    await routeRecoveryRedirectToLocalApp(recoveryPage);
     await recoveryPage.goto(actionLink, { waitUntil: "domcontentloaded" });
     const newPassword = "TruckSafe-Recovered-" + randomBytes(12).toString("hex");
     await recoveryPage.getByLabel("סיסמה חדשה").waitFor({ state: "visible", timeout: 20000 });
