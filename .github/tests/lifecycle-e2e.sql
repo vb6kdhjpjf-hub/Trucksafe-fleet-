@@ -12,6 +12,7 @@ begin;
 \ir ../../supabase/migrations/20261115120000_use_israel_local_date_for_trip_compliance.sql
 \ir ../../supabase/migrations/20261117165300_harden_verified_bridge_country_and_verifier.sql
 \ir ../../supabase/migrations/20261118193000_require_verified_vehicle_registration_for_trip.sql
+\ir ../../supabase/migrations/20261201130000_allow_assigned_task_driver_vehicle_status_transition.sql
 
 create temporary table trucksafe_e2e_results (
   scenario text not null,
@@ -560,6 +561,8 @@ do $test$
 declare
   -- Successful lifecycle fixture
   u1 uuid := 'f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf11';
+  u3 uuid := 'f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf13';
+  u4 uuid := 'f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf14';
   f1 uuid := 'b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d33';
   d1 uuid := 'd1d0f66b-52e6-4e7e-a641-5c0f2f8eaf11';
   d1b uuid := 'd1d0f66b-52e6-4e7e-a641-5c0f2f8eaf15';
@@ -612,6 +615,8 @@ declare
 begin
   -- @auth-fixture u1 trucksafe-ci-lifecycle@example.invalid
 -- @auth-fixture u2 trucksafe-ci-safety@example.invalid
+-- @auth-fixture u3 trucksafe-ci-assigned-driver@example.invalid
+-- @auth-fixture u4 trucksafe-ci-other-driver@example.invalid
 
   -- Test as authenticated fleet owners. Creating a fleet automatically creates its owner membership.
   perform set_config('request.jwt.claim.sub', u1::text, true);
@@ -648,6 +653,11 @@ begin
 
   insert into public.drivers (id, fleet_id, full_name, license_expires_at, status)
     values (d1b, f1, 'CI Second Driver', current_date + 365, 'active');
+  update public.drivers set user_id = u3 where id = d1 and fleet_id = f1;
+  update public.drivers set user_id = u4 where id = d1b and fleet_id = f1;
+  insert into public.fleet_members (fleet_id, user_id, role)
+  values (f1, u3, 'driver'), (f1, u4, 'driver')
+  on conflict do nothing;
   insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
     assigned_driver_id, assigned_vehicle_id, status, created_by)
     values
@@ -774,7 +784,7 @@ begin
   if (select status from public.trips where id = v_trip_id) <> 'completed'
      or (select status from public.tasks where id = t1) <> 'completed'
      or (select status from public.vehicles where id = v1) <> 'available'
-     or not exists (select 1 from public.inspections where v_trip_id = v_trip_id and passed = true) then
+     or not exists (select 1 from public.inspections i where i.trip_id = v_trip_id and i.passed = true) then
     raise exception 'Lifecycle test: trip/task/vehicle/inspection final state is incorrect';
   end if;
   insert into pg_temp.trucksafe_e2e_results values
@@ -786,21 +796,78 @@ begin
     assigned_driver_id, assigned_vehicle_id, status, created_by)
     values (t1d, f1, 'CI second trip after completion', 'Test origin', 'Test destination',
       d1, v1, 'assigned', u1);
+  -- A different signed-in fleet member must not start this assigned task.
+  perform set_config('request.jwt.claim.sub', u4::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.start_trip_with_inspection(
+      f1, t1d, d1, v1, 'Test origin', 'Test destination', good_checklist
+    );
+    raise exception 'A different fleet driver unexpectedly started another driver task';
+  exception when others then
+    if sqlerrm not like 'רק מנהל הצי או הנהג המשויך למשימה יכולים לפתוח נסיעה' then
+      raise;
+    end if;
+  end;
+  execute 'reset role';
+  if exists (select 1 from public.trips where task_id = t1d)
+     or (select status from public.vehicles where id = v1) <> 'available' then
+    raise exception 'Rejected driver start changed the task, trip, or vehicle state';
+  end if;
+
+  -- Apply the real RPCs as the assigned driver with the candidate vehicle guard active.
+  perform set_config('request.jwt.claim.sub', u3::text, true);
+  execute 'set local role authenticated';
   v_trip_id := public.start_trip_with_inspection(
     f1, t1d, d1, v1, 'Test origin', 'Test destination', good_checklist
   );
+  execute 'reset role';
   if v_trip_id is null
-     or (select status from public.vehicles where id = v1) <> 'on_trip' then
-    raise exception 'Driver could not start a new trip after the previous trip completed';
+     or (select status from public.vehicles where id = v1) <> 'on_trip'
+     or (select status from public.tasks where id = t1d) <> 'in_progress'
+     or not exists (
+       select 1 from public.inspections i
+       where i.trip_id = v_trip_id and i.passed = true
+     ) then
+    raise exception 'Assigned driver could not persist the actual trip-start RPC lifecycle';
   end if;
+
+  -- Another member cannot finish a trip that belongs to the assigned driver.
+  perform set_config('request.jwt.claim.sub', u4::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.finish_trip(f1, v_trip_id);
+    raise exception 'A different fleet driver unexpectedly finished another driver trip';
+  exception when others then
+    if sqlerrm not like 'רק מנהל הצי או הנהג המשויך לנסיעה יכולים לסיים אותה' then
+      raise;
+    end if;
+  end;
+  execute 'reset role';
+  if (select status from public.trips where id = v_trip_id) <> 'active'
+     or (select status from public.tasks where id = t1d) <> 'in_progress'
+     or (select status from public.vehicles where id = v1) <> 'on_trip' then
+    raise exception 'Rejected driver finish changed the active trip lifecycle';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', u3::text, true);
+  execute 'set local role authenticated';
   perform public.finish_trip(f1, v_trip_id);
+  execute 'reset role';
   if (select status from public.trips where id = v_trip_id) <> 'completed'
-     or (select status from public.vehicles where id = v1) <> 'available' then
-    raise exception 'Second trip did not complete cleanly';
+     or (select status from public.tasks where id = t1d) <> 'completed'
+     or (select status from public.vehicles where id = v1) <> 'available'
+     or not exists (
+       select 1 from public.inspections i
+       where i.trip_id = v_trip_id and i.passed = true
+     ) then
+    raise exception 'Assigned driver could not persist the actual trip-finish RPC lifecycle';
   end if;
   insert into pg_temp.trucksafe_e2e_results values
-    ('driver may start a new trip after completion', 'PASS',
-     'Completed trip released the driver and vehicle for a subsequent trip');
+    ('assigned driver persists trip start and finish through secured RPCs', 'PASS',
+     'The assigned driver started and finished the trip; another fleet driver was denied both operations');
+
+  perform set_config('request.jwt.claim.sub', u1::text, true);
 
   -- Once the trip is complete, an off-duty driver must be rejected by the RPC.
   insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
