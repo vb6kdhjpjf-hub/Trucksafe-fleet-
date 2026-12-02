@@ -779,6 +779,80 @@ async function assertBrowserWorkspaceAccess({
     assert.equal(deliveryDocumentRequests.length, 0,
       "An unsigned driver delivery proof must be rejected before any Storage upload or delivery-document RPC.");
 
+    // Exercise the successful signature/photo UI branch without creating an
+    // immutable delivery note or leaving Storage objects in the hosted Test
+    // project. Only the two write endpoints are intercepted; live signed
+    // Storage authorization and rollback-only issuance semantics are covered
+    // separately by the integration suites.
+    const mockedProofWrites = [];
+    await driverPage.route("**/storage/v1/object/delivery-proof-private/**", async route => {
+      const request = route.request();
+      mockedProofWrites.push({
+        kind: "storage",
+        method: request.method(),
+        url: request.url(),
+        contentType: request.headers()["content-type"]
+      });
+      const objectKey = request.url().split("/object/")[1];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ Key: objectKey })
+      });
+    });
+    await driverPage.route("**/rest/v1/rpc/complete_delivery_document", async route => {
+      const request = route.request();
+      mockedProofWrites.push({
+        kind: "rpc",
+        method: request.method(),
+        body: request.postDataJSON()
+      });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ note_number: "CI-UI-TEST" })
+      });
+    });
+
+    await proofPanel.getByLabel("שם מקבל הסחורה").fill("CI recipient");
+    const signatureCanvas = proofPanel.locator('canvas[aria-label="אזור חתימה של מקבל הסחורה"]');
+    const signatureBounds = await signatureCanvas.boundingBox();
+    assert.ok(signatureBounds, "The recipient signature canvas must be visible.");
+    await driverPage.mouse.move(signatureBounds.x + 24, signatureBounds.y + signatureBounds.height / 2);
+    await driverPage.mouse.down();
+    await driverPage.mouse.move(signatureBounds.x + 160, signatureBounds.y + 70, { steps: 5 });
+    await driverPage.mouse.move(signatureBounds.x + 320, signatureBounds.y + 125, { steps: 5 });
+    await driverPage.mouse.up();
+    await proofPanel.locator('input[type="file"]').setInputFiles({
+      name: "ci-delivery-photo.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=", "base64")
+    });
+    await proofPanel.getByRole("button", { name: "שמירת אישור והפקת תעודה" }).click();
+    await driverPage.getByText(
+      "אישור המסירה נשמר. תעודת משלוח CI-UI-TEST הופקה בהצלחה.",
+      { exact: true }
+    ).waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(mockedProofWrites.length, 2,
+      "The signed/photo UI path must upload one signature, one photo, and issue one document.");
+    assert.equal(mockedProofWrites[0].kind, "storage",
+      "Private signature and photo uploads must finish before the document RPC.");
+    assert.equal(mockedProofWrites[1].kind, "rpc",
+      "Document issuance must occur only after both proof uploads.");
+    assert.equal(mockedProofWrites[0].method, "POST");
+    assert.equal(mockedProofWrites[1].method, "POST");
+    const issuedProofPayload = mockedProofWrites[1].body;
+    assert.equal(issuedProofPayload.p_recipient_name, "CI recipient");
+    assert.ok(typeof issuedProofPayload.p_signature_object_path === "string" &&
+      issuedProofPayload.p_signature_object_path.endsWith(".png"),
+      "The document RPC must receive the uploaded signature object path.");
+    assert.equal(issuedProofPayload.p_photo_object_paths?.length, 1,
+      "The document RPC must receive the uploaded delivery photo path.");
+    assert.equal(deliveryDocumentRequests.length, 2,
+      "The successful UI branch must issue exactly one private upload and one document RPC request.");
+    await driverPage.unroute("**/storage/v1/object/delivery-proof-private/**");
+    await driverPage.unroute("**/rest/v1/rpc/complete_delivery_document");
+
     // Unassigned account: login must end at the explicit empty-workspace state.
     // It must not silently provision a new fleet as a side effect of sign-in.
     const unassignedBrowser = await loginFixture(unassigned, "unassigned");
