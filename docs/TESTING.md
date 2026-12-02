@@ -88,3 +88,8 @@ Chromium also passed the successful delivery-proof UI path: recipient name, draw
 ### Candidate run 46821530911 — 2 December 2026
 
 Run [46821530911](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46821530911) on commit `388e6bb9651c1f30d3a0e6460b07f26337cd6ccd` completed successfully; all three jobs passed. The Chromium harness exercises the seven-item pre-trip checklist and trip start/finish UI lifecycle with both RPC writes intercepted and read responses simulated. It verifies the hosted Test task and vehicle fixtures remain unchanged and no trip or inspection records were persisted. This is mocked-write browser UI coverage, not a persisted live trip lifecycle. Rollback-only database tests remain isolated. No hosted migration, merge, deployment, or Production mutation occurred.
+
+
+### Candidate run 46822647475 — 2 December 2026
+
+The follow-up commit `3f41958c2f8fd2584cd0a1733980e55834179bf2` passed all three isolated workflow jobs: `validate`, `database-integration`, and `auth-integration`. No hosted Test or Production schema mutation occurred. This is the latest candidate-branch CI confirmation, not release approval.

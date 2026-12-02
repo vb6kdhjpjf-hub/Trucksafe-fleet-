@@ -352,3 +352,8 @@ Sources:
 - [Ministry catalogue — Railway grade separations](https://data.gov.il/he/datasets/ministry_of_transport/levelseparation).
 - [Ministry catalogue — Road tunnels metadata](https://data.gov.il/he/datasets/ministry_of_transport/tunnels/3fe6e54c-88ef-449d-a77e-5904062a17b4).
 - [Ministry catalogue — Heavy vehicles over 3.5 tonnes](https://data.gov.il/he/datasets/ministry_of_transport/heavy-truck).
+
+
+## Follow-up status after candidate CI — 2 December 2026
+
+The documentation-only candidate commit `3f41958c2f8fd2584cd0a1733980e55834179bf2` passed all three CI jobs in run [46822647475](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/46822647475). The official information requests previously recorded in Section 24 were sent with user approval; the latest Gmail check found no reply from either recipient. Until authoritative owners provide current, geographically complete restriction/clearance data, provenance, update cadence and commercial licensing, these public GIS catalogue layers remain discovery-only and cannot clear a truck route. No source ingestion, route activation, deployment, or database change is authorized.
