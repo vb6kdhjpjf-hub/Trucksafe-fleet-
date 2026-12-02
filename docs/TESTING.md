@@ -2,6 +2,8 @@
 
 ## Current validation layers
 
+Latest completed run: [46815990422](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46815990422) — all three jobs passed. Application tests/build/smoke, rollback-only database integration, and live signed Test Auth/local HTTP authorization are green. The full browser trip lifecycle remains explicitly skipped pending safe isolated validation of the candidate task-based vehicle guard. The successful signed/photo delivery-proof UI path was separately covered in [run 46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187) with write endpoints intercepted. No hosted migration, merge, or deployment occurred.
+
 The `test/current-candidate-auth-e2e` branch runs three independent CI jobs:
 
 1. **Application validation** — production dependency audit, application/safety/workflow tests, Next.js build, and concurrent application smoke tests.
@@ -22,7 +24,7 @@ The database test runner executes the SQL files in `.github/tests/` inside trans
 
 ## Live Supabase Auth integration
 
-The `auth-integration` job runs only on an eligible direct push to `test/current-candidate-auth-e2e`, or on a manual dispatch on that branch with explicit confirmation. The latest candidate adds a Chromium browser trip-lifecycle test. The dedicated Test project's current `guard_driver_vehicle_update()` trigger still recognizes only direct vehicle-driver assignment, so the full trip-start browser scenario is explicitly gated until the candidate migration is separately reviewed and applied to an isolated Test schema. CI does not apply that migration to any hosted database. Pull-request events do not receive the live Test Auth secrets. The job runs only when all three dedicated Test secrets are configured:
+The `auth-integration` job runs only on an eligible direct push to `test/current-candidate-auth-e2e`, or on a manual dispatch on that branch with explicit confirmation. The Chromium suite includes browser trip-lifecycle coverage, but the full trip-start/finish scenario is explicitly skipped because the dedicated hosted Test project's current `guard_driver_vehicle_update()` trigger still recognizes only direct vehicle-driver assignment. The candidate migration is covered in rollback-only SQL tests; CI does not apply it to any hosted database. Pull-request events do not receive the live Test Auth secrets. The job runs only when all three dedicated Test secrets are configured:
 
 - `SUPABASE_TEST_URL` — must resolve exactly to `https://yxxrgblpqzhnnyojbwcr.supabase.co`.
 - `SUPABASE_TEST_ANON_KEY` — public Test-project key used only by the server-side test runner.
