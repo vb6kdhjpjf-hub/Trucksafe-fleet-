@@ -23,7 +23,7 @@ test("schema restore consumes the exact artifact from a user-selected successful
   assert.match(restore, /name: trucksafe-schema-only/);
   assert.match(restore, /run-id: \$\{\{ inputs\.schema_backup_run_id \}\}/);
   assert.match(restore, /gh run view "\$SCHEMA_BACKUP_RUN_ID"[^\n]*--json status,conclusion,workflowName/);
-  assert.match(restore, /workflowName.*Supabase schema-only backup/);
+  assert.match(restore, /workflowName.*TruckSafe Test project schema-only snapshot/);
   assert.match(restore, /if: \$\{\{ inputs\.confirm_restore == 'RESTORE' \}\}/);
 });
 
