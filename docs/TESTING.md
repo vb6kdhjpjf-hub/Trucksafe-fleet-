@@ -2,7 +2,7 @@
 
 ## Current validation layers
 
-Latest completed run: [46815990422](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46815990422) — all three jobs passed. Application tests/build/smoke, rollback-only database integration, and live signed Test Auth/local HTTP authorization are green. The full browser trip lifecycle remains explicitly skipped pending safe isolated validation of the candidate task-based vehicle guard. The successful signed/photo delivery-proof UI path was separately covered in [run 46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187) with write endpoints intercepted. No hosted migration, merge, or deployment occurred.
+Latest completed run: [46826774507](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46826774507) — all three jobs passed. Application tests/build/smoke, rollback-only database integration, and live signed Test Auth/local HTTP authorization are green. The full browser trip lifecycle remains explicitly skipped pending safe isolated validation of the candidate task-based vehicle guard. The successful signed/photo delivery-proof UI path was separately covered in [run 46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187) with write endpoints intercepted. No hosted migration, merge, or deployment occurred.
 
 The `test/current-candidate-auth-e2e` branch runs three independent CI jobs:
 
@@ -109,3 +109,8 @@ Commit `30d5e3b15955697fc4b6e97ec4786b1b7cf4b85d` completed all three workflow j
 The database job connected to the dedicated Test project (the sanitized connection fingerprint identified the Test project) and passed all 11 rollback-only SQL integration files, including lifecycle, daily-load, shipment, road-vehicle security, route quota, cross-fleet integrity, query-plan, special-equipment and task-assignment eligibility tests. Disposable SQL/Auth fixtures were swept after execution. The live Auth job passed signed-session and actual local HTTP authorization checks for seven disposable identities, RLS and role-revocation checks, cross-fleet BOLA denial, private Storage authorization and cleanup, and Chromium browser flows. The browser trip lifecycle continues to use intercepted RPC writes and simulated read responses; it is not a persisted live trip lifecycle or physical-device acceptance.
 
 This run validates the candidate branch only. It does not approve the route provider, nationwide restriction coverage, Production migrations, merge or deployment. No hosted migration, Production change, merge or deployment occurred.
+
+
+## Latest candidate workflow confirmation — 2 December 2026
+
+The current documentation commit `320609314cb9bd3da1df2e12c8ed4f78114d5062` passed [run 46826774507](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46826774507): all three jobs (`validate`, `database-integration`, and `auth-integration`) completed successfully. This confirms the isolated candidate workflow after the documentation update. It does not authorize merge, deployment, hosted migration, Production changes, provider activation, or release. Existing limitations remain: trip lifecycle browser writes are intercepted, physical-device acceptance is outstanding, and authoritative/licensed nationwide truck-restriction coverage has not been established.
