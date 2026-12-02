@@ -589,7 +589,7 @@ async function startLocalHttpServer(url, anonKey) {
 }
 
 
-async function assertPasswordRecoveryBrowserFlow({ url, anonKey, admin, baseUrl, email, initialPassword }) {
+async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   const expectedRedirect = baseUrl + "/?reset=1";
@@ -1602,8 +1602,7 @@ async function main() {
     const recoveryFixturePassword = randomBytes(36).toString("base64url");
     await createFixtureUser(admin, recoveryFixtureEmail, recoveryFixturePassword);
     await assertPasswordRecoveryBrowserFlow({
-      url, anonKey, admin, baseUrl: httpServer.baseUrl,
-      email: recoveryFixtureEmail, initialPassword: recoveryFixturePassword
+      admin, baseUrl: httpServer.baseUrl, email: recoveryFixtureEmail
     });
     for (const role of roles) {
       const email = `${FIXTURE_EMAIL_PREFIX}${role}-${runId}@example.com`;
