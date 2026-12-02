@@ -1,4 +1,4 @@
-name: Supabase schema-only backup
+name: TruckSafe Test project schema-only snapshot
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
     env:
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -35,7 +35,29 @@ jobs:
         shell: bash
         run: |
           set +x
-          supabase db dump --db-url="$SUPABASE_DB_URL" --file=schema.sql
+          python3 - <<'PY'
+import os
+from urllib.parse import urlsplit, unquote
+
+raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+if raw.startswith("psql "):
+    raw = raw[5:].strip()
+raw = raw.strip("'").strip('"')
+u = urlsplit(raw)
+identity = f"{u.hostname or ''} {unquote(u.username or '')}"
+if u.scheme not in ("postgres", "postgresql"):
+    raise SystemExit("Refusing snapshot: expected a PostgreSQL URI.")
+if not (u.hostname or "").endswith(".pooler.supabase.com"):
+    raise SystemExit("Refusing snapshot: expected the dedicated Supabase Session pooler.")
+if u.port != 5432 or unquote(u.username or "") != "postgres.yxxrgblpqzhnnyojbwcr" or u.path != "/postgres":
+    raise SystemExit("Refusing snapshot: URI is not the exact dedicated TruckSafe Test database endpoint.")
+if "yxxrgblpqzhnnyojbwcr" not in identity or "jqebxlhhffwiebijiug" in identity:
+    raise SystemExit("Refusing snapshot: Test project identity check failed.")
+if not u.password:
+    raise SystemExit("Refusing snapshot: database password is missing.")
+print("Read-only schema snapshot target verified: dedicated TruckSafe Test project.")
+PY
+          supabase db dump --db-url="$SUPABASE_TEST_DB_URL" --file=schema.sql
 
       - name: Upload schema artifact
         uses: actions/upload-artifact@v7
