@@ -140,3 +140,11 @@ Documentation commit `8082c728309a3f663a1741e682823a591a060b29` completed [run 4
 - API smoke checks confirmed routing remains disabled without explicit safety approval, unauthenticated route/PTV APIs fail closed, methods are constrained, and responses are not cached.
 
 This confirms the candidate CI only. It does not establish persisted trip start/finish through the browser or physical iPhone acceptance. Browser trip lifecycle writes remain intercepted/simulated; GPS permission/accuracy, stale-location, offline/intermittent-network behavior, authoritative and licensed nationwide truck-restriction coverage, independent routing-safety approval, Production migration reconciliation, Auth hardening, and release/rollback approval remain outstanding. Routing remains disabled. No Production mutation, hosted schema migration, merge, deployment, provider activation, or additional external authority contact occurred. **Not release-ready.**
+
+## Candidate run 46841335901 and follow-up Auth review — 2 December 2026
+
+Commit `9fd81d06f10bcfee02181d9f29f2e40f8cf6260d` completed [run 46841335901](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46841335901) successfully on `test/current-candidate-auth-e2e`; all three jobs (`validate`, `database-integration`, and `auth-integration`) concluded `success`.
+
+A read-only source review of `app/page.js` confirmed handlers for password sign-in, reset-email requests, and recovery-password updates, including the `PASSWORD_RECOVERY` auth event. The live Auth integration covers signed fixture sign-in and authorization but does not currently prove the complete user-facing reset-email/recovery-password flow in Chromium. This remains a specific regression-test gap; leaked-password protection stays disabled until that flow and ordinary sign-in are tested. No Auth setting was changed.
+
+This remains candidate-only CI evidence. Browser lifecycle writes are still intercepted/simulated, physical iPhone/GPS/offline acceptance remains outstanding, nationwide authoritative/licensed truck restriction coverage and independent safety review remain outstanding, and Production migration provenance/release rollback review remain outstanding. Routing remains disabled. No hosted migration, Production mutation, merge, deployment, provider activation, or external authority contact occurred. **Not release-ready.**
