@@ -121,39 +121,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The CLI's -o env currently exports DB_URL only. Read the standard
-          # human-readable status output and extract local API credentials.
-          status_file=/tmp/trucksafe-local-supabase-status.txt
-          supabase status > "$status_file"
-          extract_status_value() {
-            local label="$1"
-            awk -F':' -v wanted="$label" '
-              {
-                field = $1
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", field)
-                if (tolower(field) == tolower(wanted)) {
-                  value = substr($0, index($0, ":") + 1)
-                  sub(/^[[:space:]]+/, "", value)
-                  sub(/[[:space:]]+$/, "", value)
-                  print value
-                  exit
-                }
+          # Use the CLI's documented env export; plain status output is for humans.
+          status_file=/tmp/trucksafe-local-supabase-status.env
+          supabase status --env --output-format text > "$status_file"
+          extract_env_value() {
+            local name="$1"
+            awk -F= -v wanted="$name" '
+              $1 == wanted {
+                value = substr($0, index($0, "=") + 1)
+                gsub(/^["'"'"']|["'"'"']$/, "", value)
+                print value
+                exit
               }
             ' "$status_file"
           }
-          local_api_url="$(extract_status_value 'API URL')"
-          anon_key="$(extract_status_value 'anon key')"
-          service_key="$(extract_status_value 'service_role key')"
-          # Report presence only; never print credential values.
+          local_api_url="$(extract_env_value 'API_URL')"
+          anon_key="$(extract_env_value 'ANON_KEY')"
+          service_key="$(extract_env_value 'SERVICE_ROLE_KEY')"
+          # Report only presence; never print local credential values.
           echo "Local API URL present: $([ -n "$local_api_url" ] && echo yes || echo no)"
           echo "Local anon key present: $([ -n "$anon_key" ] && echo yes || echo no)"
           echo "Local service role key present: $([ -n "$service_key" ] && echo yes || echo no)"
           if [ "$local_api_url" != "http://127.0.0.1:54321" ]; then
-            echo "::error::Unexpected or missing local Supabase API URL."
+            echo "::error::Unexpected or missing local Supabase API_URL."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
             exit 1
           fi
           if [ -z "$anon_key" ] || [ -z "$service_key" ]; then
-            echo "::error::Standard Supabase status output did not contain the required local API keys."
+            echo "::error::Supabase env export did not contain ANON_KEY and SERVICE_ROLE_KEY."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
             exit 1
           fi
           {
