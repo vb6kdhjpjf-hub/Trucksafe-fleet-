@@ -125,11 +125,13 @@ jobs:
           set -a
           source /tmp/trucksafe-local-supabase.env
           set +a
-          test "$API_URL" = "http://127.0.0.1:54321"
-          test -n "$ANON_KEY"
-          test -n "$SERVICE_ROLE_KEY"
+          # Supabase CLI 3.3.0 exports keys with -o env; the local API
+          # endpoint is fixed by this repository's disposable stack config.
+          test -n "${ANON_KEY:-}"
+          test -n "${SERVICE_ROLE_KEY:-}"
+          LOCAL_API_URL="http://127.0.0.1:54321"
           {
-            echo "LOCAL_SUPABASE_URL=$API_URL"
+            echo "LOCAL_SUPABASE_URL=$LOCAL_API_URL"
             echo "LOCAL_SUPABASE_ANON_KEY=$ANON_KEY"
             echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
