@@ -147,6 +147,17 @@ jobs:
           WHERE coalesce(qual, '') ILIKE '%has_fleet_role%'
              OR coalesce(with_check, '') ILIKE '%has_fleet_role%'
           ORDER BY schemaname, tablename, policyname;
+          SELECT n.nspname AS table_schema, c.relname AS table_name,
+                 t.tgname AS trigger_name, p.proname AS trigger_function,
+                 pg_get_functiondef(p.oid) AS trigger_function_definition
+          FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE NOT t.tgisinternal
+            AND n.nspname = 'public'
+            AND c.relname IN ('vehicles', 'trips', 'inspections', 'tasks', 'incidents')
+          ORDER BY c.relname, t.tgname;
           SQL
 
       - name: Export disposable local Supabase credentials for the browser harness
