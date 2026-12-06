@@ -131,6 +131,10 @@ jobs:
        (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
         github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
         github.ref == 'refs/heads/fix/physical-clearance-routing-gate')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref == 'refs/heads/test/isolated-e2e-ci' &&
        inputs.confirm_test_auth == true)
