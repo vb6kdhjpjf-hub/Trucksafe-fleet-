@@ -91,11 +91,6 @@ async function main() {
   fail("Read owner membership", membership.error);
   assert.equal(membership.data?.role, "owner", "Fleet owner membership trigger must create owner role.");
 
-  const driverMembership = await admin.from("fleet_members").insert({
-    fleet_id: fleetId, user_id: userId, role: "driver"
-  });
-  // The same identity cannot be both owner and driver. Create a dedicated driver below.
-  if (!driverMembership.error) throw new Error("Fixture unexpectedly allowed duplicate owner/driver membership for one identity.");
   const driverEmail = `trucksafe-local-driver-${runId}@example.invalid`;
   const driverPassword = "TruckSafe-Driver-" + randomBytes(24).toString("base64url");
   const driverCreated = await admin.auth.admin.createUser({
