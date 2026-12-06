@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/current-candidate-auth-e2e
+      - test/persisted-trip-browser-e2e
 
 permissions:
   contents: read
