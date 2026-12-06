@@ -1,11 +1,22 @@
-# Local Supabase migration baseline blocker
+# Local Supabase migration baseline — historical blocker resolved for disposable CI
 
-Verified 23 November 2026 with the repository-pinned Supabase CLI 3.3.0 and PostgreSQL 17.
+Last reviewed: 6 December 2026.
 
-A fresh local Supabase stack started its PostgreSQL, Auth, and Storage services, but migration replay stopped at the first tracked migration, 20261108120000_add_geospatial_road_restrictions.sql, because public.road_restrictions does not exist. No tracked migration creates that table or the core fleet baseline tables. The tracked migration chain therefore assumes a schema provisioned outside the repository.
+## Historical issue
 
-The dedicated Test project's supabase_migrations.schema_migrations history also differs from the 46 migration files in the branch. For example, Test records version 20261108193434 for add_geospatial_road_restrictions, while the branch's first file is 20261108120000_add_geospatial_road_restrictions.
+On 23 November 2026, a fresh local Supabase stack could not replay the tracked migrations because the repository migration directory assumed a pre-existing core schema that was not created by the tracked migration chain. The dedicated Test project's hosted migration history also differed from the branch's migration files. The original investigation correctly prohibited synthesizing a baseline or repairing hosted migration history as a shortcut.
 
-Do not repair remote migration history, synthesize a baseline from the post-migration schema, or apply a workaround permanently to Test or Production. Before relying on supabase db reset or adding a new schema migration, establish a reviewed baseline from an authoritative pre-migration schema snapshot and reconcile the version/history mapping.
+## Current verified local-only resolution
 
-Until that prerequisite is resolved, validate any incremental SQL only in an explicitly rollback-only transaction against the dedicated Test project (or a separately provisioned disposable project). Production remains out of scope.
+The candidate now has a repository-pinned Supabase CLI (supabase devDependency 3.3.0), a checked-in supabase/config.toml with the local-only project identifier `trucksafe-fleet-local`, and a GitHub Actions workflow that refuses to run if a linked `.supabase/project-ref` exists. The workflow verifies a schema-only baseline ZIP by SHA-256, rejects top-level COPY/INSERT data statements, restores that baseline into a disposable local PostgreSQL/Supabase stack, replays exactly 72 tracked migrations, checks the resulting migration history/schema, and tears down the local stack.
+
+This complete local replay and the persisted Chromium trip lifecycle passed in [run 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787). The workflow uses local credentials only and does not connect to the hosted Test or Production database.
+
+## Boundaries that remain
+
+- This resolves the local disposable-CI baseline blocker only. It does not reconcile the hosted Test or Production migration ledgers.
+- Do not run `supabase db push`, restore the schema baseline to any hosted project, repair hosted migration history, or replay the complete candidate migration directory against Production.
+- The Production project remains untouched. Any Production rollout requires a separate live-catalog comparison, provenance reconciliation, reviewed migration units, backup/PITR point, preflight data checks, rollback/forward-fix plan, and explicit approval.
+- Keep local-only project reference and workflow checks. Do not introduce a linked hosted project reference into the CI job.
+
+**Status: local CI baseline resolved; hosted Test/Production migration provenance remains a separate open release gate.**
