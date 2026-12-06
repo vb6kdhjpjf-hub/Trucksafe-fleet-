@@ -2,6 +2,13 @@
 
 Updated: 2026-12-06
 
+## Candidate verification update — 6 December 2026 (runs 47645874764 and 47645874787)
+
+The latest candidate commit `dccd024543b88e8e2c5854e7d0632782c3929828` completed both workflows successfully. Isolated validation run [47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764) passed all three jobs: application validation/build, rollback-only database integration, and signed Auth integration. Local migration replay run [47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787) also passed, including local disposable Supabase migration replay and application/browser verification. The latest change fixes the mobile fleet navigation container so its horizontal scrolling works at narrow viewport widths; the previous Grid/Flex conflict is resolved in the candidate CSS.
+
+This is candidate-branch CI evidence only. It does not constitute physical iPhone/device acceptance, routing-safety approval, Production migration approval, merge approval, or deployment approval. Routing remains disabled; Production remains untouched. Outstanding gates below remain open unless separately evidenced and approved.
+
+
 This is a verification register, not a release approval. The application remains unmerged and undeployed. Production must remain unchanged until the separate migration, routing-safety, and release gates below are accepted.
 
 ## Latest superseding verification — 6 December 2026
