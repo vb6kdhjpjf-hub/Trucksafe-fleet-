@@ -118,6 +118,34 @@ jobs:
           SELECT 'public_policies=' || count(*) FROM pg_policies WHERE schemaname='public';
           SQL
 
+      - name: Diagnose fleet-role helper resolution in disposable local schema
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 --pset pager=off <<'SQL'
+          SELECT n.nspname AS schema_name,
+                 p.proname,
+                 pg_get_function_identity_arguments(p.oid) AS arguments,
+                 p.prosecdef AS security_definer,
+                 p.proconfig AS function_settings
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.proname = 'has_fleet_role'
+          ORDER BY n.nspname;
+          SELECT n.nspname AS schema_name, p.proname,
+                 left(p.prosrc, 5000) AS function_source_excerpt
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.prosrc ILIKE '%has_fleet_role%'
+          ORDER BY n.nspname, p.proname;
+          SELECT schemaname, tablename, policyname, qual, with_check
+          FROM pg_policies
+          WHERE coalesce(qual, '') ILIKE '%has_fleet_role%'
+             OR coalesce(with_check, '') ILIKE '%has_fleet_role%'
+          ORDER BY schemaname, tablename, policyname;
+          SQL
+
       - name: Export disposable local Supabase credentials for the browser harness
         shell: bash
         run: |
