@@ -73,6 +73,13 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 | Auth hardening | Review leaked-password protection and complete sign-in/password-reset regression tests before enabling it. |
 | Production performance | Assess the two unindexed Production foreign keys using representative query plans before deciding whether to add indexes. |
 
+
+## Important route-to-trip integration boundary
+
+The truck-route API has independent fail-closed provider and restriction-coverage gates, but the current pre-trip UI calls `start_trip_with_inspection` directly. The RPC does not receive a route-assessment ID, route geometry/restriction snapshot, measured trip weights, or a binding between the assessed vehicle profile and the trip. Therefore, **a trip can currently be started without a route assessment**. This is acceptable only while TruckSafe is presented as fleet-management/pre-trip software and not as an approved truck-navigation or route-clearance service. It must not be described as proving that every dispatched trip has been checked for bridges, height/weight limits, time windows, or other route restrictions.
+
+Before route assessment becomes a trip-start prerequisite, implement the separately documented atomic route-assessment/start/finish contract: immutable assessment snapshot and expiry, exact vehicle/trailer/weight binding, single-use/idempotent consumption, fail-closed behavior, and paired concurrency/deadlock tests for trip start/finish. First establish a repository-pinned Supabase CLI/configuration and disposable local-only workflow; then inventory every trip-start caller and review the lock protocol. Do not create or apply a migration until those prerequisites and rollback-only tests are ready. No hosted Test or Production schema changes are authorized by this note.
+
 ## Release gates
 
 1. The successful Test-only run above does not prove browser E2E, Production configuration, or live routing-provider behavior.
