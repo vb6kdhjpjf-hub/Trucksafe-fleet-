@@ -191,8 +191,13 @@ async function main() {
   const startButton = page.getByRole("button", { name: "אישור בדיקה ופתיחת נסיעה" });
   assert.equal(await startButton.isEnabled(), true, "All seven passing checks must enable trip start.");
   await startButton.click();
-  await page.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true })
-    .waitFor({ state: "visible", timeout: 20000 });
+  const startResultMessage = page.locator(".auth-message").filter({
+    hasText: /בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה|לא ניתן לפתוח נסיעה או לשמור בדיקת רכב|הבדיקה נשמרה, אך הנסיעה לא נפתחה/
+  });
+  await startResultMessage.waitFor({ state: "visible", timeout: 20000 });
+  const startResultText = await startResultMessage.innerText();
+  assert.equal(startResultText, "בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.",
+    `Trip start must succeed; application reported: ${startResultText}`);
   assert.equal(rpcRequests.length, 1, "Exactly one real trip-start RPC must be sent.");
   assert.match(rpcRequests[0].url, /start_trip_with_inspection/);
   assert.equal(rpcRequests[0].payload.p_task_id, taskId);
