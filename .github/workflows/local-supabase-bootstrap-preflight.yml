@@ -59,7 +59,7 @@ jobs:
             echo "::error::Unexpected data statements in schema-only baseline."
             exit 1
           fi
-          echo "Verified pinned schema-only baseline and 68 migrations."
+          echo "Verified pinned schema-only baseline and 69 migrations."
 
       - name: Install pinned Supabase CLI
         uses: supabase/setup-cli@v3
@@ -131,7 +131,7 @@ jobs:
             bucket_public boolean;
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
-            IF migration_count <> 68 THEN
+            IF migration_count <> 69 THEN
               RAISE EXCEPTION 'Expected 69 migrations, found %', migration_count;
             END IF;
             SELECT public INTO bucket_public
