@@ -24,7 +24,7 @@ The existing UI is in `app/tasks/page.js` (route `/tasks`). It already uses the 
 
 The current hosted-Test Chromium scenario is explicitly simulated in `.github/tests/live-supabase-auth.integration.mjs`: it fulfills both lifecycle RPC requests and patches task, vehicle, trip, and inspection reads. Keep that scenario as a non-mutating UI contract test. The new local scenario should not install any route handlers for these endpoints.
 
-The candidate migration `supabase/migrations/20261201130000_allow_assigned_task_driver_vehicle_status_transition.sql` is required for the task-assigned driver's vehicle status transition. The current local migration replay workflow verifies 68 tracked migrations against the pinned schema-only baseline (SHA-256 `cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838`). The new branch is configured to run that same local-only replay before any browser harness is added.
+The candidate migration `supabase/migrations/20261201130000_allow_assigned_task_driver_vehicle_status_transition.sql` is required for the task-assigned driver's vehicle status transition. The current local migration replay workflow verifies 69 tracked migrations against the pinned schema-only baseline (SHA-256 `cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838`). The new branch is configured to run that same local-only replay before any browser harness is added.
 
 ## Fixture design
 
@@ -160,3 +160,12 @@ The fixture uses separate synthetic local Auth identities for fleet owner and dr
 The browser scenario signs in through the normal app form, opens the real task, checks the seven-item checklist gate, calls the real start and finish RPCs only through the UI, asserts the corresponding persisted trip/inspection/task/vehicle rows using the local service-role client, and reloads between state transitions. It records lifecycle RPC calls and fails if PostgREST requests leave the loopback Supabase origin.
 
 Implementation is not yet considered verified. The acceptance gate remains open until a completed green run of the updated full-stack workflow proves the entire Chromium lifecycle. Any first-run failure must be diagnosed and corrected; do not mark this gap closed based on the earlier Auth/Storage smoke test alone.
+
+
+## Schema reconciliation discovered by the first real local browser run — 6 December 2026
+
+The first full-stack run passed local stack startup, restoration of the pinned schema-only baseline, replay of the then-current 68 migrations, Auth/Storage smoke tests, application tests, and the Next.js production build. The real browser fixture then exposed that the baseline vehicle table lacked columns already referenced by the tracked registration-review and vehicle-profile functions: `is_demo`, `routing_vehicle_type`, `height_cm`, `width_cm`, `length_cm`, `axle_count`, `trailer_count`, and `weight_per_axle_kg`.
+
+A new additive migration, `20261206100000_reconcile_vehicle_routing_profile_schema.sql`, records those application-required columns and bounds in the tracked migration history. Both local-only replay workflows now expect 69 migrations and assert that the columns exist after replay. This is candidate-branch code only; it has not been applied to hosted Test or Production.
+
+The browser fixture also follows the existing insert guard: registration evidence is stripped on vehicle INSERT, so the test now uploads the synthetic private document and attaches its exact path through an owner-authorized UPDATE before calling the trusted review RPC. The lifecycle remains unproven until the next complete local Chromium run passes start, persistence across reload, finish, and final-state reload.
