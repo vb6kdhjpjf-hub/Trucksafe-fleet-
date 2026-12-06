@@ -49,7 +49,7 @@ jobs:
           fi
           test -n "${SCHEMA_ZIP_B64}"
           count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$count" -eq 69
+          test "$count" -eq 70
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
@@ -59,7 +59,7 @@ jobs:
             echo "::error::Unexpected data statements in schema-only baseline."
             exit 1
           fi
-          echo "Verified pinned schema-only baseline and 69 migrations."
+          echo "Verified pinned schema-only baseline and 70 migrations."
 
       - name: Install pinned Supabase CLI
         uses: supabase/setup-cli@v3
@@ -73,7 +73,7 @@ jobs:
           mkdir -p /tmp/trucksafe-migrations
           shopt -s nullglob
           files=(supabase/migrations/*.sql)
-          test "${#files[@]}" -eq 69
+          test "${#files[@]}" -eq 70
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
-          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" -eq 69
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" -eq 70
           supabase migration up
           supabase migration list
 
@@ -131,13 +131,20 @@ jobs:
             bucket_public boolean;
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
-            IF migration_count <> 69 THEN
-              RAISE EXCEPTION 'Expected 69 migrations, found %', migration_count;
+            IF migration_count <> 70 THEN
+              RAISE EXCEPTION 'Expected 70 migrations, found %', migration_count;
             END IF;
             SELECT public INTO bucket_public
             FROM storage.buckets WHERE id = 'vehicle-registrations';
             IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name IN ('is_demo','routing_vehicle_type','height_cm','width_cm','length_cm','axle_count','trailer_count','weight_per_axle_kg')) <> 8 THEN
               RAISE EXCEPTION 'Vehicle routing-profile columns are incomplete after replay';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.proname IN ('guard_driver_task_update','guard_driver_trip_update')
+                AND pg_get_functiondef(p.oid) LIKE '%public.has_fleet_role(%'
+            ) THEN
+              RAISE EXCEPTION 'Legacy driver update guard still calls public.has_fleet_role';
             END IF;
             IF bucket_public IS DISTINCT FROM false THEN
               RAISE EXCEPTION 'vehicle-registrations bucket is missing or not private';
