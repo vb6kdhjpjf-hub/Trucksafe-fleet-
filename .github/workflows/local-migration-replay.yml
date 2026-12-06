@@ -104,7 +104,7 @@ jobs:
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
             IF migration_count <> 72 THEN
-              RAISE EXCEPTION 'Expected 71 applied migrations, found %', migration_count;
+              RAISE EXCEPTION 'Expected 72 applied migrations, found %', migration_count;
             END IF;
             IF to_regclass('public.road_restrictions') IS NULL THEN
               RAISE EXCEPTION 'public.road_restrictions missing after replay';
