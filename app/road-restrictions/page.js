@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { ArrowRight, AlertTriangle, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 
-const blank = { road_name: "", restriction_type: "height", direction: "", max_height_m: "", max_weight_t: "", max_width_m: "", max_length_m: "", valid_from: "", valid_until: "", active_from: "", active_until: "", latitude: "", longitude: "", start_latitude: "", start_longitude: "", end_latitude: "", end_longitude: "", location_accuracy_m: "", measured_clearance_m: "", measurement_date: "", measurement_accuracy_cm: "", measurement_method: "", measurement_location_note: "", measurement_document_url: "", source_type: "user_report", source_name: "", source_url: "", source_reference: "", source_updated_at: "", expires_at: "", notes: "" };
+const blank = { road_name: "", restriction_type: "height", direction: "", max_height_m: "", max_weight_t: "", max_width_m: "", max_length_m: "", valid_from: "", valid_until: "", active_from: "", active_until: "", latitude: "", longitude: "", start_latitude: "", start_longitude: "", end_latitude: "", end_longitude: "", location_accuracy_m: "", measured_clearance_m: "", measurement_date: "", measurement_accuracy_cm: "", measurement_method: "", measurement_location_note: "", measurement_document_url: "", structure_id: "", road_segment_id: "", lane_id: "", passage_length_m: "", surveyor: "", posted_clearance_status: "unknown", posted_clearance_m: "", measurement_coverage: { both_sides_measured: false, lane_center_measured: false, left_edge_measured: false, right_edge_measured: false, hanging_installations_checked: false, passage_center_measured: false }, source_type: "user_report", source_name: "", source_url: "", source_reference: "", source_updated_at: "", expires_at: "", notes: "" };
 const labels = { height: "גובה מרבי", weight: "משקל מרבי", width: "רוחב מרבי", length: "אורך מרבי", hazmat: "חומרים מסוכנים", time_window: "הגבלת שעות", closed: "כביש סגור", other: "אחר" };
+const isValidMeasurementDate = value => {
+  if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value &&
+    value <= getIsraelCalendarDate();
+};
 
 export default function RoadRestrictionsPage() {
   const router = useRouter();
@@ -20,9 +29,12 @@ export default function RoadRestrictionsPage() {
   const [message, setMessage] = useState("");
   const [reviewNotes, setReviewNotes] = useState({});
   const [reviewBusy, setReviewBusy] = useState(null);
+  const authGenerationRef = useRef(0);
+  const authUserIdRef = useRef(null);
 
-  async function load(id) {
+  async function load(id, authGeneration = authGenerationRef.current) {
     const { data, error } = await supabase.from("road_restrictions").select("*").eq("fleet_id", id).order("is_active", { ascending: false }).order("road_name");
+    if (authGeneration !== authGenerationRef.current) return;
     if (error) setMessage("לא ניתן לטעון מגבלות דרך: " + error.message);
     else setRows(data || []);
   }
@@ -30,23 +42,46 @@ export default function RoadRestrictionsPage() {
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
     let alive = true;
+    const clearPrivateState = () => {
+      authGenerationRef.current += 1;
+      setSession(null); setFleet(null); setRows([]); setForm(blank); setShowForm(false);
+      setReviewNotes({}); setReviewBusy(null); setBusy(false); setMessage("");
+    };
+    const initialAuthGeneration = authGenerationRef.current;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user?.id || null;
+      if (nextUserId && authUserIdRef.current && nextUserId !== authUserIdRef.current) {
+        clearPrivateState(); authUserIdRef.current = nextUserId;
+        if (typeof window !== "undefined") window.location.reload();
+        return;
+      }
+      if (nextUserId) authUserIdRef.current = nextUserId;
+      if (!nextSession) {
+        authUserIdRef.current = null; clearPrivateState(); router.replace("/");
+      }
+    });
     supabase.auth.getSession().then(async ({ data, error }) => {
-      if (!alive) return;
+      if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
+      authUserIdRef.current = data.session.user.id;
       setSession(data.session);
-      const { data: member, error: memberError } = await supabase.from("fleet_members").select("fleet_id,role").eq("user_id", data.session.user.id).limit(1).maybeSingle();
-      if (!alive) return;
-      if (memberError || !member) { setMessage(memberError?.message || "לא נמצא צי לחשבון."); setLoading(false); return; }
-      setFleet({ id: member.fleet_id, role: member.role });
-      await load(member.fleet_id);
-      if (alive) setLoading(false);
-    }).catch(e => { if (alive) { setMessage("שגיאה בטעינה: " + e.message); setLoading(false); } });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => { if (!session) router.replace("/"); });
-    return () => { alive = false; subscription.unsubscribe(); };
+      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
+      if (workspaceError) {
+        if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
+        else setMessage("לא הצלחנו לאמת את הצי: " + workspaceError.message);
+        setLoading(false); return;
+      }
+      setFleet(workspace.fleet);
+      await load(workspace.fleet.id, initialAuthGeneration);
+      if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
+    }).catch(e => { if (alive && initialAuthGeneration === authGenerationRef.current) { setMessage("שגיאה בטעינה: " + e.message); setLoading(false); } });
+    return () => { alive = false; authGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
 
   async function save(e) {
     e.preventDefault();
+    const authGeneration = authGenerationRef.current;
     if (!session?.user?.id) { setMessage("פג תוקף החיבור. יש להתחבר מחדש."); return; }
     if (!fleet || !["owner", "fleet_manager", "dispatcher"].includes(fleet.role)) { setMessage("אין הרשאה להוסיף מגבלת דרך."); return; }
     if (!form.road_name.trim()) { setMessage("יש להזין שם כביש."); return; }
@@ -89,7 +124,7 @@ export default function RoadRestrictionsPage() {
       const numeric = value => value === "" ? null : Number(value);
       const payload = {
         fleet_id: fleet.id, created_by: session?.user?.id, road_name: form.road_name.trim(),
-        restriction_type: form.restriction_type, direction: form.direction.trim() || null,
+        restriction_type: form.restriction_type, direction: form.direction || null,
         max_height_m: numeric(form.max_height_m), max_weight_t: numeric(form.max_weight_t),
         max_width_m: numeric(form.max_width_m), max_length_m: numeric(form.max_length_m),
         valid_from: form.valid_from || null, valid_until: form.valid_until || null,
@@ -105,6 +140,14 @@ export default function RoadRestrictionsPage() {
         measurement_method: form.measurement_method.trim() || null,
         measurement_location_note: form.measurement_location_note.trim() || null,
         measurement_document_url: form.measurement_document_url.trim() || null,
+        structure_id: form.structure_id.trim() || null,
+        road_segment_id: form.road_segment_id.trim() || null,
+        lane_id: form.lane_id.trim() || null,
+        passage_length_m: numeric(form.passage_length_m),
+        surveyor: form.surveyor.trim() || null,
+        posted_clearance_status: form.posted_clearance_status,
+        posted_clearance_m: form.posted_clearance_status === "posted" ? numeric(form.posted_clearance_m) : null,
+        measurement_coverage: form.measurement_coverage,
         source_type: form.source_type,
         source_name: form.source_name.trim() || null,
         source_url: form.source_url.trim() || null,
@@ -116,24 +159,30 @@ export default function RoadRestrictionsPage() {
         verified_by: null,
         notes: form.notes.trim() || null
       };
+      if (authGeneration !== authGenerationRef.current) return;
       const { error } = await supabase.from("road_restrictions").insert(payload);
+      if (authGeneration !== authGenerationRef.current) return;
       if (error) { setMessage("שמירת המגבלה נכשלה: " + error.message); return; }
-      setForm(blank); setShowForm(false); await load(fleet.id); setMessage("מגבלת הדרך נשמרה.");
+      setForm(blank); setShowForm(false); await load(fleet.id, authGeneration); if (authGeneration === authGenerationRef.current) setMessage("מגבלת הדרך נשמרה.");
     } catch (error) {
-      setMessage("שמירת המגבלה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { setBusy(false); }
+      if (authGeneration === authGenerationRef.current) setMessage("שמירת המגבלה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
+    } finally { if (authGeneration === authGenerationRef.current) setBusy(false); }
   }
 
   async function toggle(row) {
+    const authGeneration = authGenerationRef.current;
     if (!["owner", "fleet_manager", "dispatcher"].includes(fleet?.role)) { setMessage("אין הרשאה לעדכן מגבלת דרך."); return; }
     setBusy(true);
+    if (authGeneration !== authGenerationRef.current) { setBusy(false); return; }
     const { error } = await supabase.from("road_restrictions").update({ is_active: !row.is_active, updated_at: new Date().toISOString() }).eq("id", row.id).eq("fleet_id", fleet.id);
+    if (authGeneration !== authGenerationRef.current) return;
     if (error) setMessage("עדכון המגבלה נכשל: " + error.message);
-    else { await load(fleet.id); setMessage("סטטוס המגבלה עודכן."); }
+    else { await load(fleet.id, authGeneration); if (authGeneration === authGenerationRef.current) setMessage("סטטוס המגבלה עודכן."); }
     setBusy(false);
   }
 
   async function reviewRestriction(row, decision) {
+    const authGeneration = authGenerationRef.current;
     if (!["owner", "fleet_manager"].includes(fleet?.role)) {
       setMessage("רק בעל הצי או מנהל צי יכולים לאמת מגבלת דרך.");
       return;
@@ -167,12 +216,29 @@ export default function RoadRestrictionsPage() {
         const measured = Number(row.measured_clearance_m);
         const posted = Number(row.max_height_m);
         const margin = measured - posted;
-        if (!Number.isFinite(measured) || !row.measurement_date ||
-            !Number.isFinite(Number(row.measurement_accuracy_cm)) || Number(row.measurement_accuracy_cm) > 1 ||
+        const coverage = row.measurement_coverage;
+        const completeCoverage = coverage && typeof coverage === "object" &&
+          coverage.both_sides_measured === true &&
+          coverage.lane_center_measured === true &&
+          coverage.left_edge_measured === true &&
+          coverage.right_edge_measured === true &&
+          coverage.hanging_installations_checked === true &&
+          typeof coverage.passage_center_measured === "boolean" &&
+          (Number(row.passage_length_m) <= 20 || coverage.passage_center_measured === true);
+        const postedEvidenceValid = row.posted_clearance_status === "posted"
+          ? Number.isFinite(Number(row.posted_clearance_m)) && Number(row.posted_clearance_m) >= 0.5 && Number(row.posted_clearance_m) <= 20
+          : ["not_posted", "unknown"].includes(row.posted_clearance_status) && row.posted_clearance_m == null;
+        if (!Number.isFinite(measured) || measured < 0.5 || measured > 20 ||
+            !isValidMeasurementDate(row.measurement_date) ||
+            !Number.isFinite(Number(row.measurement_accuracy_cm)) || Number(row.measurement_accuracy_cm) <= 0 || Number(row.measurement_accuracy_cm) > 1 ||
             !row.measurement_method?.trim() || String(row.measurement_location_note || "").trim().length < 12 ||
             !/^https:\/\//i.test(String(row.measurement_document_url || "")) ||
+            !row.structure_id?.trim() || !row.road_segment_id?.trim() || !row.lane_id?.trim() ||
+            !["forward", "backward"].includes(row.direction) ||
+            !Number.isFinite(Number(row.passage_length_m)) || Number(row.passage_length_m) <= 0 || Number(row.passage_length_m) > 1000 ||
+            !row.surveyor?.trim() || !completeCoverage || !postedEvidenceValid ||
             !Number.isFinite(margin) || margin < 0.20 || margin > 0.29) {
-          setMessage("לאימות הגבלת גובה נדרשים מדידה מתועדת, דיוק של עד 1 ס״מ, תאריך, שיטת מדידה, תיאור הנתיבים/המיקומים והפרש בטיחות של 20–29 ס״מ מהגובה הרשום.");
+          setMessage("לאימות גובה נדרשים מזהי מבנה, מקטע ונתיב, כיוון, אורך מעבר, מודד, תיעוד מדידה וכיסוי מלא של הנתיב, סטטוס שילוט והפרש בטיחות של 20–29 ס״מ.");
           return;
         }
       }
@@ -191,12 +257,14 @@ export default function RoadRestrictionsPage() {
         verification_note: note,
         verification_notes: note
       };
+      if (authGeneration !== authGenerationRef.current) return;
       const { data, error } = await supabase.from("road_restrictions")
         .update(update)
         .eq("id", row.id)
         .eq("fleet_id", fleet.id)
         .select("id,verification_status")
         .maybeSingle();
+      if (authGeneration !== authGenerationRef.current) return;
       if (error) {
         setMessage("שמירת החלטת האימות נכשלה: " + error.message);
         return;
@@ -206,12 +274,13 @@ export default function RoadRestrictionsPage() {
         return;
       }
       setReviewNotes(current => ({ ...current, [row.id]: "" }));
-      await load(fleet.id);
+      await load(fleet.id, authGeneration);
+      if (authGeneration !== authGenerationRef.current) return;
       setMessage(decision === "verified" ? "המגבלה אומתה ונרשם תיעוד הבדיקה." : "המגבלה נדחתה ונשמר תיעוד הבדיקה.");
     } catch (error) {
-      setMessage("שגיאה בשמירת האימות: " + (error?.message || "שגיאה לא ידועה"));
+      if (authGeneration === authGenerationRef.current) setMessage("שגיאה בשמירת האימות: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
-      setReviewBusy(null);
+      if (authGeneration === authGenerationRef.current) setReviewBusy(null);
     }
   }
 
@@ -239,7 +308,7 @@ export default function RoadRestrictionsPage() {
       {showForm && <form onSubmit={save} style={{ marginTop: 18, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12 }}>
         <label>שם הכביש / המקטע *<input required style={field} value={form.road_name} onChange={e => setForm({ ...form, road_name: e.target.value })}/></label>
         <label>סוג הגבלה<select style={field} value={form.restriction_type} onChange={e => setForm({ ...form, restriction_type: e.target.value })}>{Object.entries(labels).map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-        <label>כיוון / מקטע<input style={field} value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} placeholder="לדוגמה: לכיוון צפון"/></label>
+        <label>כיוון נסיעה<select style={field} value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })}><option value="">לא צוין</option><option value="forward">כיוון קדימה (forward)</option><option value="backward">כיוון הפוך (backward)</option></select></label>
         <label>קו רוחב נקודתי<input type="number" step="any" style={field} value={form.latitude} onChange={e => setForm({ ...form, latitude: e.target.value })} placeholder="WGS84"/></label>
         <label>קו אורך נקודתי<input type="number" step="any" style={field} value={form.longitude} onChange={e => setForm({ ...form, longitude: e.target.value })} placeholder="WGS84"/></label>
         <label>תחילת מקטע – קו רוחב<input type="number" step="any" style={field} value={form.start_latitude} onChange={e => setForm({ ...form, start_latitude: e.target.value })}/></label>
@@ -260,6 +329,14 @@ export default function RoadRestrictionsPage() {
         <label>דיוק המדידה (ס״מ)<input type="number" min="0.1" max="10" step="0.1" style={field} value={form.measurement_accuracy_cm} onChange={e => setForm({ ...form, measurement_accuracy_cm: e.target.value })} placeholder="לפי מסמך המדידה"/></label>
         <label>שיטת המדידה<input style={field} value={form.measurement_method} onChange={e => setForm({ ...form, measurement_method: e.target.value })} placeholder="למשל: מד לייזר"/></label>
         <label>קישור למסמך מדידה (HTTPS)<input type="url" style={field} value={form.measurement_document_url} onChange={e => setForm({ ...form, measurement_document_url: e.target.value })} placeholder="https://..."/></label>
+        <label>מזהה מבנה / גשר<input style={field} value={form.structure_id} onChange={e => setForm({ ...form, structure_id: e.target.value })}/></label>
+        <label>מזהה מקטע כביש<input style={field} value={form.road_segment_id} onChange={e => setForm({ ...form, road_segment_id: e.target.value })}/></label>
+        <label>מזהה נתיב<input style={field} value={form.lane_id} onChange={e => setForm({ ...form, lane_id: e.target.value })}/></label>
+        <label>אורך המעבר (מטר)<input type="number" min="0.1" max="1000" step="0.1" style={field} value={form.passage_length_m} onChange={e => setForm({ ...form, passage_length_m: e.target.value })}/></label>
+        <label>מודד / גורם מבצע<input style={field} value={form.surveyor} onChange={e => setForm({ ...form, surveyor: e.target.value })}/></label>
+        <label>מצב גובה משולט<select style={field} value={form.posted_clearance_status} onChange={e => setForm({ ...form, posted_clearance_status: e.target.value, posted_clearance_m: e.target.value === "posted" ? form.posted_clearance_m : "" })}><option value="unknown">לא ידוע</option><option value="posted">מופיע בשילוט</option><option value="not_posted">לא מופיע בשילוט</option></select></label>
+        {form.posted_clearance_status === "posted" && <label>גובה לפי שילוט (מטר)<input type="number" min="0.5" max="20" step="0.01" style={field} value={form.posted_clearance_m} onChange={e => setForm({ ...form, posted_clearance_m: e.target.value })}/></label>}
+        <div style={{ gridColumn: "1/-1", border: "1px solid #dce3ee", borderRadius: 8, padding: 12 }}><b>כיסוי המדידה — יש לסמן רק בדיקות שבוצעו בפועל</b><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 8, marginTop: 10 }}>{[["both_sides_measured","נמדדו שני צדי המעבר"],["lane_center_measured","נמדד מרכז הנתיב"],["left_edge_measured","נמדדה השפה השמאלית"],["right_edge_measured","נמדדה השפה הימנית"],["hanging_installations_checked","נבדקו מתקנים תלויים"],["passage_center_measured","נמדד מרכז מעבר שאורכו מעל 20 מטר"]].map(([key,label]) => <label key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" checked={form.measurement_coverage[key]} onChange={e => setForm({ ...form, measurement_coverage: { ...form.measurement_coverage, [key]: e.target.checked } })}/>{label}</label>)}</div></div>
         <label style={{ gridColumn: "1/-1" }}>פירוט נתיבים ומיקומי מדידה<textarea rows="2" style={field} value={form.measurement_location_note} onChange={e => setForm({ ...form, measurement_location_note: e.target.value })} placeholder="יש לתעד את המדידות הרלוונטיות בכל נתיב ובמיקומים שנדרשו"/></label>
         </>} 
         <label>משקל מרבי (טון)<input type="number" min="0.1" step="0.1" style={field} value={form.max_weight_t} onChange={e => setForm({ ...form, max_weight_t: e.target.value })}/></label>
@@ -276,12 +353,12 @@ export default function RoadRestrictionsPage() {
     {loading ? <p>טוען...</p> : rows.length === 0 ? <section style={card}>אין עדיין מגבלות דרך במאגר.</section> : rows.map(row => <article key={row.id} style={card}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div><b>{row.road_name}</b><div style={{ color: "#536176", marginTop: 5 }}>{labels[row.restriction_type] || row.restriction_type}{row.direction ? " · " + row.direction : ""}</div></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: row.is_active ? "#16803c" : "#718096" }}>{row.is_active ? "פעילה" : "לא פעילה"}</span>{canEdit && <button disabled={busy} style={btn} onClick={() => toggle(row)}>{row.is_active ? "השבתה" : "הפעלה"}</button>}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: row.is_active ? "#16803c" : "#718096" }}>{row.is_active ? "פעילה" : "לא פעילה"}</span>{canEdit && (row.verification_status !== "verified" || canVerify) && <button disabled={busy} style={btn} onClick={() => toggle(row)}>{row.is_active ? "השבתה" : "הפעלה"}</button>}{canEdit && row.verification_status === "verified" && !canVerify && <span style={{ fontSize: 12, color: "#718096" }}>שינוי מגבלה מאומתת זמין למנהל צי בלבד</span>}</div>
       </div>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 13, color: "#536176" }}>
         {row.max_height_m && <span>גובה בתמרור: {row.max_height_m} מ׳</span>}
         {row.measured_clearance_m && <span>גובה מדוד: {row.measured_clearance_m} מ׳</span>}
-        {row.measurement_date && <span>תאריך מדידה: {new Date(row.measurement_date).toLocaleDateString("he-IL")}</span>}{row.max_weight_t && <span>משקל: {row.max_weight_t} טון</span>}{row.max_width_m && <span>רוחב: {row.max_width_m} מ׳</span>}{row.max_length_m && <span>אורך: {row.max_length_m} מ׳</span>}
+        {row.measurement_date && <span>תאריך מדידה: {new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem" }).format(new Date(row.measurement_date + "T12:00:00.000Z"))}</span>}{row.max_weight_t && <span>משקל: {row.max_weight_t} טון</span>}{row.max_width_m && <span>רוחב: {row.max_width_m} מ׳</span>}{row.max_length_m && <span>אורך: {row.max_length_m} מ׳</span>}
         {(row.valid_from || row.valid_until) && <span>שעות: {row.valid_from || "—"}–{row.valid_until || "—"}</span>}
         {(row.active_from || row.active_until) && <span>תאריכים: {row.active_from || "—"} עד {row.active_until || "—"}</span>}
       </div>
@@ -291,12 +368,12 @@ export default function RoadRestrictionsPage() {
         {row.source_url ? <> · <a href={row.source_url} target="_blank" rel="noreferrer">קישור למקור</a></> : ""}
         {(row.latitude !== null && row.longitude !== null) ? " · מיקום: " + Number(row.latitude).toFixed(5) + ", " + Number(row.longitude).toFixed(5) : ""}
         {(row.start_latitude !== null && row.end_latitude !== null) ? " · מקטע: " + Number(row.start_latitude).toFixed(5) + ", " + Number(row.start_longitude).toFixed(5) + " עד " + Number(row.end_latitude).toFixed(5) + ", " + Number(row.end_longitude).toFixed(5) : ""}
-        {row.expires_at ? " · תפוגה: " + new Date(row.expires_at).toLocaleDateString("he-IL") : ""}
+        {row.expires_at ? " · תפוגה: " + new Date(row.expires_at).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" }) : ""}
       </div>
       {row.measurement_method && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#536176" }}>שיטת מדידה: {row.measurement_method} · דיוק: ±{row.measurement_accuracy_cm} ס״מ</p>}
       {row.measurement_document_url && <p style={{ margin: "4px 0 0", fontSize: 12 }}><a href={row.measurement_document_url} target="_blank" rel="noreferrer">מסמך מדידה</a></p>}
       {row.verification_note && <p style={{ margin: "8px 0 0", fontSize: 12, color: "#536176" }}>הערת אימות: {row.verification_note}</p>}
-      {row.verified_at && <p style={{ margin: "4px 0 0", fontSize: 12, color: "#536176" }}>אומת בתאריך: {new Date(row.verified_at).toLocaleString("he-IL")}</p>}
+      {row.verified_at && <p style={{ margin: "4px 0 0", fontSize: 12, color: "#536176" }}>אומת בתאריך: {new Date(row.verified_at).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</p>}
       {canVerify && row.verification_status !== "verified" && <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e7ebf2" }}>
         <label style={{ display: "block", fontSize: 13, fontWeight: 600 }}>הערת בדיקה למנהל (חובה)
           <textarea rows="2" style={field} value={reviewNotes[row.id] || ""} onChange={e => setReviewNotes(current => ({ ...current, [row.id]: e.target.value }))} placeholder="מה נבדק, מול איזה מסמך או הודעה רשמית, ומה הוחלט?"/>

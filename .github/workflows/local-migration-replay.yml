@@ -1,0 +1,246 @@
+name: TruckSafe isolated local migration replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/current-candidate-auth-e2e
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-local-migration-replay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    # Pin a Playwright-supported runner; ubuntu-latest currently resolves to 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out candidate branch
+        uses: actions/checkout@v7
+
+      - name: Verify isolated local-only inputs and baseline secret
+        shell: bash
+        env:
+          SCHEMA_ZIP_B64: ${{ secrets.TRUCKSAFE_SCHEMA_ZIP_B64 }}
+        run: |
+          set -euo pipefail
+          test -f supabase/config.toml
+          test -d supabase/migrations
+          if [ -e .supabase/project-ref ]; then
+            echo "::error::A linked Supabase project reference is present; refusing to continue."
+            exit 1
+          fi
+          if [ -z "${SCHEMA_ZIP_B64}" ]; then
+            echo "::error::Missing repository Actions secret TRUCKSAFE_SCHEMA_ZIP_B64."
+            exit 1
+          fi
+          migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          test "$migration_count" -eq 73
+          printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
+          unzip -t /tmp/trucksafe-schema-only.zip
+          unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
+          actual_schema_sha="$(sha256sum /tmp/schema.sql | cut -d ' ' -f1)"
+          echo "Decoded schema.sql SHA256: $actual_schema_sha"
+          test "$actual_schema_sha" = "cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838"
+          if grep -nE '^(COPY .* FROM stdin;|INSERT INTO )' /tmp/schema.sql; then
+            echo "::error::Unexpected top-level data statements found in schema-only baseline."
+            exit 1
+          fi
+          echo "Verified schema-only baseline and $migration_count tracked migrations."
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client unzip
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.3.0
+
+      - name: Hold tracked migrations aside during local baseline restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/trucksafe-migrations
+          shopt -s nullglob
+          files=(supabase/migrations/*.sql)
+          test "${#files[@]}" -eq 73
+          mv "${files[@]}" /tmp/trucksafe-migrations/
+          mkdir -p supabase/migrations
+
+      - name: Start disposable full local Supabase stack
+        run: supabase start
+
+      - name: Restore schema-only baseline to local database
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 --single-transaction --file=/tmp/schema.sql
+
+      - name: Restore and apply all tracked migrations locally
+        run: |
+          set -euo pipefail
+          mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
+          count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          echo "Tracked migration files: $count"
+          test "$count" -eq 73
+          supabase migration up
+          supabase migration list
+
+      - name: Verify resulting schema and migration history
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL'
+          DO $$
+          DECLARE migration_count integer;
+          BEGIN
+            SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
+            IF migration_count <> 73 THEN
+              RAISE EXCEPTION 'Expected 73 applied migrations, found %', migration_count;
+            END IF;
+            IF to_regclass('public.road_restrictions') IS NULL THEN
+              RAISE EXCEPTION 'public.road_restrictions missing after replay';
+            END IF;
+            IF to_regclass('public.vehicle_special_equipment') IS NULL THEN
+              RAISE EXCEPTION 'public.vehicle_special_equipment missing after replay';
+            END IF;
+          END $$;
+          SELECT 'migration_count=' || count(*) FROM supabase_migrations.schema_migrations;
+          SELECT 'public_tables=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
+          SELECT 'public_policies=' || count(*) FROM pg_policies WHERE schemaname='public';
+          SQL
+
+      - name: Install ephemeral PostgreSQL client library for race harness
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+
+      - name: Verify unique-index race arbitration using two local PostgreSQL sessions
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+        run: node .github/tests/local-trip-concurrency.e2e.mjs
+
+      - name: Diagnose fleet-role helper resolution in disposable local schema
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 --pset pager=off <<'SQL'
+          SELECT n.nspname AS schema_name,
+                 p.proname,
+                 pg_get_function_identity_arguments(p.oid) AS arguments,
+                 p.prosecdef AS security_definer,
+                 p.proconfig AS function_settings
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.proname = 'has_fleet_role'
+          ORDER BY n.nspname;
+          SELECT n.nspname AS schema_name, p.proname,
+                 pg_get_function_identity_arguments(p.oid) AS arguments,
+                 p.proconfig AS function_settings,
+                 pg_get_functiondef(p.oid) AS function_definition
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE (n.nspname = 'private' AND p.proname IN ('has_fleet_role', 'is_fleet_member'))
+             OR (n.nspname = 'public' AND p.proname IN ('start_trip_with_inspection', 'finish_trip'))
+          ORDER BY n.nspname, p.proname;
+          SELECT schemaname, tablename, policyname, qual, with_check
+          FROM pg_policies
+          WHERE coalesce(qual, '') ILIKE '%has_fleet_role%'
+             OR coalesce(with_check, '') ILIKE '%has_fleet_role%'
+          ORDER BY schemaname, tablename, policyname;
+          SELECT n.nspname AS table_schema, c.relname AS table_name,
+                 t.tgname AS trigger_name, p.proname AS trigger_function,
+                 pg_get_functiondef(p.oid) AS trigger_function_definition
+          FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE NOT t.tgisinternal
+            AND n.nspname = 'public'
+            AND c.relname IN ('vehicles', 'trips', 'inspections', 'tasks', 'incidents')
+          ORDER BY c.relname, t.tgname;
+          SQL
+
+      - name: Export disposable local Supabase credentials for the browser harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Export credentials from the classic local stack; experimental Stack mode is not used by `supabase start`.
+          status_file=/tmp/trucksafe-local-supabase-status.env
+          supabase status --output env > "$status_file"
+          extract_env_value() {
+            local name="$1"
+            awk -F= -v wanted="$name" '
+              $1 == wanted {
+                value = substr($0, index($0, "=") + 1)
+                gsub(/^["'"'"']|["'"'"']$/, "", value)
+                print value
+                exit
+              }
+            ' "$status_file"
+          }
+          local_api_url="$(extract_env_value 'API_URL')"
+          anon_key="$(extract_env_value 'ANON_KEY')"
+          service_key="$(extract_env_value 'SERVICE_ROLE_KEY')"
+          # Report only presence; never print local credential values.
+          echo "Local API URL present: $([ -n "$local_api_url" ] && echo yes || echo no)"
+          echo "Local anon key present: $([ -n "$anon_key" ] && echo yes || echo no)"
+          echo "Local service role key present: $([ -n "$service_key" ] && echo yes || echo no)"
+          if [ "$local_api_url" != "http://127.0.0.1:54321" ]; then
+            echo "::error::Unexpected or missing local Supabase API_URL."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
+            exit 1
+          fi
+          if [ -z "$anon_key" ] || [ -z "$service_key" ]; then
+            echo "::error::Supabase env export did not contain ANON_KEY and SERVICE_ROLE_KEY."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
+            exit 1
+          fi
+          {
+            echo "LOCAL_SUPABASE_URL=$local_api_url"
+            echo "LOCAL_SUPABASE_ANON_KEY=$anon_key"
+            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$service_key"
+          } >> "$GITHUB_ENV"
+
+      - name: Install locked application dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install ephemeral Chromium browser runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+
+      - name: Build application against disposable local Supabase
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+        run: npx next build
+
+      - name: Verify persisted trip start and finish in real Chromium against local Supabase
+        env:
+          LOCAL_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
+          LOCAL_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
+          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "Supabase CLI was not installed; no local stack was started."
+          fi
