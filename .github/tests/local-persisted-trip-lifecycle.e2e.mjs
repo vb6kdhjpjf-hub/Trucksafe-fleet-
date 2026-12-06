@@ -135,36 +135,35 @@ try {
   );
   driverId = driverRow.id;
 
-  const vehicle = await assertOne(
-    await admin.from("vehicles").insert({
-      fleet_id: fleetId,
-      registration_number: registration,
-      make: "Synthetic",
-      model: "Local persisted lifecycle fixture",
-      status: "available"
-    }).select("id").single(),
-    "Vehicle fixture creation"
-  );
-  vehicleId = vehicle.id;
+  vehicleId = randomUUID();
   registrationPath = `${fleetId}/${vehicleId}/local-trip-${suffix}.pdf`;
+  const uploadedAt = new Date().toISOString();
 
   const upload = await ownerClient.storage.from("vehicle-registrations").upload(
     registrationPath,
-    Buffer.from("%PDF-1.4\n% TruckSafe synthetic local-only registration fixture\n"),
+    Buffer.from("%PDF-1.4\\n% TruckSafe synthetic local-only registration fixture\\n"),
     { contentType: "application/pdf", upsert: false }
   );
   if (upload.error) throw new Error(`Local private registration upload failed: ${upload.error.message}`);
   uploaded = true;
 
-  const uploadedAt = new Date().toISOString();
-  const compliance = await ownerClient.from("vehicles").update({
-    test_due_at: "2099-12-31",
-    insurance_due_at: "2099-12-31",
-    registration_due_at: "2099-12-31",
-    registration_document_path: registrationPath,
-    registration_document_uploaded_at: uploadedAt
-  }).eq("id", vehicleId).eq("fleet_id", fleetId);
-  if (compliance.error) throw new Error(`Vehicle compliance fixture failed: ${compliance.error.message}`);
+  const vehicle = await assertOne(
+    await admin.from("vehicles").insert({
+      id: vehicleId,
+      fleet_id: fleetId,
+      registration_number: registration,
+      make: "Synthetic",
+      model: "Local persisted lifecycle fixture",
+      status: "available",
+      test_due_at: "2099-12-31",
+      insurance_due_at: "2099-12-31",
+      registration_due_at: "2099-12-31",
+      registration_document_path: registrationPath,
+      registration_document_uploaded_at: uploadedAt
+    }).select("id").single(),
+    "Vehicle fixture creation with synthetic compliance evidence"
+  );
+  assert.equal(vehicle.id, vehicleId);
 
   const review = await ownerClient.rpc("review_vehicle_registration", {
     p_vehicle_id: vehicleId,
