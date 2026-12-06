@@ -1,6 +1,6 @@
 # Release-readiness gap register
 
-Updated: 2026-12-02
+Updated: 2026-12-06
 
 This is a verification register, not a release approval. The application remains unmerged and undeployed. Production must remain unchanged until the separate migration, routing-safety, and release gates below are accepted.
 
@@ -148,3 +148,15 @@ Commit `9fd81d06f10bcfee02181d9f29f2e40f8cf6260d` completed [run 46841335901](ht
 A read-only source review of `app/page.js` confirmed handlers for password sign-in, reset-email requests, and recovery-password updates, including the `PASSWORD_RECOVERY` auth event. The live Auth integration covers signed fixture sign-in and authorization but does not currently prove the complete user-facing reset-email/recovery-password flow in Chromium. This remains a specific regression-test gap; leaked-password protection stays disabled until that flow and ordinary sign-in are tested. No Auth setting was changed.
 
 This remains candidate-only CI evidence. Browser lifecycle writes are still intercepted/simulated, physical iPhone/GPS/offline acceptance remains outstanding, nationwide authoritative/licensed truck restriction coverage and independent safety review remain outstanding, and Production migration provenance/release rollback review remain outstanding. Routing remains disabled. No hosted migration, Production mutation, merge, deployment, provider activation, or external authority contact occurred. **Not release-ready.**
+
+
+## Candidate verification — 6 December 2026 (documentation follow-up)
+
+The documentation follow-up commit based on candidate commit `83cb7668f824c0f613b0c09757772e05dc6a2bf1` completed both newly triggered workflows successfully:
+
+- [Isolated validation run 47625955043](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47625955043): `validate`, `database-integration`, and `auth-integration` all concluded `success`. This includes dependency audit, application/safety/workflow tests, Next.js production build, isolated smoke tests, rollback-only SQL integration against the dedicated Test project, and signed Test Auth plus local HTTP/Chromium integration.
+- [Local migration replay run 47625955010](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47625955010): disposable local PostgreSQL restored the schema-only baseline, replayed all tracked migrations, verified resulting schema and migration history, and shut down successfully.
+
+These are isolated candidate checks. The browser trip start/finish writes are still intercepted/simulated; the full persisted browser lifecycle and physical-device acceptance remain open. No hosted Test migration, Production mutation, merge, deployment, or routing activation occurred. **Not release-ready.**
+
+The next engineering gate is a browser lifecycle harness backed by a fully disposable local database/schema that applies the candidate task-based vehicle guard and verifies persisted start/finish state end-to-end. It must not use or mutate the hosted Test or Production schema. If that isolated harness cannot be established safely, retain the existing rollback-only RPC evidence and report the browser persistence gap rather than bypassing the guard.
