@@ -101,6 +101,6 @@ begin
   insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
     values (d,v,t,'planned');
 end
-$;
+$$;;
 
 rollback;
