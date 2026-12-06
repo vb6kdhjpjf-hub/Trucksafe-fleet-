@@ -42,4 +42,65 @@ begin
 end
 $$;
 
+
+-- Execute the actual index definitions against controlled duplicate rows.
+-- All synthetic rows are isolated to a temporary table and rolled back.
+create temporary table trucksafe_active_trip_index_probe (
+  trip_id bigint generated always as identity,
+  driver_id uuid,
+  vehicle_id uuid,
+  task_id uuid,
+  status text not null
+) on commit drop;
+
+create unique index probe_one_active_per_driver
+  on trucksafe_active_trip_index_probe (driver_id)
+  where status = 'active';
+create unique index probe_one_active_per_vehicle
+  on trucksafe_active_trip_index_probe (vehicle_id)
+  where status = 'active';
+create unique index probe_one_active_per_task
+  on trucksafe_active_trip_index_probe (task_id)
+  where status = 'active';
+
+do $
+declare
+  d uuid := gen_random_uuid();
+  v uuid := gen_random_uuid();
+  t uuid := gen_random_uuid();
+  rejected boolean;
+begin
+  insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
+    values (d,v,t,'active');
+
+  rejected := false;
+  begin
+    insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
+      values (d,gen_random_uuid(),gen_random_uuid(),'active');
+  exception when unique_violation then rejected := true;
+  end;
+  if not rejected then raise exception 'Driver active-trip uniqueness probe did not reject duplicate'; end if;
+
+  rejected := false;
+  begin
+    insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
+      values (gen_random_uuid(),v,gen_random_uuid(),'active');
+  exception when unique_violation then rejected := true;
+  end;
+  if not rejected then raise exception 'Vehicle active-trip uniqueness probe did not reject duplicate'; end if;
+
+  rejected := false;
+  begin
+    insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
+      values (gen_random_uuid(),gen_random_uuid(),t,'active');
+  exception when unique_violation then rejected := true;
+  end;
+  if not rejected then raise exception 'Task active-trip uniqueness probe did not reject duplicate'; end if;
+
+  -- Planned records are intentionally outside the active-only predicate.
+  insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
+    values (d,v,t,'planned');
+end
+$;
+
 rollback;
