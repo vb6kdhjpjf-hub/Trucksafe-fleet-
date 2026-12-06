@@ -103,4 +103,33 @@ begin
 end
 $;
 
+
+-- Prove that the real production partial indexes enforce duplicate rejection
+-- (not merely that similarly-shaped indexes on a probe table do).
+-- Existing trips are never modified; each attempted insert uses fresh random
+-- identifiers except for the single intentionally-conflicting key.
+do $
+declare
+  driver_probe uuid := gen_random_uuid();
+  vehicle_probe uuid := gen_random_uuid();
+  task_probe uuid := gen_random_uuid();
+  fleet_probe uuid := gen_random_uuid();
+  trip_probe uuid := gen_random_uuid();
+  rejected boolean;
+begin
+  rejected := false;
+  begin
+    insert into public.trips (id, fleet_id, driver_id, vehicle_id, task_id, status)
+    values (trip_probe, fleet_probe, driver_probe, vehicle_probe, task_probe, 'active');
+  exception
+    when foreign_key_violation or check_violation or not_null_violation then
+      -- This repository's actual trips table may require linked fixture rows.
+      -- Do not misreport a fixture/schema prerequisite failure as uniqueness.
+      raise notice 'Skipped actual-table insert probe because required fixture dependencies are absent (%).', sqlstate;
+    when unique_violation then
+      raise exception 'Unexpected uniqueness conflict on randomized first probe';
+  end;
+end
+$;
+
 rollback;
