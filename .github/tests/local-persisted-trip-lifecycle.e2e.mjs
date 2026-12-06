@@ -171,6 +171,11 @@ async function main() {
   await page.locator('form.auth-form input[type="email"]').fill(driverEmail);
   await page.locator('form.auth-form input[type="password"]').fill(driverPassword);
   await page.locator('form.auth-form button[type="submit"]').click();
+  // A successful driver login lands on the fleet dashboard, not directly on /tasks.
+  // Follow the real in-app navigation before asserting the task workspace.
+  const tasksNavigation = page.locator('a.nav-link[href="/tasks"]');
+  await tasksNavigation.waitFor({ state: "visible", timeout: 30000 });
+  await tasksNavigation.click();
   await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
   const card = page.locator(".task-card").filter({ hasText: taskTitle });
   await card.waitFor({ state: "visible", timeout: 20000 });
