@@ -20,9 +20,19 @@ const quoted = '"' + table + '"';
 let created = false;
 try {
   await Promise.all(clients.map(c => c.connect()));
-  await clients[0].query(`CREATE TABLE public.${quoted} (key text PRIMARY KEY, claimant text NOT NULL)`);
+  await clients[0].query(`CREATE TABLE public.${quoted} (
+    trip_id uuid PRIMARY KEY,
+    driver_id uuid NOT NULL,
+    vehicle_id uuid NOT NULL,
+    task_id uuid,
+    status text NOT NULL
+  )`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_driver_active ON public.${quoted}(driver_id) WHERE status='active'`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_vehicle_active ON public.${quoted}(vehicle_id) WHERE status='active'`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_task_active ON public.${quoted}(task_id) WHERE status='active' AND task_id IS NOT NULL`);
   created = true;
-  // PostgreSQL's real unique index arbitrates the race across independent sessions.
+  // Race the same active driver from two independent, already-open transactions.
+  const driver = randomUUID();
   let readyCount = 0;
   let release;
   const gate = new Promise(resolve => release = resolve);
@@ -30,24 +40,35 @@ try {
     await client.query("BEGIN");
     readyCount += 1;
     if (readyCount === clients.length) release();
-    await gate; // Both independent transactions are open before either insert starts.
+    await gate;
     try {
-      await client.query(`INSERT INTO public.${quoted}(key, claimant) VALUES ($1,$2)`, ["same-active-assignment", "session-" + i]);
+      await client.query(`INSERT INTO public.${quoted}(trip_id,driver_id,vehicle_id,task_id,status) VALUES ($1,$2,$3,$4,'active')`, [randomUUID(), driver, randomUUID(), randomUUID()]);
       await client.query("COMMIT");
-      return { outcome: "inserted" };
+      return "inserted";
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
-      if (error.code === "23505") return { outcome: "unique_rejected" };
+      if (error.code === "23505") return "unique_rejected";
       throw error;
     }
   })());
   const outcomes = await Promise.all(contenders);
-  assert.equal(outcomes.filter(x => x.outcome === "inserted").length, 1, JSON.stringify(outcomes));
-  assert.equal(outcomes.filter(x => x.outcome === "unique_rejected").length, 1, JSON.stringify(outcomes));
-  const persisted = await clients[0].query(`SELECT count(*)::int AS n FROM public.${quoted} WHERE key=$1`, ["same-active-assignment"]);
-  assert.equal(persisted.rows[0].n, 1);
-  console.log("PASS: two independent PostgreSQL sessions raced; exactly one committed and one received unique_violation (23505).");
-  console.log("Scope: isolated concurrency proof of unique-index arbitration only; not RPC/trigger lock-order or hosted DB validation.");
+  assert.equal(outcomes.filter(x => x === "inserted").length, 1, JSON.stringify(outcomes));
+  assert.equal(outcomes.filter(x => x === "unique_rejected").length, 1, JSON.stringify(outcomes));
+  const winner = (await clients[0].query(`SELECT driver_id,vehicle_id,task_id FROM public.${quoted} WHERE driver_id=$1 AND status='active'`, [driver])).rows[0];
+  assert.ok(winner, "one active driver assignment must persist");
+  // The same assignment keys are legal for non-active history, matching the partial predicates.
+  await clients[0].query(`INSERT INTO public.${quoted}(trip_id,driver_id,vehicle_id,task_id,status) VALUES ($1,$2,$3,$4,'completed'),($5,$2,$6,$7,'planned')`, [randomUUID(),driver,winner.vehicle_id,winner.task_id,randomUUID(),randomUUID(),randomUUID()]);
+  async function mustReject(label, values) {
+    let rejected = false;
+    try { await clients[0].query(`INSERT INTO public.${quoted}(trip_id,driver_id,vehicle_id,task_id,status) VALUES ($1,$2,$3,$4,'active')`, values); }
+    catch (error) { if (error.code !== "23505") throw error; rejected = true; }
+    assert.ok(rejected, label + " active uniqueness must reject duplicates");
+  }
+  await mustReject("driver", [randomUUID(),randomUUID(),randomUUID(),randomUUID()].map((v,i)=>i===0?v:i===1?driver:v));
+  await mustReject("vehicle", [randomUUID(),randomUUID(),winner.vehicle_id,randomUUID()]);
+  await mustReject("task", [randomUUID(),randomUUID(),randomUUID(),winner.task_id]);
+  console.log("PASS: two concurrent sessions produced exactly one active driver assignment; active driver/vehicle/task partial indexes reject duplicates while planned/completed history is allowed.");
+  console.log("Scope: isolated local PostgreSQL partial-index concurrency and predicate probe; not RPC/trigger lock-order or hosted DB validation.");
 } finally {
   if (created) await clients[0].query(`DROP TABLE IF EXISTS public.${quoted}`).catch(() => {});
   await Promise.all(clients.map(c => c.end().catch(() => {})));
