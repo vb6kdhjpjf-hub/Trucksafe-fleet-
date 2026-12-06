@@ -2,6 +2,15 @@
 
 Updated: 2026-12-06
 
+## Superseding candidate evidence — 6 December 2026
+
+The full persisted browser trip lifecycle is now verified in Chromium against a disposable local Supabase stack. [Run 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787) restored the schema-only baseline, applied all 72 tracked migrations, built the application, signed in a synthetic driver, completed all seven pre-trip checks, started and finished a trip through the real RPCs, and verified persisted trip/inspection/task/vehicle state. The mobile navigation Grid/Flex regression was corrected in commit `dccd024543b88e8e2c5854e7d0632782c3929828`.
+
+[Run 47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764) also passed application validation/build, rollback-only database integration, and signed Test Auth/HTTP authorization. The follow-up documentation commit has new CI runs [47646754192](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754192) and [47646754253](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754253); their validation/build and rollback-only database jobs have passed, but Auth/HTTP and local Chromium replay were still running at the time of writing.
+
+This supersedes earlier statements below that the isolated persisted browser lifecycle was missing. Physical iPhone/GPS/offline acceptance, authoritative and licensed restriction coverage, independent routing-safety approval, Production migration reconciliation, Auth hardening, and release approval remain open. Routing remains disabled; no merge, deployment, hosted Test schema migration, or Production mutation occurred.
+
+
 ## Candidate verification update — 6 December 2026 (runs 47645874764 and 47645874787)
 
 The latest candidate commit `dccd024543b88e8e2c5854e7d0632782c3929828` completed both workflows successfully. Isolated validation run [47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764) passed all three jobs: application validation/build, rollback-only database integration, and signed Auth integration. Local migration replay run [47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787) also passed, including local disposable Supabase migration replay and application/browser verification. The latest change fixes the mobile fleet navigation container so its horizontal scrolling works at narrow viewport widths; the previous Grid/Flex conflict is resolved in the candidate CSS.
@@ -56,7 +65,7 @@ The Test feature migrations are not a Production rollout plan. Production migrat
 
 | Area | Required work |
 |---|---|
-| Browser and device E2E | Chromium covers owner sign-in/reload, shipment and delivery-stop rendering, driver read-only access, unassigned-account behavior, invalid-form no-write validation, keyboard order, accessibility names, responsive route rendering, the seven-item pre-trip checklist, and successful signed/photo delivery-proof UI sequencing. The delivery-proof browser write endpoints are intercepted; live Storage authorization and rollback-only SQL issuance are separately tested. Still required: full trip start/finish browser flow in an isolated harness that does not mutate hosted Test, and physical-device acceptance. The current hosted-Test browser flow still explicitly skips trip lifecycle because its legacy vehicle guard differs from the candidate migration. |
+| Browser and device E2E | The candidate now passes a real Chromium driver trip start/finish lifecycle against a disposable local Supabase stack, with persisted trip, inspection, task and vehicle state verified; see [local replay run 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787). Other owner/driver/unassigned, delivery-proof UI, live Storage and authorization coverage remain as separately documented. Still required: physical-device acceptance on iPhone and manual operational acceptance. No hosted Test or Production schema was used for the persisted lifecycle test. |
 | Mobile and network behavior | Mobile viewport pass; offline and intermittent-network retries; GPS permission denial/recovery; device-level GPS accuracy and stale-location behavior. |
 | Routing safety | Obtain and verify authoritative truck restrictions with provenance, licensing, freshness, and geographic coverage; validate dimensions, gross weight, axle and trailer constraints; complete independent safety review. |
 | Routing provider | PTV/HERE integration remains disabled. No provider or restriction-coverage approval is implied by the existing geometry and fail-closed tests. |
