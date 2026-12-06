@@ -103,6 +103,4 @@ begin
 end
 $;
 
-
-
 rollback;
