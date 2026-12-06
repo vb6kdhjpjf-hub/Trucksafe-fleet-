@@ -42,7 +42,9 @@ jobs:
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
-          echo "cf7d094dea68849e827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838  /tmp/schema.sql" | sha256sum --check
+          actual_schema_sha="$(sha256sum /tmp/schema.sql | cut -d ' ' -f1)"
+          echo "Decoded schema.sql SHA256: $actual_schema_sha"
+          test "$actual_schema_sha" = "cf7d094dea68849e827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838"
           if grep -nE '^(COPY .* FROM stdin;|INSERT INTO )' /tmp/schema.sql; then
             echo "::error::Unexpected top-level data statements found in schema-only baseline."
             exit 1
@@ -117,4 +119,9 @@ jobs:
 
       - name: Stop disposable local Supabase stack
         if: always()
-        run: supabase stop --no-backup
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "Supabase CLI was not installed; no local stack was started."
+          fi
