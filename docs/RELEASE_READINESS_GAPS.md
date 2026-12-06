@@ -160,3 +160,14 @@ The documentation follow-up commit based on candidate commit `83cb7668f824c0f613
 These are isolated candidate checks. The browser trip start/finish writes are still intercepted/simulated; the full persisted browser lifecycle and physical-device acceptance remain open. No hosted Test migration, Production mutation, merge, deployment, or routing activation occurred. **Not release-ready.**
 
 The next engineering gate is a browser lifecycle harness backed by a fully disposable local database/schema that applies the candidate task-based vehicle guard and verifies persisted start/finish state end-to-end. It must not use or mutate the hosted Test or Production schema. If that isolated harness cannot be established safely, retain the existing rollback-only RPC evidence and report the browser persistence gap rather than bypassing the guard.
+
+
+## Local persisted-trip E2E investigation — 6 December 2026
+
+The first real local Chromium lifecycle attempt failed before trip creation at the trusted registration-review RPC. The local vehicle schema was missing eight fields already queried by the app and referenced by the existing registration/special-equipment security functions: `is_demo`, `routing_vehicle_type`, `height_cm`, `width_cm`, `length_cm`, `axle_count`, `trailer_count`, and `weight_per_axle_kg`. This is a tracked-schema/baseline reconciliation gap, not a browser lifecycle pass.
+
+Candidate-only migration `20261206100000_reconcile_vehicle_routing_profile_schema.sql` now adds those columns and bounds idempotently. Local migration and full-stack workflows were updated to expect 69 migrations and assert all eight fields. The fixture was also corrected to respect the existing insert guard: it now inserts the vehicle without registration evidence, uploads the synthetic PDF to private local Storage, then attaches the document path through an owner-authorized update before invoking the trusted review RPC.
+
+The next local full-stack run is pending as [47631284390](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47631284390). The migration-only run for the same commit was cancelled during rapid successive pushes and will be rerun after the active workflow settles. No hosted Test or Production project was changed. No merge, deployment, provider activation, or release approval occurred.
+
+**Current disposition remains not release-ready.** Full persisted browser start/reload/finish/reload evidence is still outstanding; the new schema migration must first pass isolated replay and then the complete local Chromium lifecycle.
