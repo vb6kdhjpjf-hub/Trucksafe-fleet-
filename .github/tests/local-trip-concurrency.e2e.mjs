@@ -67,6 +67,9 @@ try {
   await mustReject("driver", [randomUUID(),randomUUID(),randomUUID(),randomUUID()].map((v,i)=>i===0?v:i===1?driver:v));
   await mustReject("vehicle", [randomUUID(),randomUUID(),winner.vehicle_id,randomUUID()]);
   await mustReject("task", [randomUUID(),randomUUID(),randomUUID(),winner.task_id]);
+  await clients[0].query("INSERT INTO public." + quoted + "(trip_id,driver_id,vehicle_id,task_id,status) VALUES ($1,$2,$3,NULL,'active'),($4,$5,$6,NULL,'active')", [randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID()]);
+  const nullTaskCount = await clients[0].query("SELECT count(*)::int AS count FROM public." + quoted + " WHERE status='active' AND task_id IS NULL");
+  assert.equal(nullTaskCount.rows[0].count, 2, "multiple active trips with NULL task_id must be allowed");
   console.log("PASS: two concurrent sessions produced exactly one active driver assignment; active driver/vehicle/task partial indexes reject duplicates while planned/completed history is allowed.");
   console.log("Scope: isolated local PostgreSQL partial-index concurrency and predicate probe; not RPC/trigger lock-order or hosted DB validation.");
 } finally {
