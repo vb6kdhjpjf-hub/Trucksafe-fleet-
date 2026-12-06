@@ -148,7 +148,7 @@ Before wiring the lifecycle job, establish a reproducible local full-stack boots
 - Confirm the private `vehicle-registrations` bucket exists locally and its access policy permits the owner upload and the trusted registration-review flow.
 - Run a small local Auth+Storage smoke test first; only after that succeeds should the Chromium lifecycle scenario be enabled.
 
-This bootstrap compatibility check is currently the first implementation gate. A green database-only replay is not evidence that local Auth or Storage works, and the browser lifecycle job must not be marked green by silently skipping those dependencies.
+This bootstrap compatibility check was subsequently completed: the disposable full-stack run verified local Auth, private Storage, and a real signed browser session. A database-only replay alone is still not sufficient evidence.
 
 
 ## Implementation status — 2026-12-06
@@ -159,13 +159,35 @@ The fixture uses separate synthetic local Auth identities for fleet owner and dr
 
 The browser scenario signs in through the normal app form, opens the real task, checks the seven-item checklist gate, calls the real start and finish RPCs only through the UI, asserts the corresponding persisted trip/inspection/task/vehicle rows using the local service-role client, and reloads between state transitions. It records lifecycle RPC calls and fails if PostgREST requests leave the loopback Supabase origin.
 
-Implementation is not yet considered verified. The acceptance gate remains open until a completed green run of the updated full-stack workflow proves the entire Chromium lifecycle. Any first-run failure must be diagnosed and corrected; do not mark this gap closed based on the earlier Auth/Storage smoke test alone.
+Implementation verification is now complete for the local persisted-trip browser lifecycle; see the successful run record below. Physical-device, GPS, offline, routing-data, and Production release gates remain separate.
 
 
 ## Schema reconciliation discovered by the first real local browser run — 6 December 2026
 
 The first full-stack run passed local stack startup, restoration of the pinned schema-only baseline, replay of the then-current 68 migrations, Auth/Storage smoke tests, application tests, and the Next.js production build. The real browser fixture then exposed that the baseline vehicle table lacked columns already referenced by the tracked registration-review and vehicle-profile functions: `is_demo`, `routing_vehicle_type`, `height_cm`, `width_cm`, `length_cm`, `axle_count`, `trailer_count`, and `weight_per_axle_kg`.
 
-A new additive migration, `20261206100000_reconcile_vehicle_routing_profile_schema.sql`, records those application-required columns and bounds in the tracked migration history. Both local-only replay workflows now expect 69 migrations and assert that the columns exist after replay. This is candidate-branch code only; it has not been applied to hosted Test or Production.
+A new additive migration, `20261206100000_reconcile_vehicle_routing_profile_schema.sql`, records those application-required columns and bounds in the tracked migration history. Both local-only replay workflows now expect 70 migrations and assert that the columns exist after replay. This is candidate-branch code only; it has not been applied to hosted Test or Production.
 
 The browser fixture also follows the existing insert guard: registration evidence is stripped on vehicle INSERT, so the test now uploads the synthetic private document and attaches its exact path through an owner-authorized UPDATE before calling the trusted review RPC. The lifecycle remains unproven until the next complete local Chromium run passes start, persistence across reload, finish, and final-state reload.
+
+
+## Successful full persisted-trip browser acceptance — 6 December 2026
+
+The local persisted lifecycle acceptance gate passed on candidate commit `ad9f260d2dd687c21a7a7099014a851c6cde05d8`:
+
+- [Full-stack Chromium run 47633762982](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633762982): all workflow steps succeeded, including disposable full-stack Supabase bootstrap, baseline restore, replay of all 70 migrations, private Storage verification, local Auth sign-in, Next.js production build, and the real browser lifecycle.
+- [Isolated migration replay 47633763028](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633763028): all 70 tracked migrations replayed against disposable local PostgreSQL and the resulting schema/history assertions passed.
+
+The successful Chromium report recorded:
+1. Real local Auth browser sign-in
+2. Seven-item checklist remained disabled until all answers were completed
+3. Real `start_trip_with_inspection` RPC invoked once through the UI
+4. Trip, inspection, task, and vehicle state persisted
+5. The same active trip survived a full page reload
+6. Real `finish_trip` RPC invoked once through the UI
+7. Completed state persisted and survived a second reload
+8. Exactly one start and one finish RPC; all PostgREST traffic remained on loopback
+
+The two candidate-only schema repairs are now part of the 70-migration replay: the additive vehicle routing-profile columns and the narrow requalification of the two legacy driver-update triggers to call `private.has_fleet_role`. No lifecycle RPC was mocked or intercepted. The disposable local stack was shut down after the test.
+
+**Disposition:** the local persisted-trip lifecycle browser gap is closed for this acceptance scope. This does not certify routing safety or nationwide restriction coverage, and does not constitute iPhone/physical GPS/offline acceptance. Hosted Test and Production were not migrated or mutated; no merge, deployment, or routing activation occurred.
