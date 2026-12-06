@@ -282,8 +282,9 @@ async function main() {
   assert.ok(navMetrics.linkCount >= 10, "The fleet dashboard must expose its operational navigation links.");
   const scrollPositions = await mobileNav.evaluate(element => {
     const before = element.scrollLeft;
-    element.scrollBy({ left: -element.clientWidth, behavior: "instant" });
-    return { before, after: element.scrollLeft };
+    const direction = getComputedStyle(element).direction;
+    element.scrollLeft = direction === "rtl" ? -element.scrollWidth : element.scrollWidth;
+    return { before, after: element.scrollLeft, direction };
   });
   assert.notEqual(scrollPositions.after, scrollPositions.before,
     "Mobile navigation must allow scrolling to links beyond the initial viewport.");
