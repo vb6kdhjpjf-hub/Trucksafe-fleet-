@@ -117,6 +117,48 @@ jobs:
           SELECT 'public_policies=' || count(*) FROM pg_policies WHERE schemaname='public';
           SQL
 
+      - name: Export disposable local Supabase credentials for the browser harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env > /tmp/trucksafe-local-supabase.env
+          set -a
+          source /tmp/trucksafe-local-supabase.env
+          set +a
+          test "$API_URL" = "http://127.0.0.1:54321"
+          test -n "$ANON_KEY"
+          test -n "$SERVICE_ROLE_KEY"
+          {
+            echo "LOCAL_SUPABASE_URL=$API_URL"
+            echo "LOCAL_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Install locked application dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install ephemeral Chromium browser runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+
+      - name: Build application against disposable local Supabase
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+        run: npx next build
+
+      - name: Verify persisted trip start and finish in real Chromium against local Supabase
+        env:
+          LOCAL_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
+          LOCAL_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
+          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+
       - name: Stop disposable local Supabase stack
         if: always()
         run: |
