@@ -436,3 +436,11 @@ Run [46821530911](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/run
 ## Latest validation — 2 December 2026
 
 The documentation follow-up commit `3f41958c2f8fd2584cd0a1733980e55834179bf2` passed run [46822647475](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46822647475): all three jobs (`validate`, `database-integration`, `auth-integration`) completed successfully. The run validates the candidate branch and updated documentation; it does not authorize release or alter outstanding product/safety gates. No hosted migration, merge, deployment, or Production change occurred.
+
+## Candidate verification — 6 December 2026
+
+Candidate commit `83cb7668f824c0f613b0c09757772e05dc6a2bf1` passed the isolated local migration replay in [run 47625457184](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47625457184): schema-only baseline restore, replay of all tracked migrations, and resulting schema/migration-history verification completed successfully against disposable local PostgreSQL only.
+
+The same candidate passed all three jobs in [run 47625456826](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47625456826): application validation, dependency audit, production build and isolated smoke tests; rollback-only database integration and fixture cleanup against the dedicated Test project; and live signed Test Auth plus Chromium/local-HTTP authorization, including fixture cleanup. The Auth job verified signed sessions and fail-closed membership behavior over the actual local HTTP server.
+
+This confirms the listed isolated CI paths only. It does not prove a persisted browser trip start/finish lifecycle against a database carrying the candidate migration, physical iPhone/GPS/offline behavior, nationwide authoritative Israeli truck restriction coverage, or Production readiness. No hosted migration, merge, or deployment occurred. PR #15 remains Draft and unmerged.
