@@ -123,7 +123,7 @@ jobs:
           set -euo pipefail
           # Use the CLI's documented env export; plain status output is for humans.
           status_file=/tmp/trucksafe-local-supabase-status.env
-          supabase status --env --output-format text > "$status_file"
+          SUPABASE_EXPERIMENTAL_STACK=1 supabase status --env > "$status_file"
           extract_env_value() {
             local name="$1"
             awk -F= -v wanted="$name" '
