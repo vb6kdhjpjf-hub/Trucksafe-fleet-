@@ -148,11 +148,16 @@ jobs:
           SQL
 
       - name: Smoke-test local Auth and private Storage API
-        env:
-          LOCAL_SUPABASE_URL: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_URL }}
-          LOCAL_SUPABASE_ANON_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY }}
-          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
-        run: node --input-type=module <<'NODE'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source /tmp/trucksafe-local.env
+          set +a
+          export LOCAL_SUPABASE_URL="$API_URL"
+          export LOCAL_SUPABASE_ANON_KEY="$ANON_KEY"
+          export LOCAL_SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           import { randomUUID } from "node:crypto";
           import { createClient } from "@supabase/supabase-js";
