@@ -34,7 +34,7 @@ const driverEmail = `local-driver-${runId}@example.invalid`;
 const fleetName = `TRUCKSAFE_LOCAL_TRIP_${runId}`;
 const taskTitle = `TRUCKSAFE LOCAL PERSISTED TRIP ${suffix}`;
 const registration = `LOCAL-${suffix}`;
-const registrationPath = `local-bootstrap/${runId}/registration.pdf`;
+let registrationPath;
 
 let browser;
 let ownerId;
@@ -146,6 +146,7 @@ try {
     "Vehicle fixture creation"
   );
   vehicleId = vehicle.id;
+  registrationPath = `${fleetId}/${vehicleId}/local-trip-${suffix}.pdf`;
 
   const upload = await ownerClient.storage.from("vehicle-registrations").upload(
     registrationPath,
@@ -195,6 +196,7 @@ try {
   const context = await browser.newContext();
   const page = await context.newPage();
   const rpcCalls = { start_trip_with_inspection: [], finish_trip: [] };
+  const nonLocalPostgrestRequests = [];
   page.on("request", request => {
     const parsed = new URL(request.url());
     if (parsed.hostname !== new URL(url).hostname || parsed.port !== new URL(url).port) return;
@@ -203,7 +205,7 @@ try {
   });
   page.on("request", request => {
     if (request.url().includes("/rest/v1/") && !request.url().startsWith(url + "/")) {
-      throw new Error("Browser attempted a PostgREST request outside the local Supabase API.");
+      nonLocalPostgrestRequests.push(request.url());
     }
   });
 
@@ -211,6 +213,8 @@ try {
   await page.getByLabel("כתובת אימייל").fill(driverEmail);
   await page.getByLabel("סיסמה", { exact: true }).fill(password);
   await page.getByRole("button", { name: "התחברות", exact: true }).click();
+  await page.getByText("התחברת בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
+  await page.getByRole("link", { name: /משימות ונסיעות/ }).click();
   await page.waitForURL("**/tasks", { timeout: 30000 });
   await page.getByText(taskTitle, { exact: true }).waitFor({ state: "visible", timeout: 30000 });
 
@@ -234,6 +238,7 @@ try {
   await page.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
   assert.equal(rpcCalls.start_trip_with_inspection.length, 1, "browser must call the real start RPC exactly once");
   assert.equal(rpcCalls.finish_trip.length, 0);
+  assert.deepEqual(nonLocalPostgrestRequests, [], "browser must not contact a hosted PostgREST endpoint");
   let state = await readLifecycleRows("active");
   assert.equal(state.task.status, "in_progress");
   assert.equal(state.vehicle.status, "on_trip");
@@ -241,7 +246,6 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByText(taskTitle, { exact: true }).waitFor({ state: "visible", timeout: 30000 });
-  const activeTripCard = page.locator("article.task-card").filter({ hasText: registration });
   await page.getByRole("button", { name: "סיום נסיעה", exact: true }).waitFor({ state: "visible", timeout: 30000 });
   assert.equal((await admin.from("trips").select("id").eq("id", tripId).single()).data.id, tripId,
     "same active trip must remain after browser reload");
@@ -263,6 +267,7 @@ try {
   assert.equal(state.trip.id, tripId);
   assert.equal(rpcCalls.start_trip_with_inspection.length, 1);
   assert.equal(rpcCalls.finish_trip.length, 1);
+  assert.deepEqual(nonLocalPostgrestRequests, [], "browser must remain local-only for the full lifecycle");
 
   console.log(JSON.stringify({
     result: "passed",
