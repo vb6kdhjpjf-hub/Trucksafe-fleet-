@@ -196,3 +196,18 @@ The isolated full-stack Chromium run completed successfully on candidate branch 
 Evidence: [full-stack local persisted-trip browser E2E run 47633762982](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633762982) and [70-migration isolated replay run 47633763028](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633763028).
 
 This closes the persisted-trip browser lifecycle gap for the isolated local environment. It does **not** certify nationwide routing restrictions, real-world route safety, production deployment, or hosted Test/Production database state. No hosted database was modified; no merge or deployment occurred. Overall release readiness still requires the remaining release gates in this document.
+
+
+## Successful persisted-trip lifecycle acceptance — 6 December 2026
+
+The full persisted browser lifecycle gap is now closed for the local acceptance scope. Candidate commit `ad9f260d2dd687c21a7a7099014a851c6cde05d8` completed [full-stack Chromium run 47633762982](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633762982) successfully. The run bootstrapped a fresh disposable local Supabase stack, restored the pinned schema-only baseline, replayed all 70 tracked migrations, verified the private registration bucket, smoke-tested local Auth and Storage, built Next.js, and passed the real Chromium workflow.
+
+The browser report confirmed real local Auth sign-in, all seven checklist answers required before start, one real UI-triggered `start_trip_with_inspection` call, persisted trip/inspection/task/vehicle state, active-trip persistence across reload, one real UI-triggered `finish_trip` call, completed-state persistence across a second reload, and exactly one start plus one finish RPC. All PostgREST requests remained loopback-only. The disposable local stack was stopped successfully.
+
+[Isolated migration replay 47633763028](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633763028) also completed successfully, replaying and verifying all 70 tracked migrations on disposable local PostgreSQL.
+
+The two candidate-only fixes included in this evidence are:
+- `20261206100000_reconcile_vehicle_routing_profile_schema.sql`: adds the eight vehicle routing-profile columns required by existing application and registration/special-equipment logic.
+- `20261206120000_rebind_driver_update_guards_to_private_role_helper.sql`: repairs the two legacy driver-update trigger functions to call the existing `private.has_fleet_role(uuid,text[])` helper rather than a nonexistent `public` helper.
+
+**Updated disposition:** the local persisted-trip browser lifecycle gap is closed. TruckSafe as a whole remains **not release-ready**. Physical iPhone/browser acceptance, real GPS permission and continuity, offline/reconnect behavior, nationwide authoritative truck-restriction data and independent safety review, production schema provenance/reconciliation, and release/rollback approval remain outstanding. Routing remains disabled. No hosted Test or Production migration or mutation, merge, deployment, provider activation, or external authority contact occurred.
