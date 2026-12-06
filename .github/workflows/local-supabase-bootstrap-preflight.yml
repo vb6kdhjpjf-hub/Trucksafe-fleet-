@@ -1,4 +1,4 @@
-name: TruckSafe local Supabase full-stack bootstrap preflight
+name: TruckSafe local persisted trip lifecycle browser E2E
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: trucksafe-local-supabase-bootstrap-preflight
+  group: trucksafe-local-persisted-trip-e2e
   cancel-in-progress: false
 
 jobs:
