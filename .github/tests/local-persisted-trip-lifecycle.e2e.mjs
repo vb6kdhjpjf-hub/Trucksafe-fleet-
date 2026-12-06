@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+
+const url = process.env.LOCAL_SUPABASE_URL;
+const anonKey = process.env.LOCAL_SUPABASE_ANON_KEY;
+const serviceRoleKey = process.env.LOCAL_SUPABASE_SERVICE_ROLE_KEY;
+if (!url || !anonKey || !serviceRoleKey) throw new Error("Local Supabase URL and keys are required.");
+const parsed = new URL(url);
+if (!["127.0.0.1", "localhost"].includes(parsed.hostname) ||
+    parsed.protocol !== "http:" ||
+    /yxxrgblpqzhnnyojbwcr|jqebxlhhffwiebijiug/.test(url) ||
+    anonKey === serviceRoleKey) {
+  throw new Error("Refusing trip lifecycle E2E: only the disposable local Supabase stack is permitted.");
+}
+const admin = createClient(url, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+});
+const runId = randomUUID();
+const email = `trucksafe-local-trip-${runId}@example.invalid`;
+const password = "TruckSafe-Local-" + randomBytes(24).toString("base64url");
+const port = 3192;
+const baseUrl = `http://127.0.0.1:${port}`;
+let server;
+let browser;
+let userId;
+let fleetId;
+let vehicleId;
+let taskId;
+let registrationPath;
+const fail = (label, error) => {
+  if (error) throw new Error(label + ": " + (error.message || String(error)));
+};
+async function waitFor(label, read, predicate, timeout = 15000) {
+  const until = Date.now() + timeout;
+  let last;
+  while (Date.now() < until) {
+    last = await read();
+    if (predicate(last)) return last;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error("Timed out waiting for " + label + "; last result: " + JSON.stringify(last));
+}
+async function startServer() {
+  const env = {
+    ...process.env,
+    PORT: String(port),
+    NEXT_PUBLIC_SUPABASE_URL: url,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
+    TRUCK_ROUTING_PROVIDER: "disabled",
+    TRUCK_RESTRICTION_COVERAGE_APPROVED: "false",
+    HERE_API_KEY: "",
+    PTV_API_KEY: ""
+  };
+  delete env.SUPABASE_SERVICE_ROLE_KEY;
+  delete env.SUPABASE_TEST_SERVICE_ROLE_KEY;
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
+    cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  server.stdout.on("data", chunk => output += chunk.toString());
+  server.stderr.on("data", chunk => output += chunk.toString());
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (server.exitCode !== null) throw new Error("Local Next server exited: " + output.slice(-3000));
+    try {
+      const response = await fetch(baseUrl + "/");
+      if (response.status === 200) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error("Local Next server did not become ready: " + output.slice(-3000));
+}
+async function main() {
+  const created = await admin.auth.admin.createUser({
+    email, password, email_confirm: true,
+    app_metadata: { trucksafe_local_trip_e2e: runId }
+  });
+  fail("Create local Auth user", created.error);
+  userId = created.data.user.id;
+
+  const fleet = await admin.from("fleets").insert({
+    name: "TRUCKSAFE_LOCAL_TRIP_" + runId,
+    owner_user_id: userId
+  }).select("id").single();
+  fail("Create local fleet", fleet.error);
+  fleetId = fleet.data.id;
+
+  const membership = await admin.from("fleet_members").select("role")
+    .eq("fleet_id", fleetId).eq("user_id", userId).maybeSingle();
+  fail("Read owner membership", membership.error);
+  assert.equal(membership.data?.role, "owner", "Fleet owner membership trigger must create owner role.");
+
+  const driverMembership = await admin.from("fleet_members").insert({
+    fleet_id: fleetId, user_id: userId, role: "driver"
+  });
+  // The same identity cannot be both owner and driver. Create a dedicated driver below.
+  if (!driverMembership.error) throw new Error("Fixture unexpectedly allowed duplicate owner/driver membership for one identity.");
+  const driverEmail = `trucksafe-local-driver-${runId}@example.invalid`;
+  const driverPassword = "TruckSafe-Driver-" + randomBytes(24).toString("base64url");
+  const driverCreated = await admin.auth.admin.createUser({
+    email: driverEmail, password: driverPassword, email_confirm: true,
+    app_metadata: { trucksafe_local_trip_e2e: runId }
+  });
+  fail("Create local driver Auth user", driverCreated.error);
+  const driverUserId = driverCreated.data.user.id;
+  const driverMember = await admin.from("fleet_members").insert({
+    fleet_id: fleetId, user_id: driverUserId, role: "driver"
+  });
+  fail("Create local driver membership", driverMember.error);
+  const driver = await admin.from("drivers").insert({
+    fleet_id: fleetId, user_id: driverUserId, full_name: "TruckSafe Local E2E Driver",
+    license_expires_at: "2099-12-31", status: "active"
+  }).select("id").single();
+  fail("Create local driver record", driver.error);
+  const driverId = driver.data.id;
+
+  const vehicle = await admin.from("vehicles").insert({
+    fleet_id: fleetId, registration_number: "LOCAL-" + runId.slice(0, 8),
+    make: "Synthetic", model: "Local E2E Vehicle", status: "available"
+  }).select("id").single();
+  fail("Create local vehicle", vehicle.error);
+  vehicleId = vehicle.data.id;
+  registrationPath = fleetId + "/" + vehicleId + "/local-trip-" + runId + ".pdf";
+
+  const ownerClient = createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+  });
+  const ownerLogin = await ownerClient.auth.signInWithPassword({ email, password });
+  fail("Sign in local owner", ownerLogin.error);
+  const ownerSession = createClient(url, anonKey, {
+    global: { headers: { Authorization: "Bearer " + ownerLogin.data.session.access_token } },
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+  });
+  const upload = await ownerSession.storage.from("vehicle-registrations").upload(
+    registrationPath, Buffer.from("%PDF-1.4\\n% Synthetic local-only registration fixture\\n"),
+    { contentType: "application/pdf", upsert: false }
+  );
+  fail("Upload synthetic local registration evidence", upload.error);
+  const compliance = await ownerSession.from("vehicles").update({
+    test_due_at: "2099-12-31", insurance_due_at: "2099-12-31",
+    registration_due_at: "2099-12-31", registration_document_path: registrationPath,
+    registration_document_uploaded_at: new Date().toISOString()
+  }).eq("fleet_id", fleetId).eq("id", vehicleId);
+  fail("Set local vehicle compliance evidence", compliance.error);
+  const review = await ownerSession.rpc("review_vehicle_registration", {
+    p_vehicle_id: vehicleId, p_decision: "verified",
+    p_note: "Synthetic local-only E2E fixture; not real vehicle evidence"
+  });
+  fail("Verify local synthetic vehicle registration", review.error);
+  assert.equal(review.data?.status, "verified", "Registration review RPC must approve the local synthetic fixture.");
+
+  const taskTitle = "TruckSafe Local Trip E2E " + runId.slice(0, 8);
+  const task = await admin.from("tasks").insert({
+    fleet_id: fleetId, title: taskTitle, assigned_driver_id: driverId,
+    assigned_vehicle_id: vehicleId, status: "assigned", created_by: userId
+  }).select("id").single();
+  fail("Create local assigned task", task.error);
+  taskId = task.data.id;
+
+  await startServer();
+  const { chromium } = await import("playwright");
+  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  const rpcRequests = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/rest\/v1\/rpc\/(start_trip_with_inspection|finish_trip)/.test(request.url())) {
+      rpcRequests.push({ url: request.url(), payload: request.postDataJSON() });
+    }
+  });
+  const response = await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Local app homepage must return HTTP 200.");
+  await page.locator('form.auth-form input[type="email"]').fill(driverEmail);
+  await page.locator('form.auth-form input[type="password"]').fill(driverPassword);
+  await page.locator('form.auth-form button[type="submit"]').click();
+  await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
+  const card = page.locator(".task-card").filter({ hasText: taskTitle });
+  await card.waitFor({ state: "visible", timeout: 20000 });
+  await card.getByRole("button", { name: /פתיחת נסיעה/ }).click();
+  await page.getByRole("heading", { name: "בדיקת רכב לפני יציאה" }).waitFor({ state: "visible", timeout: 10000 });
+  const items = [
+    "צמיגים ולחץ אוויר תקינים", "בלמים ובלם חניה תקינים",
+    "אורות, איתותים וצופר תקינים", "מראות, שמשות ומגבים תקינים",
+    "אין נזילות או נזק גלוי", "המטען מאובטח והמשקל מתאים",
+    "מסמכי רכב ורישיון נהיגה בתוקף"
+  ];
+  for (const item of items) await page.getByLabel(item).selectOption("ok");
+  const startButton = page.getByRole("button", { name: "אישור בדיקה ופתיחת נסיעה" });
+  assert.equal(await startButton.isEnabled(), true, "All seven passing checks must enable trip start.");
+  await startButton.click();
+  await page.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true })
+    .waitFor({ state: "visible", timeout: 20000 });
+  assert.equal(rpcRequests.length, 1, "Exactly one real trip-start RPC must be sent.");
+  assert.match(rpcRequests[0].url, /start_trip_with_inspection/);
+  assert.equal(rpcRequests[0].payload.p_task_id, taskId);
+  assert.equal(rpcRequests[0].payload.p_driver_id, driverId);
+  assert.equal(rpcRequests[0].payload.p_vehicle_id, vehicleId);
+  const started = await waitFor("persisted active trip and pre-trip inspection", async () => {
+    const [trips, inspections, tasks, vehicles] = await Promise.all([
+      admin.from("trips").select("id,status,task_id,driver_id,vehicle_id,started_at,ended_at").eq("task_id", taskId),
+      admin.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,passed").eq("vehicle_id", vehicleId).eq("inspection_type", "pre_trip"),
+      admin.from("tasks").select("status").eq("id", taskId).single(),
+      admin.from("vehicles").select("status").eq("id", vehicleId).single()
+    ]);
+    for (const result of [trips, inspections, tasks, vehicles]) fail("Read persisted active lifecycle state", result.error);
+    return { trips: trips.data, inspections: inspections.data, task: tasks.data, vehicle: vehicles.data };
+  }, x => x.trips?.length === 1 && x.inspections?.length === 1 &&
+    x.task?.status === "in_progress" && x.vehicle?.status === "on_trip");
+  const trip = started.trips[0];
+  assert.equal(trip.status, "active");
+  assert.equal(trip.driver_id, driverId);
+  assert.equal(trip.vehicle_id, vehicleId);
+  assert.ok(trip.started_at);
+  assert.equal(trip.ended_at, null);
+  assert.equal(started.inspections[0].trip_id, trip.id);
+  assert.equal(started.inspections[0].passed, true);
+  const activePanel = page.locator(".fleet-panel").filter({
+    has: page.getByRole("heading", { name: "נסיעות פעילות" })
+  });
+  const activeCard = activePanel.locator(".task-card").filter({ hasText: taskTitle });
+  await activeCard.waitFor({ state: "visible", timeout: 15000 });
+  await activeCard.getByRole("button", { name: "סיום נסיעה" }).click();
+  await page.getByText("הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.", { exact: true })
+    .waitFor({ state: "visible", timeout: 20000 });
+  assert.equal(rpcRequests.length, 2, "Exactly one real trip-finish RPC must follow trip start.");
+  assert.match(rpcRequests[1].url, /finish_trip/);
+  assert.equal(rpcRequests[1].payload.p_trip_id, trip.id);
+  const finished = await waitFor("persisted completed trip, task and available vehicle", async () => {
+    const [trips, tasks, vehicles] = await Promise.all([
+      admin.from("trips").select("id,status,ended_at").eq("id", trip.id).single(),
+      admin.from("tasks").select("status").eq("id", taskId).single(),
+      admin.from("vehicles").select("status").eq("id", vehicleId).single()
+    ]);
+    for (const result of [trips, tasks, vehicles]) fail("Read persisted completed lifecycle state", result.error);
+    return { trip: trips.data, task: tasks.data, vehicle: vehicles.data };
+  }, x => x.trip?.status === "completed" && !!x.trip?.ended_at &&
+    x.task?.status === "completed" && x.vehicle?.status === "available");
+  assert.ok(finished.trip.ended_at);
+  assert.deepEqual(pageErrors, [], "Chromium must not report uncaught page errors.");
+  process.stdout.write("PASS: real Chromium trip start and finish against disposable local Supabase; persisted trip, inspection, task, driver and vehicle state verified.\n");
+  await context.close();
+}
+
+let testError;
+try {
+  await main();
+} catch (error) {
+  testError = error;
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (server && server.exitCode === null) {
+    server.kill("SIGTERM");
+    await Promise.race([
+      new Promise(resolve => server.once("exit", resolve)),
+      new Promise(resolve => setTimeout(resolve, 3000))
+    ]);
+    if (server.exitCode === null) server.kill("SIGKILL");
+  }
+  // The workflow always destroys the entire disposable local Supabase stack.
+  // No hosted project URL or credentials are accepted by this test.
+}
+if (testError) {
+  process.stderr.write("Local persisted trip lifecycle E2E failed: " + (testError.stack || testError.message) + "\n");
+  process.exitCode = 1;
+}
