@@ -100,3 +100,26 @@ A green existing hosted-Test Auth run or a rollback-only SQL test is not a subst
 - No `supabase db push`, hosted migration, merge, preview deployment, or production deployment.
 - No routing-provider activation or claim that restrictions are complete or routes are certified safe.
 - No relaxation of existing authorization, RLS, vehicle-compliance, checklist, or trip-state constraints.
+
+
+## Detailed fixture requirements confirmed by source inspection
+
+The existing hosted-Test fixture code provides a concrete dependency map, but its clients, project URL, cleanup behavior, and secrets must not be reused by the local suite:
+
+1. Create two synthetic Auth users in the local Auth service: a fleet owner and an assigned driver. Mark both with a new local-only fixture metadata marker and use random run-scoped emails/passwords. Sign in both through the local anon key and verify each access token with Auth `getUser`.
+2. Create a uniquely named fleet with the local service-role client. Confirm the existing owner-membership trigger creates the owner's `fleet_members` row with role `owner`.
+3. Insert the driver's `fleet_members` row with role `driver`, then an active `drivers` row tied to the driver's Auth user, with a future licence expiry.
+4. Insert one available vehicle. Upload a synthetic PDF to the local private `vehicle-registrations` bucket at `<fleet UUID>/<vehicle UUID>/<run-scoped filename>.pdf`.
+5. Set the synthetic vehicle's `test_due_at`, `insurance_due_at`, and `registration_due_at` to a future date, plus `registration_document_path` and `registration_document_uploaded_at`. Use the existing trusted `review_vehicle_registration` RPC with decision `verified`; require returned status `verified`.
+6. Insert an assigned task linked to that driver and vehicle, created by the owner. Use unique run-scoped task title and synthetic pickup/delivery addresses.
+7. The driver browser signs in through the normal homepage form, then navigates to `/tasks`. Existing source inspection confirms the page exposes the seven labelled checklist selects, the submit button `אישור בדיקה ופתיחת נסיעה`, and the active-trip action `סיום נסיעה`.
+
+## Important harness separation
+
+The existing `.github/tests/live-supabase-auth.integration.mjs` is a large hosted-Test security suite. It includes historical retained-fixture logic for an immutable delivery-proof record, a dedicated Test-project URL assertion, cleanup of previously marked Test users, and many unrelated shipment/Storage/Auth checks. It must not be imported or run in the local job. Extract only the generic browser sign-in pattern and the narrowly scoped fleet/driver/vehicle/task fixture logic into a new local-only module. Do not copy the historical IDs, retained-fixture allowlist, hosted project constant, or hosted cleanup routines.
+
+The local harness should own its entire disposable stack lifecycle. Since the database itself is destroyed at job end, cleanup must stop the local Supabase stack even on failure; no broad fleet/user deletion routine is needed to protect any hosted database. Still assert all fixture IDs belong to the current run and use only the local service-role key for setup and read-only post-action assertions.
+
+## Current gap after this inspection
+
+The browser scenario and fixture prerequisites are now mapped to existing app behavior and database contracts. A separate local-only fixture module, local Auth session login, Playwright lifecycle script, and workflow wiring still need implementation and a successful run. The existing hosted-Test simulation is not evidence of persisted lifecycle behavior.
