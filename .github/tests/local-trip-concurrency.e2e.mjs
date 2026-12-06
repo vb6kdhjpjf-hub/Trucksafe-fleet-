@@ -15,7 +15,7 @@ if (!["postgres:", "postgresql:"].includes(endpoint.protocol) ||
   throw new Error("Refusing concurrency test: only 127.0.0.1:55432/postgres disposable local DB is permitted.");
 }
 const clients = [new Client({ connectionString: raw, ssl: false }), new Client({ connectionString: raw, ssl: false })];
-const table = "trucksafe_race_probe_" + randomUUID().replaceAll("-", "");
+const table = "tsrace_" + randomUUID().replaceAll("-", "");
 const quoted = '"' + table + '"';
 let created = false;
 try {
@@ -27,10 +27,10 @@ try {
     task_id uuid,
     status text NOT NULL
   )`);
+  created = true;
   await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_driver_active ON public.${quoted}(driver_id) WHERE status='active'`);
   await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_vehicle_active ON public.${quoted}(vehicle_id) WHERE status='active'`);
   await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_task_active ON public.${quoted}(task_id) WHERE status='active' AND task_id IS NOT NULL`);
-  created = true;
   // Race the same active driver from two independent, already-open transactions.
   const driver = randomUUID();
   let readyCount = 0;
