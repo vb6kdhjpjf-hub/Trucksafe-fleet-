@@ -1,3 +1,9 @@
+# Review PR verification addendum — 6 December 2026
+
+The clean review snapshot PR [#29](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/pull/29) on `release/review-candidate-2026-12` passed all three jobs on current head `3fc31d26ec61a3b36f09788d81b1966dd26806bf` in [isolated validation run 47673574684](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/47673574684): `validate`, `database-integration`, and `auth-integration`. The Auth job was enabled for this PR with an exact same-repository head/base branch gate; workflow safety tests were updated to assert that gate. The identical candidate tree passed [local migration replay 47668886401](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/47668886401), including all 73 migrations and the local Chromium persisted trip lifecycle. PR #29 remains open and Draft. No merge, deployment, hosted Test schema migration, or Production change occurred. Physical iPhone/GPS/offline acceptance, authoritative restriction data, independent routing safety review, and Production migration reconciliation remain outstanding. Routing remains disabled.
+
+---
+
 # TruckSafe candidate verification — 6 December 2026
 
 ## Current result
@@ -16,7 +22,7 @@ The candidate branch `test/current-candidate-auth-e2e` has a green isolated veri
 - Rollback-only SQL integration suite passed against the dedicated Test project; disposable Auth fixtures were cleaned.
 - Live signed Test Auth and local HTTP authorization passed for owner, fleet manager, dispatcher, safety manager, driver, ambiguous multi-fleet, and unassigned identities.
 - Live authorization checks covered invalid tokens, immediate membership revocation, role demotion, forged user-metadata privilege claims, and cross-fleet access denial.
-- Local Supabase schema-only baseline restore and all 72 tracked migrations succeeded on a disposable local stack.
+- Local Supabase schema-only baseline restore and all 73 tracked migrations succeeded on a disposable local stack.
 - A real Chromium browser signed in as a synthetic driver, navigated to the assigned task, completed the seven-item pre-trip checklist, opened a trip through the real `start_trip_with_inspection` RPC, verified persisted trip/inspection/task/vehicle state, finished the trip through the real `finish_trip` RPC, and verified the persisted completed state.
 - The local Supabase stack was stopped after the run.
 
