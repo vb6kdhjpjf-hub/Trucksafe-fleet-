@@ -148,6 +148,33 @@ jobs:
           END $$;
           SQL
 
+      - name: Inspect local vehicle schema and registration-review dependencies
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          SELECT column_name, data_type, is_nullable, column_default
+          FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'vehicles'
+          ORDER BY ordinal_position;
+
+          SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS arguments,
+                 pg_get_functiondef(p.oid) AS definition
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'review_vehicle_registration';
+
+          SELECT t.tgname, pg_get_triggerdef(t.oid) AS trigger_definition,
+                 p.proname AS function_name, pg_get_functiondef(p.oid) AS function_definition
+          FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE n.nspname = 'public' AND c.relname = 'vehicles' AND NOT t.tgisinternal
+          ORDER BY t.tgname;
+          SQL
+
       - name: Smoke-test local Auth and private Storage API
         shell: bash
         run: |
