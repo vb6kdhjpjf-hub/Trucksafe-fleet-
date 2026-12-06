@@ -72,8 +72,8 @@ jobs:
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
-      - name: Start disposable local Postgres only
-        run: supabase db start
+      - name: Start disposable full local Supabase stack
+        run: supabase start
 
       - name: Restore schema-only baseline to local database
         env:
