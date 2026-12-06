@@ -1,0 +1,227 @@
+name: TruckSafe local Supabase full-stack bootstrap preflight
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/persisted-trip-browser-e2e
+    paths:
+      - ".github/workflows/local-supabase-bootstrap-preflight.yml"
+      - "supabase/**"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-local-supabase-bootstrap-preflight
+  cancel-in-progress: false
+
+jobs:
+  full-stack-bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out isolated candidate branch
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install locked application dependencies
+        run: npm ci
+
+      - name: Verify local-only inputs and schema baseline
+        shell: bash
+        env:
+          SCHEMA_ZIP_B64: ${{ secrets.TRUCKSAFE_SCHEMA_ZIP_B64 }}
+        run: |
+          set -euo pipefail
+          test -f supabase/config.toml
+          if [ -e .supabase/project-ref ]; then
+            echo "::error::A linked Supabase project reference is present; refusing to continue."
+            exit 1
+          fi
+          test -n "${SCHEMA_ZIP_B64}"
+          count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          test "$count" -eq 68
+          printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
+          unzip -t /tmp/trucksafe-schema-only.zip
+          unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
+          actual="$(sha256sum /tmp/schema.sql | cut -d ' ' -f1)"
+          test "$actual" = "cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838"
+          if grep -nE '^(COPY .* FROM stdin;|INSERT INTO )' /tmp/schema.sql; then
+            echo "::error::Unexpected data statements in schema-only baseline."
+            exit 1
+          fi
+          echo "Verified pinned schema-only baseline and 68 migrations."
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.3.0
+
+      - name: Hold migrations aside before starting the local stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/trucksafe-migrations
+          shopt -s nullglob
+          files=(supabase/migrations/*.sql)
+          test "${#files[@]}" -eq 68
+          mv "${files[@]}" /tmp/trucksafe-migrations/
+          mkdir -p supabase/migrations
+
+      - name: Start complete disposable local Supabase stack
+        run: supabase start
+
+      - name: Verify local endpoints and capture local-only credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase status --output env > /tmp/trucksafe-local.env
+          set -a
+          source /tmp/trucksafe-local.env
+          set +a
+          node --input-type=module <<'NODE'
+          const url = new URL(process.env.API_URL ?? "");
+          if (!["127.0.0.1", "localhost", "::1"].includes(url.hostname)) {
+            throw new Error("Refusing non-loopback Supabase API URL: " + url.hostname);
+          }
+          if (!process.env.ANON_KEY || !process.env.SERVICE_ROLE_KEY ||
+              process.env.ANON_KEY === process.env.SERVICE_ROLE_KEY) {
+            throw new Error("Local Supabase CLI did not provide distinct anon and service-role keys.");
+          }
+          console.log("Supabase API host is loopback; distinct local keys are present.");
+          NODE
+          {
+            echo "TRUCKSAFE_LOCAL_SUPABASE_URL=$API_URL"
+            echo "TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "TRUCKSAFE_LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore approved schema baseline into the full local stack
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 --single-transaction --file=/tmp/schema.sql
+
+      - name: Replay all tracked migrations against local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" -eq 68
+          supabase migration up
+          supabase migration list
+
+      - name: Verify private registration bucket and local schema
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$LOCAL_DB_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            migration_count integer;
+            bucket_public boolean;
+          BEGIN
+            SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
+            IF migration_count <> 68 THEN
+              RAISE EXCEPTION 'Expected 68 migrations, found %', migration_count;
+            END IF;
+            SELECT public INTO bucket_public
+            FROM storage.buckets WHERE id = 'vehicle-registrations';
+            IF bucket_public IS DISTINCT FROM false THEN
+              RAISE EXCEPTION 'vehicle-registrations bucket is missing or not private';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_policies
+              WHERE schemaname = 'storage' AND tablename = 'objects'
+            ) THEN
+              RAISE EXCEPTION 'Storage object policies are missing';
+            END IF;
+          END $$;
+          SQL
+
+      - name: Smoke-test local Auth and private Storage API
+        env:
+          LOCAL_SUPABASE_URL: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_URL }}
+          LOCAL_SUPABASE_ANON_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY }}
+          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { randomUUID } from "node:crypto";
+          import { createClient } from "@supabase/supabase-js";
+
+          const url = new URL(process.env.LOCAL_SUPABASE_URL ?? "");
+          assert.ok(["127.0.0.1", "localhost", "::1"].includes(url.hostname),
+            "Auth/Storage smoke test must target loopback only");
+          const anonKey = process.env.LOCAL_SUPABASE_ANON_KEY;
+          const serviceKey = process.env.LOCAL_SUPABASE_SERVICE_ROLE_KEY;
+          assert.ok(anonKey && serviceKey && anonKey !== serviceKey);
+
+          const admin = createClient(url.origin, serviceKey, {
+            auth: { autoRefreshToken: false, persistSession: false }
+          });
+          const runId = randomUUID();
+          const email = `local-bootstrap-${runId}@example.invalid`;
+          const password = `LocalOnly-${randomUUID()}-A9!`;
+          const objectPath = `bootstrap-smoke/${runId}.pdf`;
+          let userId;
+          let uploaded = false;
+
+          try {
+            const created = await admin.auth.admin.createUser({
+              email, password, email_confirm: true,
+              app_metadata: { trucksafe_local_bootstrap_smoke: true }
+            });
+            if (created.error) throw created.error;
+            userId = created.data.user.id;
+
+            const driverClient = createClient(url.origin, anonKey, {
+              auth: { autoRefreshToken: false, persistSession: false }
+            });
+            const signedIn = await driverClient.auth.signInWithPassword({ email, password });
+            if (signedIn.error) throw signedIn.error;
+            assert.equal(signedIn.data.user.id, userId);
+            const verified = await driverClient.auth.getUser(signedIn.data.session.access_token);
+            if (verified.error) throw verified.error;
+            assert.equal(verified.data.user.id, userId);
+
+            const bucket = await admin.storage.getBucket("vehicle-registrations");
+            if (bucket.error) throw bucket.error;
+            assert.equal(bucket.data.public, false, "registration bucket must remain private");
+
+            const put = await admin.storage.from("vehicle-registrations").upload(
+              objectPath, Buffer.from("%PDF-1.4\nTruckSafe local bootstrap smoke\n"),
+              { contentType: "application/pdf", upsert: false }
+            );
+            if (put.error) throw put.error;
+            uploaded = true;
+            const removed = await admin.storage.from("vehicle-registrations").remove([objectPath]);
+            if (removed.error) throw removed.error;
+            uploaded = false;
+
+            await driverClient.auth.signOut();
+            console.log("Local Auth create/sign-in/getUser and private Storage upload/remove passed.");
+          } finally {
+            if (uploaded) {
+              await admin.storage.from("vehicle-registrations").remove([objectPath]);
+            }
+            if (userId) {
+              const deleted = await admin.auth.admin.deleteUser(userId);
+              if (deleted.error) throw deleted.error;
+            }
+          }
+          NODE
+
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          fi
