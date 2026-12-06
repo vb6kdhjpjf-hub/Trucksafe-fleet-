@@ -349,9 +349,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
 
   .drivers-header-actions {
+    display: flex;
     flex: 1 1 100%;
+    width: 100%;
     min-width: 0;
     max-width: 100%;
+    grid-template-columns: none;
     justify-content: flex-start;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -365,6 +368,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .drivers-header-actions > .nav-link,
   .drivers-header-actions > .logout-btn {
     flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
     min-height: 44px;
     white-space: nowrap;
   }
