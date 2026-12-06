@@ -231,7 +231,9 @@ try {
   await page.getByText("התחברת בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
   await page.getByRole("link", { name: /משימות ונסיעות/ }).click();
   await page.waitForURL("**/tasks", { timeout: 30000 });
-  await page.locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("section.fleet-panel").filter({ hasText: "מעקב ועדכון נסיעות שהתחילו" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("section.fleet-panel").filter({ hasText: "יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("section.fleet-panel").filter({ hasText: "יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
 
   const taskCard = page.locator("article.task-card").filter({ hasText: taskTitle });
   await taskCard.getByRole("button", { name: /פתיחת נסיעה/ }).click();
