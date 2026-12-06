@@ -118,22 +118,40 @@ jobs:
           SQL
 
       - name: Export disposable local Supabase credentials for the browser harness
+        id: local-supabase
         shell: bash
         run: |
           set -euo pipefail
-          supabase status -o env > /tmp/trucksafe-local-supabase.env
+          status_file=/tmp/trucksafe-local-supabase.env
+          supabase status -o env > "$status_file"
+          # Log variable names only; never print local keys or tokens.
+          echo "Supabase CLI environment fields: $(cut -d= -f1 "$status_file" | tr '\n' ' ')"
           set -a
-          source /tmp/trucksafe-local-supabase.env
+          source "$status_file"
           set +a
-          # Supabase CLI 3.3.0 exports keys with -o env; the local API
-          # endpoint is fixed by this repository's disposable stack config.
-          test -n "${ANON_KEY:-}"
-          test -n "${SERVICE_ROLE_KEY:-}"
-          LOCAL_API_URL="http://127.0.0.1:54321"
+          local_api_url="${API_URL:-http://127.0.0.1:54321}"
+          anon_key="${ANON_KEY:-${PUBLISHABLE_KEY:-}}"
+          service_key="${SERVICE_ROLE_KEY:-${SECRET_KEY:-}}"
+          if [ "$local_api_url" != "http://127.0.0.1:54321" ]; then
+            echo "::error::Unexpected local Supabase API URL."
+            exit 1
+          fi
+          if [ -z "$anon_key" ]; then
+            echo "::error::Local Supabase status did not provide ANON_KEY or PUBLISHABLE_KEY."
+            exit 1
+          fi
+          if [ -z "$service_key" ]; then
+            echo "::error::Local Supabase status did not provide SERVICE_ROLE_KEY or SECRET_KEY."
+            exit 1
+          fi
+          if [ -z "${GITHUB_ENV:-}" ] || [ ! -w "$GITHUB_ENV" ]; then
+            echo "::error::GitHub Actions environment file is unavailable."
+            exit 1
+          fi
           {
-            echo "LOCAL_SUPABASE_URL=$LOCAL_API_URL"
-            echo "LOCAL_SUPABASE_ANON_KEY=$ANON_KEY"
-            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "LOCAL_SUPABASE_URL=$local_api_url"
+            echo "LOCAL_SUPABASE_ANON_KEY=$anon_key"
+            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$service_key"
           } >> "$GITHUB_ENV"
 
       - name: Install locked application dependencies
