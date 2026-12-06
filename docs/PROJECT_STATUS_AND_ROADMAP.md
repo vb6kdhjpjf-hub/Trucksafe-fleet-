@@ -1,6 +1,6 @@
 # TruckSafe Fleet V1 — Project Status and Roadmap
 
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-06
 Candidate branch: `test/current-candidate-auth-e2e`
 Related earlier pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
 Production release: **not approved**
@@ -12,6 +12,18 @@ This document is the working status record. It separates implemented software fr
 TruckSafe has a substantial fleet-management application and an isolated validation baseline. The truck-routing path is deliberately gated: passing software tests or receiving a route from a mapping provider does not establish that a route is safe for a particular truck in Israel.
 
 **Current release posture: development / controlled testing only. Do not use as an approved truck-navigation service.**
+
+## Candidate update — 6 December 2026
+
+The candidate branch has now passed the latest complete validation and local replay workflows on commit `dccd024543b88e8e2c5854e7d0632782c3929828`:
+
+- [Isolated validation 47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764): application validation/build, rollback-only database integration, and signed Test Auth/HTTP authorization all passed.
+- [Local migration replay 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787): schema-only baseline restore, all 72 tracked migrations, disposable local Supabase stack, production build, and real Chromium driver trip start/finish lifecycle passed with persisted state verification.
+- The mobile fleet-navigation regression was fixed by overriding the mobile header's prior Grid layout with a flex scroll container and keeping navigation items non-shrinking.
+
+A documentation-only follow-up commit has triggered fresh CI runs [47646754192](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754192) and [47646754253](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754253); at the time of this update, validation/build and rollback-only database jobs have passed, while signed Auth/HTTP and local Chromium replay jobs are still running. Do not treat those reruns as complete until GitHub reports success.
+
+This evidence supersedes older notes that described the isolated persisted browser trip lifecycle as still missing. It does not close physical iPhone acceptance, GPS permission/accuracy and stale-location testing, offline/intermittent-network recovery, authoritative Israeli restriction sourcing/licensing/freshness, independent routing safety review, Production migration provenance/reconciliation, Auth hardening, or release approval. Truck routing remains disabled. No merge, deployment, hosted Test schema migration, or Production mutation is authorized.
 
 ## Workstreams
 
