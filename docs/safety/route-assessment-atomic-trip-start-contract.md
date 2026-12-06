@@ -93,6 +93,19 @@ A material change to any of the following must invalidate all affected unconsume
 
 A route detour or recalculation is a new assessment, not an update to the old geometry. Route freshness and restriction-catalogue freshness are separate clocks.
 
+## Initial repository inventory — 6 December 2026
+
+The first read-only pass found the following current application boundaries:
+
+- The only visible application call to `start_trip_with_inspection` is `app/tasks/page.js` in `confirmPreTrip()`; it currently sends fleet, task, assigned driver, assigned vehicle, addresses and checklist only. It sends no route-assessment ID or idempotency key.
+- The same page calls `finish_trip` in `endTrip()`. No direct application-side insert into `public.trips` was found in the inspected task/dashboard/driver pages; the local persisted-browser E2E also asserts the real start/finish RPC calls.
+- The task page cancellation flow performs a client-side read for `planned` or `active` trips before updating the task. This read is not atomic; the database guard migration `20261130220000_prevent_task_cancellation_during_trip.sql` must remain the authoritative protection and must be included in race tests.
+- The driver page checks for `planned` or `active` trips before changing a driver's availability. The database driver-state guard and all other driver/vehicle/task assignment/status triggers still need a complete writer/trigger inventory before lock-order changes.
+- `planned` trips are queried by cancellation and driver-availability UI paths, but the inspected `start_trip_with_inspection` creates `active` trips directly. The active-only unique indexes do not enforce uniqueness for `planned` rows. The business meaning and any external/legacy producer of planned trips remain to be confirmed.
+- `.github/tests/active-trip-uniqueness-e2e.sql` verifies the three partial unique indexes and existing active-driver uniqueness, but it does not exercise two-session concurrent inserts/starts, planned-trip uniqueness, concurrent task cancellation, or a start/finish/assignment deadlock matrix.
+
+This is a scoped first-pass inventory, not a claim that every writer has been found. Before implementation, finish scanning all migrations, triggers, RPCs, SQL test helpers, and any external integrations that can create or mutate trips, assignments, drivers, vehicles, or tasks. In particular, review the deferred constraint-trigger lock acquisition and every trigger function called by the listed updates. No migration should be generated until that inventory and the global lock graph are complete.
+
 ## Required verification before any implementation is considered complete
 
 ### SQL rollback-only integration
