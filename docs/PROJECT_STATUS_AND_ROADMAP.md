@@ -25,6 +25,13 @@ A documentation-only follow-up commit has triggered fresh CI runs [47646754192](
 
 This evidence supersedes older notes that described the isolated persisted browser trip lifecycle as still missing. It does not close physical iPhone acceptance, GPS permission/accuracy and stale-location testing, offline/intermittent-network recovery, authoritative Israeli restriction sourcing/licensing/freshness, independent routing safety review, Production migration provenance/reconciliation, Auth hardening, or release approval. Truck routing remains disabled. No merge, deployment, hosted Test schema migration, or Production mutation is authorized.
 
+
+## Important route-to-trip integration boundary
+
+The truck-route API has independent fail-closed provider and restriction-coverage gates, but the current pre-trip UI calls `start_trip_with_inspection` directly. The RPC does not receive a route-assessment ID, route geometry/restriction snapshot, measured trip weights, or a binding between the assessed vehicle profile and the trip. Therefore, **a trip can currently be started without a route assessment**. This is acceptable only while TruckSafe is presented as fleet-management/pre-trip software and not as an approved truck-navigation or route-clearance service. It must not be described as proving that every dispatched trip has been checked for bridges, height/weight limits, time windows, or other route restrictions.
+
+Before route assessment becomes a trip-start prerequisite, implement the separately documented atomic route-assessment/start/finish contract: immutable assessment snapshot and expiry, exact vehicle/trailer/weight binding, single-use/idempotent consumption, fail-closed behavior, and paired concurrency/deadlock tests for trip start/finish. First establish a repository-pinned Supabase CLI/configuration and disposable local-only workflow; then inventory every trip-start caller and review the lock protocol. Do not create or apply a migration until those prerequisites and rollback-only tests are ready. No hosted Test or Production schema changes are authorized by this note.
+
 ## Workstreams
 
 | Workstream | Current status | Evidence / remaining gate |
