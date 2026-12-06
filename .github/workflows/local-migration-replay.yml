@@ -134,10 +134,13 @@ jobs:
           WHERE p.proname = 'has_fleet_role'
           ORDER BY n.nspname;
           SELECT n.nspname AS schema_name, p.proname,
-                 left(p.prosrc, 5000) AS function_source_excerpt
+                 pg_get_function_identity_arguments(p.oid) AS arguments,
+                 p.proconfig AS function_settings,
+                 pg_get_functiondef(p.oid) AS function_definition
           FROM pg_proc p
           JOIN pg_namespace n ON n.oid = p.pronamespace
-          WHERE p.prosrc ILIKE '%has_fleet_role%'
+          WHERE (n.nspname = 'private' AND p.proname IN ('has_fleet_role', 'is_fleet_member'))
+             OR (n.nspname = 'public' AND p.proname IN ('start_trip_with_inspection', 'finish_trip'))
           ORDER BY n.nspname, p.proname;
           SELECT schemaname, tablename, policyname, qual, with_check
           FROM pg_policies
