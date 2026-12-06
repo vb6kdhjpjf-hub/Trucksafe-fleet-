@@ -171,3 +171,10 @@ Candidate-only migration `20261206100000_reconcile_vehicle_routing_profile_schem
 The next local full-stack run is pending as [47631284390](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47631284390). The migration-only run for the same commit was cancelled during rapid successive pushes and will be rerun after the active workflow settles. No hosted Test or Production project was changed. No merge, deployment, provider activation, or release approval occurred.
 
 **Current disposition remains not release-ready.** Full persisted browser start/reload/finish/reload evidence is still outstanding; the new schema migration must first pass isolated replay and then the complete local Chromium lifecycle.
+
+
+## Legacy driver trigger helper qualification — 6 December 2026
+
+The next real Chromium run reached the actual `start_trip_with_inspection` RPC, which returned PostgreSQL 42883: `function public.has_fleet_role(uuid, text[]) does not exist`. Inspection of the replayed local database established the root cause: the role helper exists as `private.has_fleet_role(uuid, text[])`, and RLS policies correctly use that private helper, but the two legacy trigger functions `public.guard_driver_task_update()` and `public.guard_driver_trip_update()` still call `public.has_fleet_role(...)`. The task-update trigger runs as the start RPC changes the task status, so the stale qualification blocks trip start before a trip row is created.
+
+Candidate-only migration `20261206120000_rebind_driver_update_guards_to_private_role_helper.sql` preserves each full trigger-function definition and changes only the helper's schema qualification. It fails closed unless the private helper exists and exactly two legacy trigger functions are repaired. Local CI now expects 70 migrations and asserts that neither trigger retains the stale public-qualified call. The next full-stack Chromium run must verify the real trip lifecycle again. No hosted Test or Production database was touched; no deployment or merge occurred.
