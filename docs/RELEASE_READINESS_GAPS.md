@@ -14,6 +14,13 @@ The latest completed candidate run is [46826774507](https://github.com/vb6kdhjpj
 
 The live Storage assertions also cover both sides of the delivery-proof cleanup rule. A driver-owned signature and owner-owned photo are referenced by an immutable synthetic proof; the actual uploader cannot delete their referenced file, while each user can remove only their own unreferenced upload and cross-user deletion is denied. Temporary objects are removed by exact path.
 
+
+## Follow-up validation — 6 December 2026 (validation run 47627278071; local migration replay run 47627278044)
+
+The documentation follow-up commit `2ba9643b6303f01951d109e8d0b75e3e94e878c9` was validated successfully. Isolated validation run [47627278071](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47627278071) completed with all three jobs green: application validation/build/smoke, rollback-only database integration, and signed Test Auth/Chromium integration. Local migration replay run [47627278044](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47627278044) also completed successfully: the schema-only baseline checksum matched, all 68 tracked migrations were applied to the disposable local Supabase/PostgreSQL stack, and the resulting migration history was verified at exactly 68 entries. The local stack was stopped afterward.
+
+This confirms the schema baseline and complete tracked migration chain can be restored locally. It does **not** close the persisted browser trip lifecycle gap: the Chromium success path still intercepts trip-start/finish writes and simulates reads. The next required work is a separate local-only browser harness that runs the app against the disposable local Supabase stack and verifies persisted trip, inspection, task, driver, and vehicle state after start and finish. No hosted Test schema/data, Production, merge, or deployment was changed. **Not release-ready.**
+
 ## Test-project state
 
 The hosted Supabase Test project now has 25 public tables, with RLS enabled on all 25. Catalog review reports 48 authenticated public-table policies and no `anon` public-table policies. The private `delivery-proof-private` bucket is Test-only, limited to PNG/JPEG/WebP and 10 MiB per object. Test health advisor is clean; performance advisor reports 37 unused-index INFO notices and no unindexed-FK findings. Unused indexes were not removed without query-plan evidence.
