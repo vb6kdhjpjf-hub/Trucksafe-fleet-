@@ -1,6 +1,12 @@
 # TruckSafe Fleet validation guide
 
-## Current validation layers
+
+
+## Latest verification — 6 December 2026
+
+The current candidate now passes the full isolated trip lifecycle; this supersedes older historical notes below that said the browser lifecycle was skipped. Local migration replay [47643441067](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47643441067) passed all 72 migrations, production build, and real Chromium trip start/finish with persisted state verified against disposable local Supabase. Isolated validation [47643466097](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47643466097) passed all three jobs: 261 core tests, zero reported production dependency vulnerabilities, build and smoke tests, rollback-only SQL integration, and live signed Test Auth/local HTTP authorization. No merge, deployment, hosted Test schema migration, or Production change occurred.
+
+The latest evidence is summarized in [the current candidate verification report](./verification/2026-12-06-current-candidate-verification.md). These results do not approve truck routing or Production release.
 
 Latest completed run: [46826774507](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46826774507) — all three jobs passed. Application tests/build/smoke, rollback-only database integration, and live signed Test Auth/local HTTP authorization are green. The full browser trip lifecycle remains explicitly skipped pending safe isolated validation of the candidate task-based vehicle guard. The successful signed/photo delivery-proof UI path was separately covered in [run 46814491187](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187) with write endpoints intercepted. No hosted migration, merge, or deployment occurred.
 
