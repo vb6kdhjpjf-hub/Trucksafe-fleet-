@@ -157,7 +157,7 @@ try {
   uploaded = true;
 
   const uploadedAt = new Date().toISOString();
-  const compliance = await admin.from("vehicles").update({
+  const compliance = await ownerClient.from("vehicles").update({
     test_due_at: "2099-12-31",
     insurance_due_at: "2099-12-31",
     registration_due_at: "2099-12-31",
