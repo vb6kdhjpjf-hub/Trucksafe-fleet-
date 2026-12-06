@@ -48,6 +48,17 @@ test("database integration explicitly rejects the exact Production project ref",
   assert.doesNotMatch(validation, /jqebxlhhffwiebijiugx/);
 });
 
+test("database integration Test secrets are restricted to trusted candidate events", () => {
+  const databaseJob = validation.slice(validation.indexOf("  database-integration:"), validation.indexOf("  auth-integration:"));
+  assert.ok(databaseJob.includes("github.event_name == 'push'"));
+  assert.ok(databaseJob.includes("github.event_name == 'pull_request'"));
+  assert.ok(databaseJob.includes("github.event.pull_request.head.repo.full_name == github.repository"));
+  assert.ok(databaseJob.includes("github.event.pull_request.head.ref == 'release/review-candidate-2026-12'"));
+  assert.ok(databaseJob.includes("github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1'"));
+  assert.ok(databaseJob.includes("github.event_name == 'workflow_dispatch'"));
+  assert.ok(databaseJob.includes("inputs.confirm_test_auth == true"));
+});
+
 
 test("live Test Auth credentials are restricted to the trusted candidate pull_request", () => {
   const authJob = validation.slice(validation.indexOf("  auth-integration:"));
