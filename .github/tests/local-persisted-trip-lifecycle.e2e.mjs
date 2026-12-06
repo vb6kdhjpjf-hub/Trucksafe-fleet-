@@ -246,6 +246,80 @@ async function main() {
   assert.ok(finished.trip.ended_at);
   assert.deepEqual(pageErrors, [], "Chromium must not report uncaught page errors.");
 
+
+  // Exercise the real start/finish RPCs concurrently against the same driver
+  // and vehicle. Both operations must serialize on task -> driver -> vehicle;
+  // this is a local disposable-DB regression, not hosted Test/Production.
+  const raceChecklist = Object.fromEntries(items.map(item => [item, true]));
+  async function createRaceTask(label) {
+    const result = await admin.from("tasks").insert({
+      fleet_id: fleetId,
+      title: "TruckSafe local concurrency " + label + " " + runId.slice(0, 8),
+      assigned_driver_id: driverId,
+      assigned_vehicle_id: vehicleId,
+      status: "assigned",
+      created_by: userId
+    }).select("id").single();
+    fail("Create local concurrency task " + label, result.error);
+    return result.data.id;
+  }
+  const raceFinishTaskId = await createRaceTask("finish");
+  const raceStartTaskId = await createRaceTask("start");
+  const raceSeed = await ownerSession.rpc("start_trip_with_inspection", {
+    p_fleet_id: fleetId,
+    p_task_id: raceFinishTaskId,
+    p_driver_id: driverId,
+    p_vehicle_id: vehicleId,
+    p_origin_address: "Local concurrency origin",
+    p_destination_address: "Local concurrency destination",
+    p_checklist: raceChecklist
+  });
+  fail("Seed active trip for concurrent finish/start test", raceSeed.error);
+  assert.ok(raceSeed.data, "Concurrency seed trip must be created.");
+
+  const [raceFinish, raceStart] = await Promise.all([
+    ownerSession.rpc("finish_trip", {
+      p_fleet_id: fleetId,
+      p_trip_id: raceSeed.data
+    }),
+    ownerSession.rpc("start_trip_with_inspection", {
+      p_fleet_id: fleetId,
+      p_task_id: raceStartTaskId,
+      p_driver_id: driverId,
+      p_vehicle_id: vehicleId,
+      p_origin_address: "Local concurrent origin",
+      p_destination_address: "Local concurrent destination",
+      p_checklist: raceChecklist
+    })
+  ]);
+  fail("Concurrent finish_trip RPC", raceFinish.error);
+  if (raceStart.error) {
+    assert.notEqual(raceStart.error.code, "40P01", "Concurrent start/finish must not deadlock.");
+    assert.doesNotMatch(raceStart.error.message || "", /deadlock detected|40P01/i,
+      "Concurrent start/finish must not report a deadlock.");
+    assert.match(raceStart.error.message || "",
+      /הרכב אינו זמין לנסיעה|כבר קיימת נסיעה פעילה לרכב זה/,
+      "A rejected concurrent start must be rejected only because finish had not yet released the vehicle.");
+  }
+
+  const [raceTrips, raceTasks, raceVehicle] = await Promise.all([
+    admin.from("trips").select("id,status,task_id,driver_id,vehicle_id").in("task_id", [raceFinishTaskId, raceStartTaskId]),
+    admin.from("tasks").select("id,status").in("id", [raceFinishTaskId, raceStartTaskId]),
+    admin.from("vehicles").select("status").eq("id", vehicleId).single()
+  ]);
+  for (const result of [raceTrips, raceTasks, raceVehicle]) fail("Read concurrent trip lifecycle state", result.error);
+  const finishedSeed = raceTrips.data.find(row => row.id === raceSeed.data);
+  assert.equal(finishedSeed?.status, "completed", "The finishing trip must be completed exactly once.");
+  const activeRaceTrips = raceTrips.data.filter(row => row.status === "active");
+  assert.equal(activeRaceTrips.length, raceStart.error ? 0 : 1,
+    "Concurrent operations must leave either no active trip or exactly the newly started trip.");
+  const startTaskState = raceTasks.data.find(row => row.id === raceStartTaskId)?.status;
+  assert.equal(startTaskState, raceStart.error ? "assigned" : "in_progress",
+    "The second task must change state only if its trip was created.");
+  assert.equal(raceVehicle.data.status, raceStart.error ? "available" : "on_trip",
+    "Vehicle status must match the persisted active-trip state.");
+  process.stdout.write("PASS: concurrent real finish_trip/start_trip_with_inspection RPCs serialized without deadlock; persisted trip, task and vehicle states remained consistent.\n");
+
   // Verify the fleet owner's real dashboard navigation at an iPhone-sized viewport.
   const mobileContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
