@@ -186,6 +186,19 @@ jobs:
           WHERE p.proname IN ('has_fleet_role', 'start_trip_with_inspection')
              OR p.prosrc ILIKE '%has_fleet_role%'
           ORDER BY n.nspname, p.proname, arguments;
+
+          SELECT schemaname, tablename, policyname, roles, cmd, qual, with_check
+          FROM pg_policies
+          WHERE coalesce(qual, '') ILIKE '%has_fleet_role%'
+             OR coalesce(with_check, '') ILIKE '%has_fleet_role%'
+          ORDER BY schemaname, tablename, policyname;
+
+          SELECT n.nspname AS schema_name, p.proname AS function_name,
+                 pg_get_function_identity_arguments(p.oid) AS arguments,
+                 pg_get_function_result(p.oid) AS return_type
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.proname ILIKE '%fleet%role%' OR p.proname ILIKE '%has%role%'
+          ORDER BY n.nspname, p.proname;
           SQL
 
       - name: Smoke-test local Auth and private Storage API
