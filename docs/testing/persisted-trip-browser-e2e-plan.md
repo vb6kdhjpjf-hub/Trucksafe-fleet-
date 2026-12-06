@@ -39,6 +39,13 @@ Create through local database/API:
 
 Use the existing fixture requirements from the current Auth integration as a reference, but do not copy its hosted-Test cleanup routine or its legacy retained-fixture exception into this local-only runner.
 
+## Application behavior confirmed by source inspection
+
+- The UI route is `app/tasks/page.js`; the page calls `supabase.rpc("start_trip_with_inspection", ...)` and `supabase.rpc("finish_trip", ...)` directly.
+- After either operation, the page calls `loadWorkspace`, which re-reads `tasks`, `drivers`, `vehicles`, `trips`, and `inspections` from Supabase. The persisted test must assert those actual requests and the database rows, not synthesize their responses.
+- The driver task card opens the checklist; the submit control is named `אישור בדיקה ופתיחת נסיעה`; the active trip action is `סיום נסיעה`. The current success message strings are `בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.` and `הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.`.
+- Existing Test fixture setup confirms the minimum data dependencies: a confirmed Auth user, fleet membership, active driver with a future licence expiry, available vehicle, uploaded registration document, trusted `review_vehicle_registration` approval, and assigned task. These requirements must be reproduced only in the local disposable stack.
+
 ## Browser lifecycle assertions
 
 Use Chromium against the locally hosted Next.js app and the driver's real local Auth session. Navigate to `/tasks`.
