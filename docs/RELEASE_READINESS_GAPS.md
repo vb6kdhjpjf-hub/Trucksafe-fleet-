@@ -4,6 +4,16 @@ Updated: 2026-12-06
 
 This is a verification register, not a release approval. The application remains unmerged and undeployed. Production must remain unchanged until the separate migration, routing-safety, and release gates below are accepted.
 
+## Latest superseding verification — 6 December 2026
+
+The previous dated notes in this register are historical snapshots. The full browser trip lifecycle is **no longer skipped**: the current candidate passes it in a real Chromium browser against a disposable local Supabase stack. See [local migration replay run 47643441067](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47643441067) and [isolated validation run 47643466097](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47643466097).
+
+The replay restored the schema-only baseline, applied all 72 tracked migrations locally, built the app, signed in a synthetic driver, completed all seven pre-trip checks, started a trip using the real RPC, verified persisted trip/inspection/task/vehicle state, finished the trip using the real RPC, and verified the persisted final state. The separate validation run passed application validation/build/smoke, 261 core tests, production dependency audit (zero reported vulnerabilities), rollback-only database integration, and live signed Test Auth/local HTTP authorization.
+
+The correction is migration `20261206130000_fix_driver_update_guard_helper_schema.sql`: the driver task/trip update triggers now reference the existing `private.has_fleet_role` helper rather than the nonexistent `public.has_fleet_role`. Existing authorization checks and allowed state transitions were retained.
+
+No merge, deployment, hosted Test schema migration, or Production change occurred. Truck routing remains disabled and this result is not a Production release or road-safety approval. The remaining gates listed below still apply.
+
 ## Verified on the current candidate code
 
 The latest completed candidate run is [46826774507](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/46826774507) on `test/current-candidate-auth-e2e`; all three jobs passed: application validation/build/smoke tests, rollback-only database integration, and live signed Test Auth plus local HTTP authorization. The application suite passed 261 tests with zero failures or skips and the dependency audit found zero vulnerabilities. The Chromium suite still explicitly skips the full browser trip lifecycle because the hosted Test project's vehicle guard has not been updated with the candidate task-assignment authorization migration. A separate earlier candidate run, [46814491187](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/46814491187), passed the signed delivery-proof UI sequence using intercepted write endpoints; actual Storage authorization and immutable-document issuance are covered separately by live Storage and rollback-only SQL tests.
