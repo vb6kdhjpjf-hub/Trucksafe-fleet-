@@ -18,6 +18,14 @@ The existing hosted-Test browser test must remain non-mutating. Do not remove it
 6. Build the Next.js app with the local Supabase URL and local anon key; start it on loopback. Playwright must use a real signed local Auth session.
 7. Stop the local Supabase stack in an unconditional cleanup step, including when a preceding step fails.
 
+## Current implementation inventory
+
+The existing UI is in `app/tasks/page.js` (route `/tasks`). It already uses the real Supabase client for `start_trip_with_inspection` and `finish_trip`; after each RPC it calls `loadWorkspace`, which reads tasks, drivers, vehicles, trips, and inspections again. This means the persisted browser test can exercise the existing UI without adding a test-only API or changing application behavior.
+
+The current hosted-Test Chromium scenario is explicitly simulated in `.github/tests/live-supabase-auth.integration.mjs`: it fulfills both lifecycle RPC requests and patches task, vehicle, trip, and inspection reads. Keep that scenario as a non-mutating UI contract test. The new local scenario should not install any route handlers for these endpoints.
+
+The candidate migration `supabase/migrations/20261201130000_allow_assigned_task_driver_vehicle_status_transition.sql` is required for the task-assigned driver's vehicle status transition. The current local migration replay workflow verifies 68 tracked migrations against the pinned schema-only baseline (SHA-256 `cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838`). The new branch is configured to run that same local-only replay before any browser harness is added.
+
 ## Fixture design
 
 Create exactly one run-scoped synthetic owner and one run-scoped synthetic driver through local Auth Admin. Use random UUIDs and a unique run marker in the fleet name, task title, and vehicle registration. Never use real names, emails, registration numbers, or customer data.
