@@ -205,6 +205,13 @@ try {
   const page = await context.newPage();
   const rpcCalls = { start_trip_with_inspection: [], finish_trip: [] };
   const nonLocalPostgrestRequests = [];
+  const lifecycleRpcResponses = [];
+  page.on("response", async response => {
+    if (!response.url().includes("/rest/v1/rpc/start_trip_with_inspection")) return;
+    let body = "";
+    try { body = await response.text(); } catch {}
+    lifecycleRpcResponses.push({ status: response.status(), body });
+  });
   page.on("request", request => {
     const parsed = new URL(request.url());
     if (parsed.hostname !== new URL(url).hostname || parsed.port !== new URL(url).port) return;
@@ -243,7 +250,20 @@ try {
   for (const label of checklistLabels) await page.getByLabel(label, { exact: true }).selectOption("ok");
   assert.equal(await checklistButton.isDisabled(), false, "start should enable only after all seven answers");
   await checklistButton.click();
-  await page.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
+  try {
+    await page.getByText("בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
+  } catch (error) {
+    const visibleMessages = await page.locator(".auth-message").allTextContents().catch(() => []);
+    const rpcRows = await admin.from("trips").select("id,status,task_id,driver_id,vehicle_id").eq("task_id", taskId);
+    throw new Error([
+      "Browser did not confirm trip start.",
+      `Visible messages: ${JSON.stringify(visibleMessages)}`,
+      `Start RPC responses: ${JSON.stringify(lifecycleRpcResponses)}`,
+      `Persisted trips for fixture task: ${JSON.stringify(rpcRows.data ?? rpcRows.error?.message)}`,
+      `Start RPC request count: ${rpcCalls.start_trip_with_inspection.length}`,
+      error.message
+    ].join("\\n"));
+  }
   assert.equal(rpcCalls.start_trip_with_inspection.length, 1, "browser must call the real start RPC exactly once");
   assert.equal(rpcCalls.finish_trip.length, 0);
   assert.deepEqual(nonLocalPostgrestRequests, [], "browser must not contact a hosted PostgREST endpoint");
