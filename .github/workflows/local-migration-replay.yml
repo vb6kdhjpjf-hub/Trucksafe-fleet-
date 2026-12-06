@@ -39,7 +39,7 @@ jobs:
             exit 1
           fi
           migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$migration_count" -eq 68
+          test "$migration_count" -eq 69
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
@@ -69,7 +69,7 @@ jobs:
           mkdir -p /tmp/trucksafe-migrations
           shopt -s nullglob
           files=(supabase/migrations/*.sql)
-          test "${#files[@]}" -eq 68
+          test "${#files[@]}" -eq 69
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
@@ -89,7 +89,7 @@ jobs:
           mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
           count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           echo "Tracked migration files: $count"
-          test "$count" -eq 68
+          test "$count" -eq 69
           supabase migration up
           supabase migration list
 
@@ -103,8 +103,8 @@ jobs:
           DECLARE migration_count integer;
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
-            IF migration_count <> 68 THEN
-              RAISE EXCEPTION 'Expected 68 applied migrations, found %', migration_count;
+            IF migration_count <> 69 THEN
+              RAISE EXCEPTION 'Expected 69 applied migrations, found %', migration_count;
             END IF;
             IF to_regclass('public.road_restrictions') IS NULL THEN
               RAISE EXCEPTION 'public.road_restrictions missing after replay';
