@@ -2,6 +2,9 @@ name: TruckSafe isolated local migration replay
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - test/current-candidate-auth-e2e
 
 permissions:
   contents: read
