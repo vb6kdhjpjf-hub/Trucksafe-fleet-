@@ -1,3 +1,18 @@
+## Follow-up security review — PR #29 candidate head (6 December 2026)
+
+Read-only review was performed against candidate head `185ae2c029451fa7752c2f579177840f09144c80` and the dedicated hosted Test project (project ref is intentionally omitted from this document).
+
+- Candidate CI [run 47682046008](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47682046008) completed successfully.
+- Catalog inspection: all 25 public tables have RLS enabled; no public table grants were found for the `anon` role; no public `SECURITY DEFINER` function had EXECUTE for `anon` or `PUBLIC`.
+- Test Security Advisor reports 10 public `SECURITY DEFINER` RPCs executable by `authenticated`. Manual function-definition review found pinned empty search paths and explicit `auth.uid()` plus fleet-role/membership/assigned-driver checks as applicable. These are privileged API boundaries and remain intentional; do not remove authenticated EXECUTE solely to silence the generic advisor. Keep reviewing them when RPC bodies or ACLs change.
+- Advisor also reports leaked-password protection disabled. It was not toggled because the complete browser password-reset/recovery regression is not yet established and no Auth settings mutation is authorized in this audit. Treat this as a security-hardening release gate; enable after sign-in/reset/recovery tests.
+- The info-level RLS-without-policy finding concerns the private idempotency table; it is intentionally private-schema and accessed through guarded definer RPCs, not a public client table policy.
+- The Test advisor's findings are not a Production scan and do not establish Production configuration. No Test schema, Auth setting, or Production resource was changed.
+
+Disposition remains **not release-ready**. PR #29 remains Draft/open; routing remains disabled; no merge or deployment occurred.
+
+---
+
 # Review PR verification addendum — 6 December 2026
 
 The clean review snapshot PR [#29](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/pull/29) on `release/review-candidate-2026-12` passed all three jobs on current head `3fc31d26ec61a3b36f09788d81b1966dd26806bf` in [isolated validation run 47673574684](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/47673574684): `validate`, `database-integration`, and `auth-integration`. The Auth job was enabled for this PR with an exact same-repository head/base branch gate; workflow safety tests were updated to assert that gate. The identical candidate tree passed [local migration replay 47668886401](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/47668886401), including all 73 migrations and the local Chromium persisted trip lifecycle. PR #29 remains open and Draft. No merge, deployment, hosted Test schema migration, or Production change occurred. Physical iPhone/GPS/offline acceptance, authoritative restriction data, independent routing safety review, and Production migration reconciliation remain outstanding. Routing remains disabled.
