@@ -49,13 +49,16 @@ test("database integration explicitly rejects the exact Production project ref",
 });
 
 
-test("live Test Auth credentials are isolated from pull_request execution", () => {
+test("live Test Auth credentials are restricted to the trusted candidate pull_request", () => {
   const authJob = validation.slice(validation.indexOf("  auth-integration:"));
   assert.ok(authJob.includes("github.event_name == 'push'"));
   assert.ok(authJob.includes("refs/heads/test/isolated-e2e-ci"));
   assert.ok(authJob.includes("github.event_name == 'workflow_dispatch'"));
   assert.ok(authJob.includes("inputs.confirm_test_auth == true"));
-  assert.ok(!authJob.includes("github.event_name == 'pull_request'"));
+  assert.ok(authJob.includes("github.event_name == 'pull_request'"));
+  assert.ok(authJob.includes("github.event.pull_request.head.repo.full_name == github.repository"));
+  assert.ok(authJob.includes("github.event.pull_request.head.ref == 'release/review-candidate-2026-12'"));
+  assert.ok(authJob.includes("github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1'"));
   assert.ok(liveAuth.includes("parsed.hostname !== `${TEST_PROJECT_REF}.supabase.co`"));
   assert.ok(liveAuth.includes("parsed.hostname !== `${TEST_PROJECT_REF}.supabase.co`"));
   assert.ok(liveAuth.includes("const TEST_PROJECT_REF = \"yxxrgblpqzhnnyojbwcr\";"));
@@ -101,14 +104,17 @@ test("GitHub workflow actions use maintained Node 24-compatible releases", () =>
 });
 
 
-test("workflow config triggers validation for routing integration pull requests", () => {
+test("workflow config triggers validation for routing integration pull requests and gates live Auth to the trusted candidate", () => {
   const pullRequestBranches = validation.split("  pull_request:")[1]?.split("  workflow_dispatch:")[0] ?? "";
   assert.ok(pullRequestBranches.includes("- fix/physical-clearance-routing-gate"));
   assert.ok(pullRequestBranches.includes("- docs/route-assessment-atomic-trip-start"));
   const pushBranches = validation.split("  push:")[1]?.split("  pull_request:")[0] ?? "";
   assert.ok(pushBranches.includes("- chore/reproducible-supabase-local-env"));
   const authJob = validation.slice(validation.indexOf("  auth-integration:"));
-  assert.ok(!authJob.includes("github.event_name == 'pull_request'"));
+  assert.ok(authJob.includes("github.event_name == 'pull_request'"));
+  assert.ok(authJob.includes("github.event.pull_request.head.repo.full_name == github.repository"));
+  assert.ok(authJob.includes("github.event.pull_request.head.ref == 'release/review-candidate-2026-12'"));
+  assert.ok(authJob.includes("github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1'"));
 });
 
 
