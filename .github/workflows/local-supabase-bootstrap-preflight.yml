@@ -49,7 +49,7 @@ jobs:
           fi
           test -n "${SCHEMA_ZIP_B64}"
           count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$count" -eq 68
+          test "$count" -eq 69
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
@@ -73,7 +73,7 @@ jobs:
           mkdir -p /tmp/trucksafe-migrations
           shopt -s nullglob
           files=(supabase/migrations/*.sql)
-          test "${#files[@]}" -eq 68
+          test "${#files[@]}" -eq 69
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
-          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" -eq 68
+          test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')" -eq 69
           supabase migration up
           supabase migration list
 
@@ -132,10 +132,13 @@ jobs:
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
             IF migration_count <> 68 THEN
-              RAISE EXCEPTION 'Expected 68 migrations, found %', migration_count;
+              RAISE EXCEPTION 'Expected 69 migrations, found %', migration_count;
             END IF;
             SELECT public INTO bucket_public
             FROM storage.buckets WHERE id = 'vehicle-registrations';
+            IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name IN ('is_demo','routing_vehicle_type','height_cm','width_cm','length_cm','axle_count','trailer_count','weight_per_axle_kg')) <> 8 THEN
+              RAISE EXCEPTION 'Vehicle routing-profile columns are incomplete after replay';
+            END IF;
             IF bucket_public IS DISTINCT FROM false THEN
               RAISE EXCEPTION 'vehicle-registrations bucket is missing or not private';
             END IF;
