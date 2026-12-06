@@ -149,3 +149,14 @@ Before wiring the lifecycle job, establish a reproducible local full-stack boots
 - Run a small local Auth+Storage smoke test first; only after that succeeds should the Chromium lifecycle scenario be enabled.
 
 This bootstrap compatibility check is currently the first implementation gate. A green database-only replay is not evidence that local Auth or Storage works, and the browser lifecycle job must not be marked green by silently skipping those dependencies.
+
+
+## Implementation status — 2026-12-06
+
+The first implementation of the separate local-only Chromium lifecycle harness is now present in `.github/tests/local-persisted-trip-lifecycle.e2e.mjs`. The full-stack workflow now installs a pinned Playwright runtime, builds the app with only locally generated Supabase values, starts Next.js on loopback, and runs the browser scenario against the disposable local stack.
+
+The fixture uses separate synthetic local Auth identities for fleet owner and driver, checks the owner-membership trigger, inserts the assigned driver/vehicle/task, uploads a synthetic registration PDF under the fleet/vehicle-scoped private Storage path, and uses the trusted registration-review RPC before the browser starts.
+
+The browser scenario signs in through the normal app form, opens the real task, checks the seven-item checklist gate, calls the real start and finish RPCs only through the UI, asserts the corresponding persisted trip/inspection/task/vehicle rows using the local service-role client, and reloads between state transitions. It records lifecycle RPC calls and fails if PostgREST requests leave the loopback Supabase origin.
+
+Implementation is not yet considered verified. The acceptance gate remains open until a completed green run of the updated full-stack workflow proves the entire Chromium lifecycle. Any first-run failure must be diagnosed and corrected; do not mark this gap closed based on the earlier Auth/Storage smoke test alone.
