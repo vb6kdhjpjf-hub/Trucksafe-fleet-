@@ -23,12 +23,15 @@ try {
   await clients[0].query(`CREATE TABLE public.${quoted} (key text PRIMARY KEY, claimant text NOT NULL)`);
   created = true;
   // PostgreSQL's real unique index arbitrates the race across independent sessions.
+  let readyCount = 0;
   let release;
   const gate = new Promise(resolve => release = resolve);
   const contenders = clients.map((client, i) => (async () => {
-    await gate;
+    await client.query("BEGIN");
+    readyCount += 1;
+    if (readyCount === clients.length) release();
+    await gate; // Both independent transactions are open before either insert starts.
     try {
-      await client.query("BEGIN");
       await client.query(`INSERT INTO public.${quoted}(key, claimant) VALUES ($1,$2)`, ["same-active-assignment", "session-" + i]);
       await client.query("COMMIT");
       return { outcome: "inserted" };
