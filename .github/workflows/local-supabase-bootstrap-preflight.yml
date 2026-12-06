@@ -10,6 +10,7 @@ on:
       - "supabase/**"
       - "package.json"
       - "package-lock.json"
+      - ".github/tests/local-persisted-trip-lifecycle.e2e.mjs"
 
 permissions:
   contents: read
@@ -223,6 +224,49 @@ jobs:
             }
           }
           NODE
+
+      - name: Install pinned Playwright runtime
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+
+      - name: Build Next.js with local Supabase configuration
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Start Next.js on loopback only
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/trucksafe-next.log 2>&1 &
+          echo "$!" > /tmp/trucksafe-next.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then
+              echo "Next.js is responding on loopback."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/trucksafe-next.log
+          echo "::error::Next.js did not become ready on loopback."
+          exit 1
+
+      - name: Run real persisted trip lifecycle in Chromium
+        env:
+          TRUCKSAFE_LOCAL_SUPABASE_URL: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_URL }}
+          TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_ANON_KEY }}
+          TRUCKSAFE_LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.TRUCKSAFE_LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
+          TRUCKSAFE_LOCAL_APP_URL: http://127.0.0.1:3000
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+
+      - name: Stop Next.js
+        if: always()
+        run: |
+          if [ -f /tmp/trucksafe-next.pid ]; then
+            kill "$(cat /tmp/trucksafe-next.pid)" 2>/dev/null || true
+          fi
 
       - name: Stop disposable local Supabase stack
         if: always()
