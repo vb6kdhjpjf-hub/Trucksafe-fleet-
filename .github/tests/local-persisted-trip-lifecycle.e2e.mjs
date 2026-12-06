@@ -139,16 +139,8 @@ try {
   registrationPath = `${fleetId}/${vehicleId}/local-trip-${suffix}.pdf`;
   const uploadedAt = new Date().toISOString();
 
-  const upload = await ownerClient.storage.from("vehicle-registrations").upload(
-    registrationPath,
-    Buffer.from("%PDF-1.4\\n% TruckSafe synthetic local-only registration fixture\\n"),
-    { contentType: "application/pdf", upsert: false }
-  );
-  if (upload.error) throw new Error(`Local private registration upload failed: ${upload.error.message}`);
-  uploaded = true;
-
   const vehicle = await assertOne(
-    await admin.from("vehicles").insert({
+    await ownerClient.from("vehicles").insert({
       id: vehicleId,
       fleet_id: fleetId,
       registration_number: registration,
@@ -164,6 +156,14 @@ try {
     "Vehicle fixture creation with synthetic compliance evidence"
   );
   assert.equal(vehicle.id, vehicleId);
+
+  const upload = await ownerClient.storage.from("vehicle-registrations").upload(
+    registrationPath,
+    Buffer.from("%PDF-1.4\\n% TruckSafe synthetic local-only registration fixture\\n"),
+    { contentType: "application/pdf", upsert: false }
+  );
+  if (upload.error) throw new Error(`Local private registration upload failed: ${upload.error.message}`);
+  uploaded = true;
 
   const review = await ownerClient.rpc("review_vehicle_registration", {
     p_vehicle_id: vehicleId,
