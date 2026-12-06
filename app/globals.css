@@ -334,3 +334,37 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .fleet-map-page header button { min-height: 44px; }
   .fleet-map-page header > div:last-child { flex-wrap: wrap; }
 }
+
+
+/* Mobile fleet navigation: keep the workspace header compact and controls thumb-sized. */
+@media (max-width: 700px) {
+  .fleet-header {
+    align-items: center;
+    gap: 10px;
+  }
+
+  .drivers-header-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0 6px;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .drivers-header-actions > .nav-link,
+  .drivers-header-actions > .logout-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .drivers-header-actions > .nav-link {
+    padding-inline: 12px;
+  }
+}
