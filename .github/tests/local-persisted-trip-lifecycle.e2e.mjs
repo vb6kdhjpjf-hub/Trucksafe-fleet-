@@ -231,9 +231,7 @@ try {
   await page.getByText("התחברת בהצלחה.", { exact: true }).waitFor({ timeout: 30000 });
   await page.getByRole("link", { name: /משימות ונסיעות/ }).click();
   await page.waitForURL("**/tasks", { timeout: 30000 });
-  await page.locator("section.fleet-panel").filter({ hasText: "מעקב ועדכון נסיעות שהתחילו" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
-  await page.locator("section.fleet-panel").filter({ hasText: "יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
-  await page.locator("section.fleet-panel").filter({ hasText: "יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
 
   const taskCard = page.locator("article.task-card").filter({ hasText: taskTitle });
   await taskCard.getByRole("button", { name: /פתיחת נסיעה/ }).click();
@@ -275,7 +273,7 @@ try {
   const tripId = state.trip.id;
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("section.fleet-panel").filter({ hasText: "מעקב ועדכון נסיעות שהתחילו" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
   await page.getByRole("button", { name: "סיום נסיעה", exact: true }).waitFor({ state: "visible", timeout: 30000 });
   assert.equal((await admin.from("trips").select("id").eq("id", tripId).single()).data.id, tripId,
     "same active trip must remain after browser reload");
@@ -290,7 +288,7 @@ try {
   assert.equal(state.vehicle.status, "available");
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("section.fleet-panel").filter({ hasText: "יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס" }).locator("article.task-card").filter({ hasText: taskTitle }).waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.getByRole("button", { name: "סיום נסיעה", exact: true }).count(), 0,
     "completed trip must not reappear as an active trip after reload");
   state = await readLifecycleRows("completed");
