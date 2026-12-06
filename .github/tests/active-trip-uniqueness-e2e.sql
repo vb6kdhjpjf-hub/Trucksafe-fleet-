@@ -63,7 +63,7 @@ create unique index probe_one_active_per_task
   on trucksafe_active_trip_index_probe (task_id)
   where status = 'active';
 
-do $
+do $probe$
 declare
   d uuid := gen_random_uuid();
   v uuid := gen_random_uuid();
@@ -101,6 +101,6 @@ begin
   insert into trucksafe_active_trip_index_probe(driver_id,vehicle_id,task_id,status)
     values (d,v,t,'planned');
 end
-$;
+$probe$;
 
 rollback;
