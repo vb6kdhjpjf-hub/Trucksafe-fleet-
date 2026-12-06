@@ -123,3 +123,29 @@ The local harness should own its entire disposable stack lifecycle. Since the da
 ## Current gap after this inspection
 
 The browser scenario and fixture prerequisites are now mapped to existing app behavior and database contracts. A separate local-only fixture module, local Auth session login, Playwright lifecycle script, and workflow wiring still need implementation and a successful run. The existing hosted-Test simulation is not evidence of persisted lifecycle behavior.
+
+
+## Browser acceptance details confirmed from the current UI
+
+The existing `/tasks` page provides stable Hebrew accessible labels for the real workflow:
+- Checklist selects are labelled by the seven item descriptions in `preTripItems`; each offers `תקין` and `לא תקין`.
+- The all-clear submit action is `אישור בדיקה ופתיחת נסיעה`.
+- A successful open displays `בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.`
+- The active-trip card exposes `סיום נסיעה`.
+- Successful completion displays `הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.`
+
+The browser test must select all seven checklist controls as `תקין`, click the actual UI button, assert the success message, and then query local Postgres through a separate privileged assertion client. It must reload the page and prove the same active trip is still rendered from the database. It then clicks the real `סיום נסיעה` button, asserts the completion message, queries the same trip row for completed status and non-null end timestamp, checks the task and vehicle status transitions, reloads again, and proves the active trip no longer appears. No route interception, mocked RPC response, patched PostgREST response, direct lifecycle RPC invocation from the test runner, or test-only UI hooks are allowed.
+
+## Local Auth/Storage bootstrap is a hard prerequisite, not assumed
+
+The successful migration replay currently runs `supabase db start`, which starts a disposable PostgreSQL service only. That is intentionally sufficient for schema replay, but it does not establish a local Auth HTTP endpoint, Storage API, or signed browser session. The existing browser-auth workflow instead targets the hosted dedicated Test project and must remain separate and unchanged.
+
+Before wiring the lifecycle job, establish a reproducible local full-stack bootstrap in a fresh runner:
+- Determine whether the schema-only baseline restore is compatible with the local Supabase system schemas created by `supabase start` (Auth, Storage, PostgREST, and migration metadata). Do not assume a full-database schema dump can be restored over an initialized local stack.
+- If compatibility cannot be demonstrated safely, create a documented local bootstrap artifact from the same approved schema baseline that excludes Supabase-managed schemas while preserving all required public objects, extensions, roles/grants, and policies; validate its checksum and replay on a disposable stack.
+- Start the complete local Supabase stack with no linked project ref and no hosted secrets. Verify the API, Auth, and Storage endpoints resolve only to loopback addresses before creating fixtures.
+- Obtain local anon/service-role credentials only from the local CLI output. Assert the parsed URL host is loopback and reject either hosted project ref before any fixture creation.
+- Confirm the private `vehicle-registrations` bucket exists locally and its access policy permits the owner upload and the trusted registration-review flow.
+- Run a small local Auth+Storage smoke test first; only after that succeeds should the Chromium lifecycle scenario be enabled.
+
+This bootstrap compatibility check is currently the first implementation gate. A green database-only replay is not evidence that local Auth or Storage works, and the browser lifecycle job must not be marked green by silently skipping those dependencies.
