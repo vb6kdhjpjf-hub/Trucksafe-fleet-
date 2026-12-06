@@ -40,7 +40,8 @@ test("trip start and finish acquire shared parent locks in task-driver-vehicle o
     "FOR UPDATE;",
     "FROM public.vehicles",
     "FOR UPDATE;",
-    "FROM public.trips",
+    "-- Parent locks are held. Now lock and revalidate the trip row.",
+    "SELECT * INTO v_trip",
     "FOR UPDATE;",
   ], "finish_trip lock order");
 
