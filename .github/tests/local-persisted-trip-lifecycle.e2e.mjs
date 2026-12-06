@@ -287,7 +287,7 @@ async function main() {
   assert.ok(scrollPosition > 0, "Mobile navigation must allow reaching links beyond the initial viewport.");
   await mobileContext.close();
   assert.deepEqual(pageErrors, [], "Desktop and mobile Chromium sessions must not report uncaught page errors.");
-  process.stdout.write("PASS: real Chromium trip lifecycle and 390px mobile fleet navigation; persisted trip lifecycle and 44px horizontally scrollable navigation verified.\\n");
+  process.stdout.write("PASS: real Chromium trip lifecycle and 390px mobile fleet navigation; persisted trip lifecycle and 44px horizontally scrollable navigation verified.\n");
   await context.close();
 }
 
