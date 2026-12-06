@@ -280,11 +280,13 @@ async function main() {
   assert.ok(navMetrics.linkHeight >= 44, "Navigation links must meet the 44px mobile touch target.");
   assert.ok(navMetrics.logoutHeight >= 44, "The logout control must meet the 44px mobile touch target.");
   assert.ok(navMetrics.linkCount >= 10, "The fleet dashboard must expose its operational navigation links.");
-  const scrollPosition = await mobileNav.evaluate(element => {
-    element.scrollLeft = element.scrollWidth;
-    return element.scrollLeft;
+  const scrollPositions = await mobileNav.evaluate(element => {
+    const before = element.scrollLeft;
+    element.scrollBy({ left: -element.clientWidth, behavior: "instant" });
+    return { before, after: element.scrollLeft };
   });
-  assert.ok(scrollPosition > 0, "Mobile navigation must allow reaching links beyond the initial viewport.");
+  assert.notEqual(scrollPositions.after, scrollPositions.before,
+    "Mobile navigation must allow scrolling to links beyond the initial viewport.");
   await mobileContext.close();
   assert.deepEqual(pageErrors, [], "Desktop and mobile Chromium sessions must not report uncaught page errors.");
   process.stdout.write("PASS: real Chromium trip lifecycle and 390px mobile fleet navigation; persisted trip lifecycle and 44px horizontally scrollable navigation verified.\n");
