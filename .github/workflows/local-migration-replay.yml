@@ -127,8 +127,18 @@ jobs:
           supabase status > "$status_file"
           extract_status_value() {
             local label="$1"
-            awk -F': *' -v wanted="$label" '
-              tolower($1) == tolower(wanted) { print $2; exit }
+            awk -F':' -v wanted="$label" '
+              {
+                field = $1
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", field)
+                if (tolower(field) == tolower(wanted)) {
+                  value = substr($0, index($0, ":") + 1)
+                  sub(/^[[:space:]]+/, "", value)
+                  sub(/[[:space:]]+$/, "", value)
+                  print value
+                  exit
+                }
+              }
             ' "$status_file"
           }
           local_api_url="$(extract_status_value 'API URL')"
