@@ -149,9 +149,7 @@ try {
       status: "available",
       test_due_at: "2099-12-31",
       insurance_due_at: "2099-12-31",
-      registration_due_at: "2099-12-31",
-      registration_document_path: registrationPath,
-      registration_document_uploaded_at: uploadedAt
+      registration_due_at: "2099-12-31"
     }).select("id").single(),
     "Vehicle fixture creation with synthetic compliance evidence"
   );
@@ -164,6 +162,17 @@ try {
   );
   if (upload.error) throw new Error(`Local private registration upload failed: ${upload.error.message}`);
   uploaded = true;
+
+  // The database guard deliberately strips registration evidence on INSERT.
+  // Attach the uploaded private document through the normal owner UPDATE path.
+  const attachedDocument = await assertOne(
+    await ownerClient.from("vehicles").update({
+      registration_document_path: registrationPath,
+      registration_document_uploaded_at: uploadedAt
+    }).eq("id", vehicleId).eq("fleet_id", fleetId).select("id").single(),
+    "Attach uploaded registration document through owner-authorized update"
+  );
+  assert.equal(attachedDocument.id, vehicleId);
 
   const review = await ownerClient.rpc("review_vehicle_registration", {
     p_vehicle_id: vehicleId,
