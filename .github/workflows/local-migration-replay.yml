@@ -118,6 +118,9 @@ jobs:
           SELECT 'public_policies=' || count(*) FROM pg_policies WHERE schemaname='public';
           SQL
 
+      - name: Install ephemeral PostgreSQL client library for race harness
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+
       - name: Verify unique-index race arbitration using two local PostgreSQL sessions
         env:
           LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
