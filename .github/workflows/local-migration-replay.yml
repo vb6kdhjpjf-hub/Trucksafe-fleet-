@@ -39,7 +39,7 @@ jobs:
             exit 1
           fi
           migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$migration_count" -eq 69
+          test "$migration_count" -eq 70
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
@@ -69,7 +69,7 @@ jobs:
           mkdir -p /tmp/trucksafe-migrations
           shopt -s nullglob
           files=(supabase/migrations/*.sql)
-          test "${#files[@]}" -eq 69
+          test "${#files[@]}" -eq 70
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
@@ -89,7 +89,7 @@ jobs:
           mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
           count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           echo "Tracked migration files: $count"
-          test "$count" -eq 69
+          test "$count" -eq 70
           supabase migration up
           supabase migration list
 
@@ -103,11 +103,18 @@ jobs:
           DECLARE migration_count integer;
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
-            IF migration_count <> 69 THEN
-              RAISE EXCEPTION 'Expected 69 applied migrations, found %', migration_count;
+            IF migration_count <> 70 THEN
+              RAISE EXCEPTION 'Expected 70 applied migrations, found %', migration_count;
             END IF;
             IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name IN ('is_demo','routing_vehicle_type','height_cm','width_cm','length_cm','axle_count','trailer_count','weight_per_axle_kg')) <> 8 THEN
               RAISE EXCEPTION 'Vehicle routing-profile columns are incomplete after replay';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.proname IN ('guard_driver_task_update','guard_driver_trip_update')
+                AND pg_get_functiondef(p.oid) LIKE '%public.has_fleet_role(%'
+            ) THEN
+              RAISE EXCEPTION 'Legacy driver update guard still calls public.has_fleet_role';
             END IF;
             IF to_regclass('public.road_restrictions') IS NULL THEN
               RAISE EXCEPTION 'public.road_restrictions missing after replay';
