@@ -185,3 +185,23 @@ The repository-pinned CLI/configuration and disposable local baseline are now es
 ## CI trigger boundary
 
 GitHub evaluates a `pull_request` workflow from the PR merge commit. The added base-branch filter therefore applies to this PR as well as later PRs targeting `fix/physical-clearance-routing-gate`. The current run is valid evidence that the workflow was triggered; it is not a pass until all jobs finish successfully. The live Supabase Auth job remains deliberately excluded from `pull_request` execution.
+
+## Expanded lifecycle test coverage audit (2026-12-06)
+
+### Confirmed database invariants and current coverage
+
+- `20261114130000_enforce_single_active_trip_assignments.sql` creates three race-safe partial unique indexes for active trips: one active trip per driver, vehicle, and task. They are predicate-limited to `status = 'active'`; they do not prohibit multiple `planned` trip rows for a driver/vehicle/task. The current lifecycle RPC path creates an active trip from `start_trip_with_inspection`, while client cancellation and driver deactivation checks explicitly treat both `planned` and `active` as reservations. Whether planned trips are a supported independently-created lifecycle state must be resolved before changing uniqueness rules.
+- The existing `.github/tests/active-trip-uniqueness-e2e.sql` is rollback-only and verifies index presence/predicate plus pre-existing duplicate active drivers. It does **not** insert synthetic duplicate rows to prove each index rejects them, nor does it exercise two concurrent sessions, cancellation-vs-start, driver deactivation-vs-start, vehicle reservation conflicts, or deadlock/retry behavior. Treat it as a structural guard, not a concurrency E2E proof.
+- Existing `.github/tests/task-assignment-eligibility-e2e.sql` exercises many database-side assignment/eligibility rejection cases, including direct cancellation while a linked planned trip exists. It is not a multi-session race test.
+- The task cancellation guard synchronizes task status changes and trip writes with a per-task transaction advisory lock; this complements the client-side precheck, which remains advisory. Start/finish must continue to honor DB lock ordering and never rely on UI checks for authorization or atomicity.
+- Current start caller in `app/tasks/page.js` invokes `start_trip_with_inspection` with fleet/task/driver/vehicle, pickup/destination and checklist; it does not pass an immutable route-assessment ID or request idempotency key. The route assessment must therefore be validated and consumed inside the same trusted DB transaction as trip creation, not by a prior client call.
+
+### Required test matrix before any atomic route-assessment implementation
+
+1. Rollback-only single-session cases: reject duplicate active driver, vehicle and task; reject stale/foreign/already-consumed assessment; reject expired/stale provenance; ensure failure leaves no trip, assignment, assessment-consumption or vehicle-state partial write.
+2. Multi-session PostgreSQL tests using separate connections and bounded lock timeout: simultaneous starts for same driver, same vehicle, same task; cancellation racing start; driver deactivation racing start; vehicle maintenance/reservation racing start; finish racing reassignment; ensure exactly one winner and loser receives deterministic retryable/validation error.
+3. Deadlock/retry review across task -> driver -> trip -> vehicle row locks, advisory task cancellation lock, daily-plan reservation guards and deferred constraint triggers. Assert no leaked partial state after serialization/deadlock retry.
+4. Idempotency: same start key + same canonical payload returns same trip; same key + changed payload is rejected; lost-response retry does not create another trip.
+5. Keep route assessment non-operational until official Israeli restriction data sources, licensing/usage, provenance, freshness/expiry, coverage gaps and safety review are documented. A route assessment ID alone is not evidence a route is safe.
+
+No DB schema or hosted data was changed in this audit. These are contract/test requirements, not a claim that concurrency tests have already run.
