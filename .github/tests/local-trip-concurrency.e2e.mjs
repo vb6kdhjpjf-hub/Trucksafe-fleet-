@@ -41,7 +41,6 @@ try {
       throw error;
     }
   })());
-  release();
   const outcomes = await Promise.all(contenders);
   assert.equal(outcomes.filter(x => x.outcome === "inserted").length, 1, JSON.stringify(outcomes));
   assert.equal(outcomes.filter(x => x.outcome === "unique_rejected").length, 1, JSON.stringify(outcomes));
