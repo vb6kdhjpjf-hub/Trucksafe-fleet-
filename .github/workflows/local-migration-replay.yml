@@ -44,7 +44,7 @@ jobs:
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
           actual_schema_sha="$(sha256sum /tmp/schema.sql | cut -d ' ' -f1)"
           echo "Decoded schema.sql SHA256: $actual_schema_sha"
-          test "$actual_schema_sha" = "cf7d094dea68849e827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838"
+          test "$actual_schema_sha" = "cf7d094dea68849d827478cd583824651f50f57b8a5e1fee0e8cf46b6bece838"
           if grep -nE '^(COPY .* FROM stdin;|INSERT INTO )' /tmp/schema.sql; then
             echo "::error::Unexpected top-level data statements found in schema-only baseline."
             exit 1
