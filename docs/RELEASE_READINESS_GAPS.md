@@ -1,10 +1,14 @@
+## Superseding review-branch evidence — 6 December 2026
+
+PR [#29](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/29) is an open Draft review snapshot on `release/review-candidate-2026-12`, based directly on `feat/ptv-safe-integration-v1`. Its current head `3fc31d26ec61a3b36f09788d81b1966dd26806bf` passed all three jobs in [CI run 47673574684](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47673574684): application validation/build, rollback-only Test database integration, and trusted-candidate signed Auth integration. The identical candidate tree passed [local migration replay 47668886401](https://github.com/vb6dhjpjf-hub/Trucksafe-fleet-/actions/runs/47668886401) (73 migrations, disposable local Supabase and Chromium persisted trip lifecycle). This supersedes older run IDs and conflicting status statements below. PR #29 remains Draft and unmerged; no deployment, hosted Test schema migration, or Production change occurred. Routing remains disabled; physical iPhone/GPS/offline, authoritative restriction-data and Production migration gates remain open.
+
 # Release-readiness gap register
 
 Updated: 2026-12-06
 
 ## Superseding candidate evidence — 6 December 2026
 
-The full persisted browser trip lifecycle is now verified in Chromium against a disposable local Supabase stack. [Run 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787) restored the schema-only baseline, applied all 72 tracked migrations, built the application, signed in a synthetic driver, completed all seven pre-trip checks, started and finished a trip through the real RPCs, and verified persisted trip/inspection/task/vehicle state. The mobile navigation Grid/Flex regression was corrected in commit `dccd024543b88e8e2c5854e7d0632782c3929828`.
+The full persisted browser trip lifecycle is now verified in Chromium against a disposable local Supabase stack. [Run 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787) restored the schema-only baseline, applied all 73 tracked migrations, built the application, signed in a synthetic driver, completed all seven pre-trip checks, started and finished a trip through the real RPCs, and verified persisted trip/inspection/task/vehicle state. The mobile navigation Grid/Flex regression was corrected in commit `dccd024543b88e8e2c5854e7d0632782c3929828`.
 
 [Run 47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764) also passed application validation/build, rollback-only database integration, and signed Test Auth/HTTP authorization. The follow-up documentation commit has new CI runs [47646754192](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754192) and [47646754253](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754253); their validation/build and rollback-only database jobs have passed, but Auth/HTTP and local Chromium replay were still running at the time of writing.
 
