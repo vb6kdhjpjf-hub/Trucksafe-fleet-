@@ -178,3 +178,21 @@ The next local full-stack run is pending as [47631284390](https://github.com/vb6
 The next real Chromium run reached the actual `start_trip_with_inspection` RPC, which returned PostgreSQL 42883: `function public.has_fleet_role(uuid, text[]) does not exist`. Inspection of the replayed local database established the root cause: the role helper exists as `private.has_fleet_role(uuid, text[])`, and RLS policies correctly use that private helper, but the two legacy trigger functions `public.guard_driver_task_update()` and `public.guard_driver_trip_update()` still call `public.has_fleet_role(...)`. The task-update trigger runs as the start RPC changes the task status, so the stale qualification blocks trip start before a trip row is created.
 
 Candidate-only migration `20261206120000_rebind_driver_update_guards_to_private_role_helper.sql` preserves each full trigger-function definition and changes only the helper's schema qualification. It fails closed unless the private helper exists and exactly two legacy trigger functions are repaired. Local CI now expects 70 migrations and asserts that neither trigger retains the stale public-qualified call. The next full-stack Chromium run must verify the real trip lifecycle again. No hosted Test or Production database was touched; no deployment or merge occurred.
+
+
+## Persisted-trip browser lifecycle — passed locally, 6 December 2026
+
+The isolated full-stack Chromium run completed successfully on candidate branch commit `ad9f260d2dd687c21a7a7099014a851c6cde05d8`:
+- Full local Supabase stack started; approved schema-only baseline restored; all 70 tracked migrations replayed.
+- Local Auth and private Storage smoke tests passed.
+- Next.js production build and loopback HTTP startup passed.
+- Real Chromium UI sign-in passed; the seven-item inspection checklist remained disabled until complete.
+- The real `start_trip_with_inspection` RPC succeeded; trip, inspection, task, and vehicle state persisted.
+- Active trip remained visible after a full page reload.
+- The real `finish_trip` RPC succeeded; completed state persisted and remained correct after another reload.
+- Exactly one start RPC and one finish RPC were observed.
+- All PostgREST requests were constrained to loopback; fixture cleanup and local stack shutdown completed.
+
+Evidence: [full-stack local persisted-trip browser E2E run 47633762982](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633762982) and [70-migration isolated replay run 47633763028](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47633763028).
+
+This closes the persisted-trip browser lifecycle gap for the isolated local environment. It does **not** certify nationwide routing restrictions, real-world route safety, production deployment, or hosted Test/Production database state. No hosted database was modified; no merge or deployment occurred. Overall release readiness still requires the remaining release gates in this document.
