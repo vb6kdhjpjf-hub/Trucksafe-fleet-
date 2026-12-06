@@ -28,9 +28,9 @@ try {
     status text NOT NULL
   )`);
   created = true;
-  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_driver_active ON public.${quoted}(driver_id) WHERE status='active'`);
-  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_vehicle_active ON public.${quoted}(vehicle_id) WHERE status='active'`);
-  await clients[0].query(`CREATE UNIQUE INDEX ${quoted}_task_active ON public.${quoted}(task_id) WHERE status='active' AND task_id IS NOT NULL`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${table}_driver_active ON public.${quoted}(driver_id) WHERE status='active'`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${table}_vehicle_active ON public.${quoted}(vehicle_id) WHERE status='active'`);
+  await clients[0].query(`CREATE UNIQUE INDEX ${table}_task_active ON public.${quoted}(task_id) WHERE status='active' AND task_id IS NOT NULL`);
   // Race the same active driver from two independent, already-open transactions.
   const driver = randomUUID();
   let readyCount = 0;
