@@ -121,9 +121,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Use the CLI's documented env export; plain status output is for humans.
+          # Export credentials from the classic local stack; experimental Stack mode is not used by `supabase start`.
           status_file=/tmp/trucksafe-local-supabase-status.env
-          SUPABASE_EXPERIMENTAL_STACK=1 supabase status --env > "$status_file"
+          supabase status --output env > "$status_file"
           extract_env_value() {
             local name="$1"
             awk -F= -v wanted="$name" '
