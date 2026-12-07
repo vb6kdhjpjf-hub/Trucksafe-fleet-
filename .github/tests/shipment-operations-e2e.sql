@@ -650,6 +650,40 @@ begin
  end;
  if not rejected then raise exception 'A partial GPS coordinate pair was accepted'; end if;
  insert into pg_temp.shipment_test_results values('delivery proof rejects incomplete GPS coordinate pairs','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000004'::uuid,null,null,'{}'::text[],null,null,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS fix metadata cannot be supplied without coordinates%';
+ end;
+ if not rejected then raise exception 'GPS metadata without coordinates was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS fix metadata cannot be submitted without coordinates','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000005'::uuid,null,null,'{}'::text[],32.8,35.5,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,null,0);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS horizontal accuracy must be a finite positive value%';
+ end;
+ if not rejected then raise exception 'Zero GPS horizontal accuracy was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS horizontal accuracy must be positive','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000006'::uuid,null,null,'{}'::text[],32.8,35.5,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,253402300800000,5.25);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS fix timestamp is outside the supported timestamp range%';
+ end;
+ if not rejected then raise exception 'Out-of-range GPS fix timestamp was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS fix timestamp is bounded to a representable server timestamp','PASS');
+
  result:=public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
@@ -680,6 +714,17 @@ begin
   raise exception 'Idempotent delivery note retry created a different document';
  end if;
  insert into pg_temp.shipment_test_results values('delivery document issuance is idempotent for repeated event keys','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,6.5);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Idempotency key was already used with different delivery data%';
+ end;
+ if not rejected then raise exception 'Reusing a delivery event key with changed GPS evidence was not rejected'; end if;
+ insert into pg_temp.shipment_test_results values('same delivery event key rejects changed GPS evidence','PASS');
 
  rejected:=false;
  begin
