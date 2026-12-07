@@ -205,8 +205,10 @@ try {
 } catch (error) {
   testError = error;
 } finally {
-  if (contenderPromise) await contenderPromise.catch(() => {});
+  // Release the holder first so a waiting contender cannot keep cleanup hung
+  // when an assertion fails before the intended commit.
   await clients[0].query("rollback").catch(() => {});
+  if (contenderPromise) await contenderPromise.catch(() => {});
   await clients[1].query("rollback").catch(() => {});
   await Promise.all(clients.map(client => client.end().catch(() => {})));
   // All fixture data is in a disposable local Supabase stack. The workflow
