@@ -6,6 +6,7 @@ begin;
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 \ir ../../supabase/migrations/20261201110000_guard_vehicle_with_planned_daily_work.sql
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
+\ir ../../supabase/migrations/20261207120000_serialize_delivery_note_adjustments.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -717,11 +718,16 @@ begin
 
  adjustment_id:=public.add_delivery_note_adjustment(f.fleet_id,note_id,
   '13000000-0000-4000-8000-000000000004'::uuid,'cancellation','ביטול עקב טעות בהזמנה','{}'::jsonb);
+ if public.add_delivery_note_adjustment(f.fleet_id,note_id,
+  '13000000-0000-4000-8000-000000000004'::uuid,'cancellation','ביטול עקב טעות בהזמנה','{}'::jsonb)<>adjustment_id then
+  raise exception 'Idempotent cancellation retry after terminal state returned a different record';
+ end if;
+ insert into pg_temp.shipment_test_results values('cancellation retry remains idempotent after terminal state','PASS');
  rejected:=false;
  begin
   perform public.add_delivery_note_adjustment(f.fleet_id,note_id,
    '13000000-0000-4000-8000-000000000005'::uuid,'cancellation','ניסיון ביטול כפול','{}'::jsonb);
- exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%already cancelled%'; end;
+ exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%A cancelled delivery note cannot receive further adjustments%'; end;
  if not rejected then raise exception 'A delivery note was cancelled more than once'; end if;
  insert into pg_temp.shipment_test_results values('cancellation is recorded once and the original document remains immutable','PASS');
 
