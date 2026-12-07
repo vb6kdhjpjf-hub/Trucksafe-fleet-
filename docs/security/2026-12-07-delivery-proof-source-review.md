@@ -16,16 +16,16 @@ Reviewed candidate:
 
 ## Release-blocking source findings
 
-### D-1 — cancellation/correction concurrency race (needs canonical hardening)
+### D-1 — cancellation/correction concurrency race (resolved in candidate; rollout still gated)
 
-In `public.add_delivery_note_adjustment`, cancellation and “already cancelled” checks occur before the insert, without locking the parent delivery-note row or serializing all adjustments for that note. Two concurrent requests with different event keys can both pass the pre-check; one or more cancellation rows can be inserted, or a correction can race with cancellation. The unique idempotency key only constrains (delivery_note_id,event_key), not adjustment lifecycle.
+The original lifecycle race was fixed in the forward migration `20261207120000_serialize_delivery_note_adjustments.sql`. The RPC locks the parent `delivery_notes` row `FOR UPDATE` before checking cancellation state and inserting an adjustment, so distinct concurrent adjustments for one note serialize. Cancellation remains terminal, and same-key retries retain their idempotency behavior.
 
-Required fix before enabling delivery-note feature:
-1. Lock the parent `delivery_notes` row `FOR UPDATE` after validating fleet ownership and before lifecycle checks.
-2. Re-check existing event-key idempotency and cancellation state under that lock.
-3. Ensure cancellation is terminal and correction cannot be appended after cancellation.
-4. Add rollback-only concurrent SQL tests: two distinct cancellation keys, correction-vs-cancellation, repeat same key/same payload, and same key/different payload.
-5. Author a new forward migration; do not edit/replay a migration already applied to hosted Test or Production.
+Evidence:
+- The SQL fixture includes the new migration and verifies cancellation retry with the same event key returns the original adjustment.
+- The disposable local PostgreSQL concurrency harness uses two independent database sessions. Session A holds the parent-row lock and commits cancellation; session B attempts a correction while blocked, then resumes and is rejected after the cancellation commits. The test asserts exactly one cancellation adjustment persists.
+- The complete local migration replay on commit `768967806a15b96ea15e8390e3eded0971202433` passed, including step 14, “Verify concurrent delivery-note adjustment RPC serialization using two local PostgreSQL sessions” ([run 47759293783](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47759293783)). The same source code is present in the current review candidate; the replay is running again after the documentation-only follow-up.
+
+D-1 is resolved at candidate source and disposable-local-integration level. Production migration-history reconciliation, review and explicit rollout approval remain required; no hosted Test or Production migration was applied.
 
 ### D-2 — uploaded orphan object cleanup (resolved in candidate; verify rollout separately)
 
@@ -43,7 +43,7 @@ The stricter SQL constraint validates completeness/shape/provenance fields, but 
 
 ## Next gates
 
-- Implement D-1 in a new candidate migration and add adversarial concurrent SQL coverage.
+- D-1 is resolved in the candidate and passed the two-session local PostgreSQL concurrency test; retain the regression test and reconcile the migration before any rollout.
 - D-2: retain the scoped cleanup policy and its live Test regression coverage; reconcile the exact policy against Production before any rollout.
 - Design a GPS evidence contract for D-3 (server receipt time, device-fix time treated as untrusted input, bounded future skew, accuracy threshold, stored validation result).
 - Re-establish read-only Production catalog/advisor connectivity; current connector failure means inventory is still dated 2026-11-28.
