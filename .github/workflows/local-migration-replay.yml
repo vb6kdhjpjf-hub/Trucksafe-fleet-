@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/current-candidate-auth-e2e
+      - release/review-candidate-2026-12
 
 permissions:
   contents: read
