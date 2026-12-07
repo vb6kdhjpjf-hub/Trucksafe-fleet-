@@ -20,7 +20,7 @@ test("live map only renders explicit demo road events as unverified examples", a
 
 test("trip and GPS RLS keeps driver access bound to current fleet membership", async () => {
   const migration = await readFile(
-    "supabase/migrations/20261207170000_scope_fleet_read_policies_to_roles_and_assignments.sql",
+    "supabase/migrations/20261207092856_scope_fleet_read_policies_to_roles_and_assignments.sql",
     "utf8"
   );
   assert.match(migration, /private\.is_fleet_member\(fleet_id\)[\s\S]*?d\.user_id = \(select auth\.uid\(\)\)/);
