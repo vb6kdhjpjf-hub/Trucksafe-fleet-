@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           migration_count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          test "$migration_count" -eq 75
+          test "$migration_count" -eq 76
           printf '%s' "$SCHEMA_ZIP_B64" | base64 --decode > /tmp/trucksafe-schema-only.zip
           unzip -t /tmp/trucksafe-schema-only.zip
           unzip -p /tmp/trucksafe-schema-only.zip schema.sql > /tmp/schema.sql
