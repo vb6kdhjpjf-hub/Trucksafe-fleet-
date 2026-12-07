@@ -24,6 +24,7 @@ export default function ReportsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [fleetId, setFleetId] = useState(null);
+  const [fleetRole, setFleetRole] = useState("");
   const [trips, setTrips] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -84,7 +85,7 @@ export default function ReportsPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       reportRequestGenerationRef.current += 1;
-      setFleetId(null); setTrips([]); setMaintenance([]); setIncidents([]); setDrivers([]); setVehicles([]);
+      setFleetId(null); setFleetRole(""); setTrips([]); setMaintenance([]); setIncidents([]); setDrivers([]); setVehicles([]);
       setDriverFilter("all"); setVehicleFilter("all"); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -114,6 +115,14 @@ export default function ReportsPage() {
         else setError("לא הצלחנו לאמת את הצי: " + workspaceError.message);
         setLoading(false); return;
       }
+      const role = workspace.membership?.role || "";
+      if (!["owner", "fleet_manager"].includes(role)) {
+        setFleetRole(role);
+        setError("דוחות הכוללים נתוני נסיעות, עלויות תחזוקה ופרטי אירועים זמינים לבעל הצי ולמנהל הצי בלבד.");
+        setLoading(false);
+        return;
+      }
+      setFleetRole(role);
       setFleetId(workspace.fleet.id);
       await loadReport(workspace.fleet.id, initialAuthGeneration);
       if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
@@ -189,6 +198,14 @@ export default function ReportsPage() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  if (!loading && fleetRole && !["owner", "fleet_manager"].includes(fleetRole)) {
+    return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
+      <h1>אין הרשאה לצפייה בדוחות</h1>
+      <p>{error}</p>
+      <button onClick={() => router.push("/")}>חזרה ללוח הבקרה</button>
+    </main>;
   }
 
   return <main className="fleet-reports-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
