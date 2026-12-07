@@ -16,3 +16,14 @@ test("live map only renders explicit demo road events as unverified examples", a
   assert.match(source, /הדגמה בלבד/);
   assert.match(source, /אינם דיווחי אמת, אינם הנחיות ניווט/);
 });
+
+
+test("trip and GPS RLS keeps driver access bound to current fleet membership", async () => {
+  const migration = await readFile(
+    "supabase/migrations/20261207170000_scope_fleet_read_policies_to_roles_and_assignments.sql",
+    "utf8"
+  );
+  assert.match(migration, /private\.is_fleet_member\(fleet_id\)[\s\S]*?d\.user_id = \(select auth\.uid\(\)\)/);
+  assert.match(migration, /private\.is_fleet_member\(t\.fleet_id\)[\s\S]*?d\.user_id = \(select auth\.uid\(\)\)/);
+  assert.match(migration, /array\['owner', 'fleet_manager'\]::text\[\][\s\S]*?or user_id = \(select auth\.uid\(\)\)/);
+});
