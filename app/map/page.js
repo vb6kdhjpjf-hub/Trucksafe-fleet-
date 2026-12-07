@@ -248,7 +248,7 @@ export default function FleetMapPage() {
       }).addTo(map);
       marker.bindPopup(
         "<b>" + escapeHtml(event.event_type === "road_hazard" ? "מפגע בדרך" : "חסימת נתיב") + "</b><br/>" +
-        escapeHtml(event.driver_message) + "<br/><b>" + escapeHtml(event.source_label) + "</b>"
+        escapeHtml(event.driver_message) + "<br/><b>" + "הדגמה בלבד · " + escapeHtml(event.source_label) + "</b>"
       );
       return marker;
     });
@@ -276,7 +276,7 @@ export default function FleetMapPage() {
         <p style={{ margin: "0 0 12px", color: "#8a5a12", fontSize: 13 }}>האירועים במפה הם נתונים מדומים בלבד לצורך בדיקת הממשק. הם אינם דיווחי אמת, אינם הנחיות ניווט ואינם מעידים שהדרך פנויה.</p>
         {eventProximity.map(({ event, nearest }) => <div key={event.event_id} style={{ borderTop: "1px solid #f1f1f1", padding: "9px 0", display: "flex", gap: 10, alignItems: "flex-start" }}>
           <span style={{ width: 9, height: 9, borderRadius: "50%", background: event.severity === "high" ? "#dc2626" : "#d97706", marginTop: 6, flex: "0 0 auto" }}/>
-          <div><b>{event.event_type === "road_hazard" ? "מפגע בדרך" : "חסימת נתיב"} · {event.severity === "high" ? "חומרה גבוהה" : "חומרה בינונית"}</b><div style={{ fontSize: 13, color: "#64748b" }}>{event.driver_message}</div><div style={{ fontSize: 12, color: event.verification_state === "authoritative" ? "#15803d" : "#a16207" }}>{event.source_label} · פג תוקף: {new Date(event.expires_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}</div><div style={{ fontSize: 12, color: "#475569" }}>{nearest ? `מרחק מנקודת ה־GPS האחרונה של ${nearest.driver} (${nearest.vehicle}): ${nearest.distanceKm.toFixed(1)} ק״מ` : "אין כרגע מיקום GPS עדכני בקרבת האירוע"}</div></div>
+          <div><b>{event.event_type === "road_hazard" ? "מפגע בדרך" : "חסימת נתיב"} · {event.severity === "high" ? "חומרה גבוהה" : "חומרה בינונית"}</b><div style={{ fontSize: 13, color: "#64748b" }}>{event.driver_message}</div><div style={{ fontSize: 12, color: "#a16207" }}>הדגמה בלבד · {event.source_label} · פג תוקף: {new Date(event.expires_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}</div><div style={{ fontSize: 12, color: "#475569" }}>{nearest ? `מרחק מנקודת ה־GPS האחרונה של ${nearest.driver} (${nearest.vehicle}): ${nearest.distanceKm.toFixed(1)} ק״מ` : "אין כרגע מיקום GPS עדכני בקרבת האירוע"}</div></div>
         </div>)}
       </section>
       <section style={{ background: "white", borderRadius: 16, padding: 18 }}>
