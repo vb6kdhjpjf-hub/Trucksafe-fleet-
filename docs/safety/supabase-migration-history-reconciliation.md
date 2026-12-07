@@ -994,6 +994,7 @@ The user explicitly approved the required changes for the dedicated Test project
 |---|---|---|
 | `serialize_delivery_note_adjustments` | `20261207091847` | `20261207091847_serialize_delivery_note_adjustments.sql` |
 | `persist_delivery_gps_fix_metadata` | `20261207091907` | `20261207091907_persist_delivery_gps_fix_metadata.sql` |
+| `scope_fleet_read_policies_to_roles_and_assignments` | `20261207092856` | `20261207092856_scope_fleet_read_policies_to_roles_and_assignments.sql` |
 
 The repository filenames were aligned to the exact versions recorded by the hosted Test migration ledger so future CLI migration checks do not treat these already-applied migrations as pending.
 
@@ -1014,11 +1015,10 @@ The candidate migration was corrected to:
 - keep full fleet membership rosters limited to owner/fleet-manager roles;
 - preserve the existing manager/dispatcher/safety-manager trip and map access rules.
 
-A regression test was added to verify that the policy retains membership checks, and the CI suite now includes that test. The corrected policy migration remains unapplied to hosted Test until the exact-candidate CI and migration replay pass.
+A regression test was added to verify that the policy retains membership checks, and the CI suite now includes that test. After the exact-candidate application tests, database integration tests, local migration replay and local RLS authorization tests passed, the corrected policy migration was applied to hosted Test as version `20261207092856`. Read-back verification confirmed membership guards on trips, trip_locations and drivers, and confirmed that full fleet-member roster visibility is limited to owners and fleet managers.
 
 ### Remaining Test-only items
 
 - Enable leaked-password protection in Supabase Auth after checking the Test password-reset/login impact. The available database migration interface does not change this Auth dashboard setting; no Auth configuration was changed.
-- Apply the corrected RLS policy migration only after CI and isolated migration replay pass.
 - Continue the semantic review and adversarial role tests; the Security Advisor's authenticated SECURITY DEFINER warnings are intentional workflow RPCs and must not be bulk-revoked.
 - Production, merge, Production deployment, and routing activation remain out of scope.
