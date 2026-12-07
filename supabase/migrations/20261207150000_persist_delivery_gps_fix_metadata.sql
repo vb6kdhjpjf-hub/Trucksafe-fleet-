@@ -6,13 +6,10 @@ alter table public.delivery_proofs
  add column gps_received_at timestamptz,
  add column gps_evidence_status text not null default 'reported_unverified'
   check(gps_evidence_status='reported_unverified'),
- add column gps_evidence_reason text not null default 'not_captured';
+ add column gps_evidence_reason text not null default 'legacy_record_unverified';
 
-update public.delivery_proofs
-set gps_evidence_reason=case
- when gps_latitude is null then 'not_captured'
- else 'legacy_coordinates_missing_fix_metadata'
-end;
+-- Existing proof rows are immutable. Their new reason is intentionally a
+-- neutral legacy marker; do not backfill or rewrite issued delivery records.
 
 comment on column public.delivery_proofs.gps_fix_at is 'Device-reported browser GPS fix time; untrusted input, not server receipt time.';
 comment on column public.delivery_proofs.gps_accuracy_m is 'Device-reported horizontal accuracy radius in metres; untrusted input.';
