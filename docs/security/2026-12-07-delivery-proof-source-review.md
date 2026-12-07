@@ -33,9 +33,13 @@ The historical base migration creates scoped INSERT and SELECT policies but no D
 
 The dedicated Test Auth browser integration now verifies signed owner/driver reads, denial of deletion for referenced proof objects (including cross-user attempts), denial of cross-user deletion for unreferenced uploads, and successful same-user cleanup of unreferenced uploads. The 7 December candidate CI run passed these checks. D-2 is therefore resolved at source and Test-validation level for this candidate; Production rollout still requires separate schema/policy reconciliation and explicit approval.
 
-### D-3 — GPS evidence is optional and lacks freshness/accuracy
+### D-3 — GPS metadata persistence (candidate implementation; stronger verification remains blocked)
 
-The delivery RPC accepts an optional coordinate pair only. It does not accept/persist fix timestamp or horizontal accuracy, so the immutable snapshot cannot prove fix freshness or quality. Existing coordinate pair/range checks are useful but not an auditable delivery-location assertion. Keep GPS wording as optional reported coordinates, not verified location evidence, until a server-validated evidence contract is implemented and tested.
+Forward migration `20261207150000_persist_delivery_gps_fix_metadata.sql` adds device-reported fix time, horizontal accuracy, server-generated receipt time and server-derived evidence reason to the immutable delivery proof. The coordinated UI sends the browser fix timestamp and accuracy only after the user explicitly requests a one-time location capture. Missing metadata is permitted and classified as `reported_unverified`. Every record remains `reported_unverified`; the candidate does not claim physical presence or GPS verification and does not invent freshness/accuracy thresholds.
+
+The SQL fixture now covers persisted metadata, server receipt time, invalid accuracy/timestamp, metadata without coordinates, and changed GPS evidence under an existing idempotency key. The migration is included in local replay and the expected tracked migration count is 75. The candidate local replay and CI results are still pending.
+
+Remaining gates: confirm the new migration and SQL assertions pass disposable local replay; perform a real iPhone permission/timeout/offline acceptance; agree freshness, future-skew and accuracy policy before any stronger classification; retain explicit optional capture and no background tracking.
 
 ## Bridge restrictions / routing disposition
 
@@ -45,7 +49,7 @@ The stricter SQL constraint validates completeness/shape/provenance fields, but 
 
 - D-1 is resolved in the candidate and passed the two-session local PostgreSQL concurrency test; retain the regression test and reconcile the migration before any rollout.
 - D-2: retain the scoped cleanup policy and its live Test regression coverage; reconcile the exact policy against Production before any rollout.
-- Design a GPS evidence contract for D-3 (server receipt time, device-fix time treated as untrusted input, bounded future skew, accuracy threshold, stored validation result).
+- D-3 candidate implementation now persists device-reported fix time/accuracy and server receipt time, always as `reported_unverified`; validate the migration in local replay, then complete real-iPhone acceptance and agree policy thresholds before any stronger classification.
 - Re-establish read-only Production catalog/advisor connectivity; current connector failure means inventory is still dated 2026-11-28.
 - CI must run on the new candidate commit before considering any next review checkpoint.
 
