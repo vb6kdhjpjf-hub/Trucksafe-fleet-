@@ -146,6 +146,7 @@ async function main() {
     [noteId, fleetId]
   );
 
+  const contenderPid = (await clients[1].query("select pg_backend_pid() as pid")).rows[0].pid;
   contenderPromise = clients[1].query("begin").then(() =>
     clients[1].query(
       "select public.add_delivery_note_adjustment($1,$2,$3,'correction',$4,$5::jsonb) as adjustment_id",
@@ -164,16 +165,29 @@ async function main() {
   let blocked = false;
   while (Date.now() < waitUntil) {
     const activity = await clients[0].query(
-      "select wait_event_type from pg_stat_activity where application_name = 'ts-adjustment-race-contender' and state = 'active'"
+      "select wait_event_type, wait_event, state, query, pg_blocking_pids(pid) as blockers " +
+      "from pg_stat_activity where pid = $1",
+      [contenderPid]
     );
-    if (activity.rows.some(row => row.wait_event_type === "Lock")) {
+    if (activity.rows.some(row => row.wait_event_type === "Lock" && row.blockers.includes(Number((await clients[0].query("select pg_backend_pid() as pid")).rows[0].pid)))) {
       blocked = true;
       break;
     }
     if (contenderSettled) break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  assert.equal(blocked, true, "Second independent PostgreSQL session must block on the parent delivery-note row lock.");
+  if (!blocked) {
+    const diagnostic = await contenderPromise;
+    const activity = await clients[0].query(
+      "select wait_event_type, wait_event, state, query from pg_stat_activity where pid = $1",
+      [contenderPid]
+    );
+    throw new Error(
+      "Second session did not block on the parent row. " +
+      "RPC outcome=" + (diagnostic.error?.message || JSON.stringify(diagnostic.result?.rows || null)) +
+      "; activity=" + JSON.stringify(activity.rows)
+    );
+  }
 
   const cancelled = await clients[0].query(
     "select public.add_delivery_note_adjustment($1,$2,$3,'cancellation',$4,'{}'::jsonb) as adjustment_id",
