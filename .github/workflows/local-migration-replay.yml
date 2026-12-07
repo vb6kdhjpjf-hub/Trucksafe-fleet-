@@ -70,7 +70,7 @@ jobs:
           mkdir -p /tmp/trucksafe-migrations
           shopt -s nullglob
           files=(supabase/migrations/*.sql)
-          test "${#files[@]}" -eq 75
+          test "${#files[@]}" -eq 76
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
 
@@ -90,7 +90,7 @@ jobs:
           mv /tmp/trucksafe-migrations/*.sql supabase/migrations/
           count="$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
           echo "Tracked migration files: $count"
-          test "$count" -eq 75
+          test "$count" -eq 76
           supabase migration up
           supabase migration list
 
@@ -104,7 +104,7 @@ jobs:
           DECLARE migration_count integer;
           BEGIN
             SELECT count(*) INTO migration_count FROM supabase_migrations.schema_migrations;
-            IF migration_count <> 75 THEN
+            IF migration_count <> 76 THEN
               RAISE EXCEPTION 'Expected 75 applied migrations, found %', migration_count;
             END IF;
             IF to_regclass('public.road_restrictions') IS NULL THEN
