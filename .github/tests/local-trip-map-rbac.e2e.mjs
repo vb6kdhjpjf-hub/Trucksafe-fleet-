@@ -185,6 +185,21 @@ async function main() {
     assert.equal(denied, true, "A driver must not insert a GPS point for another driver's trip.");
   });
   process.stdout.write("PASS: assigned driver can append own GPS point; cross-driver GPS insert is denied.\n");
+
+  // Removing the fleet membership must immediately revoke the driver's
+  // previously assigned trip and GPS visibility, even if the driver row remains.
+  await sql.query("DELETE FROM public.fleet_members WHERE fleet_id = $1 AND user_id = $2", [fleetId, driverAUser]);
+  await asAuthenticated(driverAUser, "revoked_driver_membership", async () => {
+    const tripsAfterRevocation = await readIds(
+      "SELECT id FROM public.trips WHERE id = ANY($1::uuid[])", [tripIds]
+    );
+    const locationsAfterRevocation = await readIds(
+      "SELECT trip_id FROM public.trip_locations WHERE trip_id = ANY($1::uuid[])", [tripIds]
+    );
+    assert.equal(tripsAfterRevocation.length, 0, "A driver whose fleet membership was removed must lose trip visibility.");
+    assert.equal(locationsAfterRevocation.length, 0, "A driver whose fleet membership was removed must lose GPS visibility.");
+  });
+  process.stdout.write("PASS: fleet membership revocation immediately removes assigned trip and GPS visibility.\n");
 }
 
 try {
