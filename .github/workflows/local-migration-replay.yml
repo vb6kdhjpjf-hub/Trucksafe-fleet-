@@ -217,6 +217,14 @@ jobs:
           ORDER BY c.relname, t.tgname;
           SQL
 
+      - name: Verify trip map and GPS row-level authorization for isolated fleet roles
+        env:
+          LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+          LOCAL_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
+          LOCAL_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
+          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node .github/tests/local-trip-map-rbac.e2e.mjs
+
       - name: Install locked application dependencies
         run: npm ci --no-audit --no-fund
 
