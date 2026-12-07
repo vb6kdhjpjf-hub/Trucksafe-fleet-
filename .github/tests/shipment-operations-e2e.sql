@@ -7,6 +7,7 @@ begin;
 \ir ../../supabase/migrations/20261201110000_guard_vehicle_with_planned_daily_work.sql
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
 \ir ../../supabase/migrations/20261207120000_serialize_delivery_note_adjustments.sql
+\ir ../../supabase/migrations/20261207150000_persist_delivery_gps_fix_metadata.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -651,7 +652,7 @@ begin
  insert into pg_temp.shipment_test_results values('delivery proof rejects incomplete GPS coordinate pairs','PASS');
  result:=public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
-  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1);
+  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
  note_id:=(result->>'note_id')::uuid; note_number:=result->>'note_number';
  if note_number<>'TN-0000001' or result->>'proof_status'<>'authorized_exception' then
   raise exception 'Delivery note numbering or authorized exception state is incorrect';
@@ -660,6 +661,11 @@ begin
  if snapshot->'issuer'->>'name'<>'חברת בדיקה בע״מ'
   or snapshot->'proof'->>'gps_latitude'<>'32.812346'
   or snapshot->'proof'->>'gps_longitude'<>'35.512346'
+  or snapshot->'proof'->>'gps_accuracy_m'<>'5.25'
+  or snapshot->'proof'->>'gps_evidence_status'<>'reported_unverified'
+  or snapshot->'proof'->>'gps_evidence_reason'<>'not_independently_verified'
+  or snapshot->'proof'->>'gps_fix_at' is null
+  or snapshot->'proof'->>'gps_received_at' is null
   or snapshot->'pallet_exchange'->>'outstanding'<>'2'
   or jsonb_array_length(snapshot->'cargo_lines')<>3
   or snapshot->>'legal_notice'<>'Delivery note; not a tax invoice.' then
@@ -669,7 +675,7 @@ begin
 
  result:=public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
-  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1);
+  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
  if result->>'note_id'<>note_id::text or result->>'note_number'<>note_number then
   raise exception 'Idempotent delivery note retry created a different document';
  end if;
@@ -737,7 +743,9 @@ begin
   or has_table_privilege('authenticated','public.delivery_note_adjustments','INSERT')
   or not has_table_privilege('authenticated','public.delivery_notes','SELECT')
   or not has_function_privilege('authenticated','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE')
-  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE') then
+  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE')
+  or not has_function_privilege('authenticated','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric,bigint,numeric)','EXECUTE')
+  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric,bigint,numeric)','EXECUTE') then
   raise exception 'Delivery document privileges are not safely scoped';
  end if;
  insert into pg_temp.shipment_test_results values('delivery records are read-only to browser clients and written only by scoped RPCs','PASS');
