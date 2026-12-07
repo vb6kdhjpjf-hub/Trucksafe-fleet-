@@ -31,7 +31,6 @@ using (
     select 1
     from public.trips t
     where t.id = trip_locations.trip_id
-      and t.fleet_id = trip_locations.fleet_id
       and t.driver_id = trip_locations.driver_id
       and (
         private.has_fleet_role(
