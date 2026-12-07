@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const migration = await readFile(new URL("../../supabase/migrations/20261207120000_serialize_delivery_note_adjustments.sql", import.meta.url), "utf8");
+const migration = await readFile(new URL("../../supabase/migrations/20261207091847_serialize_delivery_note_adjustments.sql", import.meta.url), "utf8");
 
 test("locks and scopes the parent delivery note before reading lifecycle state", () => {
   const lock = migration.indexOf("from public.delivery_notes n");
