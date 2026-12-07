@@ -86,8 +86,8 @@ async function main() {
   );
   const driverIds = Object.fromEntries(driverRows.rows.map(row => [row.user_id, row.id]));
   const vehicleRows = await sql.query(
-    "INSERT INTO public.vehicles (fleet_id, registration_number, assigned_driver_id) VALUES " +
-    "($1,$2,$3),($1,$4,$5) RETURNING id, registration_number",
+    "INSERT INTO public.vehicles (fleet_id, registration_number, assigned_driver_id, status) VALUES " +
+    "($1,$2,$3,'on_trip'),($1,$4,$5,'on_trip') RETURNING id, registration_number",
     [fleetId, "RLS-A-" + runId.slice(0, 8), driverIds[driverAUser],
       "RLS-B-" + runId.slice(0, 8), driverIds[driverBUser]]
   );
