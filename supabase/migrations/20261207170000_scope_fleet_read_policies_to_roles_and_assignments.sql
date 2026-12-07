@@ -1,6 +1,6 @@
 -- Restrict fleet-wide trip/map reads to management roles.
--- Drivers may read only trips and GPS points assigned to their own driver record.
--- Apply consistently to the migration replay baseline and hosted environments.
+-- Drivers may read only their own assigned trips while their fleet membership exists.
+-- Keep membership revocation immediate for trip, GPS, driver and roster visibility.
 
 drop policy if exists trips_select_member on public.trips;
 create policy trips_select_member
@@ -12,12 +12,15 @@ using (
     fleet_id,
     array['owner', 'fleet_manager', 'dispatcher', 'safety_manager']::text[]
   )
-  or exists (
-    select 1
-    from public.drivers d
-    where d.id = trips.driver_id
-      and d.fleet_id = trips.fleet_id
-      and d.user_id = (select auth.uid())
+  or (
+    private.is_fleet_member(fleet_id)
+    and exists (
+      select 1
+      from public.drivers d
+      where d.id = trips.driver_id
+        and d.fleet_id = trips.fleet_id
+        and d.user_id = (select auth.uid())
+    )
   )
 );
 
@@ -37,12 +40,15 @@ using (
           t.fleet_id,
           array['owner', 'fleet_manager', 'dispatcher', 'safety_manager']::text[]
         )
-        or exists (
-          select 1
-          from public.drivers d
-          where d.id = t.driver_id
-            and d.fleet_id = t.fleet_id
-            and d.user_id = (select auth.uid())
+        or (
+          private.is_fleet_member(t.fleet_id)
+          and exists (
+            select 1
+            from public.drivers d
+            where d.id = t.driver_id
+              and d.fleet_id = t.fleet_id
+              and d.user_id = (select auth.uid())
+          )
         )
       )
   )
@@ -59,11 +65,14 @@ using (
     fleet_id,
     array['owner', 'fleet_manager', 'dispatcher', 'safety_manager']::text[]
   )
-  or user_id = (select auth.uid())
+  or (
+    private.is_fleet_member(fleet_id)
+    and user_id = (select auth.uid())
+  )
 );
 
--- Members can resolve their own workspace membership; fleet-wide membership
--- rosters are reserved for the same management roles.
+-- Full membership rosters are limited to owners and fleet managers.
+-- Every member can still resolve their own membership row.
 drop policy if exists fleet_members_select_member on public.fleet_members;
 create policy fleet_members_select_member
 on public.fleet_members
@@ -72,7 +81,7 @@ to authenticated
 using (
   private.has_fleet_role(
     fleet_id,
-    array['owner', 'fleet_manager', 'dispatcher', 'safety_manager']::text[]
+    array['owner', 'fleet_manager']::text[]
   )
   or user_id = (select auth.uid())
 );
