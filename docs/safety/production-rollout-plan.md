@@ -193,3 +193,12 @@ Gate: no unresolved high-severity authorization/data-integrity findings; all CI 
 - The three lane-level bridge migrations are present in the candidate branch and were inspected. Their order is schema/initial constraints, explicit NOT NULL hardening, then complete verified-measurement contract.
 - Test migration history also includes later Test-only repair entries such as `test_remove_duplicate_vehicles_composite_unique`, shipment membership hardening and delivery proof file-limit/cleanup changes. The corresponding guessed migration file paths were not found in the branch. Treat these as hosted Test history evidence, not as available source SQL; do not reconstruct or copy them from their names.
 - Before any future delivery proof rollout, retrieve or author a canonical reviewed source for the later Test-only file-size and cleanup hardening. The base delivery migration alone is not enough to claim parity with current Test behavior.
+
+
+## 6. Candidate and access refresh — 7 December 2026
+
+- GitHub PR #29 was re-read from the live API: open, Draft, mergeable, not merged; head is `release/review-candidate-2026-12` at `6ca38c322f71831bc81b7a70df412ac405a8591f`. This confirms review-only status, not release approval.
+- Supabase project discovery returned the expected named Production and Test projects as ACTIVE_HEALTHY. A fresh read-only Production catalog query could not be completed: the SQL connector returned a PostgreSQL password-authentication failure, while the advisor request reported the project hibernated. These connector responses conflict with project-list health; therefore this plan deliberately does **not** claim a refreshed live schema/advisor result. Resolve connector/database access and rerun read-only inventory before preparing executable SQL.
+- No retries that mutate/wake/configure the project, no credential changes, and no SQL/schema/storage/auth writes were attempted. Production inventory facts above remain explicitly dated 2026-11-28 until revalidated.
+- Current next gate remains source reconciliation for Test-only delivery-proof cleanup/file-size hardening, followed by read-only Production catalog/advisor refresh and an independently reviewed phase-0 preflight. Do not generate/apply a Production migration bundle from stale catalog evidence.
+- CI success on the candidate does not waive the physical iPhone/GPS/offline, licensed authoritative restriction-data, independent routing-safety, Production migration-provenance, and release-approval gates. Routing remains disabled; merge/deploy remains unapproved.
