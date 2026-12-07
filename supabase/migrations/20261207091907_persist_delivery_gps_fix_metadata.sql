@@ -1,12 +1,12 @@
 -- Persist one-time device-reported delivery GPS metadata without claiming verified presence.
 -- Candidate/isolated rollout only. No freshness or accuracy thresholds are assumed here.
 alter table public.delivery_proofs
- add column gps_fix_at timestamptz,
- add column gps_accuracy_m numeric(12,3),
- add column gps_received_at timestamptz,
- add column gps_evidence_status text not null default 'reported_unverified'
+ add column if not exists gps_fix_at timestamptz,
+ add column if not exists gps_accuracy_m numeric(12,3),
+ add column if not exists gps_received_at timestamptz,
+ add column if not exists gps_evidence_status text not null default 'reported_unverified'
   check(gps_evidence_status='reported_unverified'),
- add column gps_evidence_reason text not null default 'legacy_record_unverified';
+ add column if not exists gps_evidence_reason text not null default 'legacy_record_unverified';
 
 -- Existing proof rows are immutable. Their new reason is intentionally a
 -- neutral legacy marker; do not backfill or rewrite issued delivery records.
