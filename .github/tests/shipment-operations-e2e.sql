@@ -701,6 +701,7 @@ begin
   or snapshot->'proof'->>'gps_evidence_reason'<>'not_independently_verified'
   or snapshot->'proof'->>'gps_fix_at' is null
   or snapshot->'proof'->>'gps_received_at' is null
+  or abs(extract(epoch from ((snapshot->'proof'->>'gps_received_at')::timestamptz-clock_timestamp())))>60
   or snapshot->'pallet_exchange'->>'outstanding'<>'2'
   or jsonb_array_length(snapshot->'cargo_lines')<>3
   or snapshot->>'legal_notice'<>'Delivery note; not a tax invoice.' then
