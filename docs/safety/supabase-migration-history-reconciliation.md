@@ -984,3 +984,41 @@ The same Auth run also passed the concurrent shipment idempotency test (five sig
 A non-blocking Node module-type warning remains for `app/api/ptv-profile-check/route.js`; it did not fail the build or integration tests and should be assessed separately before changing package module semantics.
 
 **Disposition:** this candidate's three CI jobs passed and disposable fixture cleanup was verified. This is evidence for the dedicated Test candidate only, not production certification. The Test/Production migration-history divergence and the release gates documented above remain unresolved. Routing stays disabled pending authoritative licensed truck-restriction coverage. No Production DB change, merge, or deployment was performed.
+
+
+## Test-only forward rollout — 7 December 2026
+
+The user explicitly approved the required changes for the dedicated Test project only. Two forward-only migrations were applied through the Supabase migration operation; Production was not accessed or changed.
+
+| Applied Test migration | Recorded Test version | Repository migration file |
+|---|---|---|
+| `serialize_delivery_note_adjustments` | `20261207091847` | `20261207091847_serialize_delivery_note_adjustments.sql` |
+| `persist_delivery_gps_fix_metadata` | `20261207091907` | `20261207091907_persist_delivery_gps_fix_metadata.sql` |
+
+The repository filenames were aligned to the exact versions recorded by the hosted Test migration ledger so future CLI migration checks do not treat these already-applied migrations as pending.
+
+### Post-apply verification
+
+- `add_delivery_note_adjustment` now locks the parent `delivery_notes` row scoped by both note ID and fleet ID before checking idempotency and cancellation state.
+- The function remains `SECURITY DEFINER` with an empty pinned search path; `anon` cannot execute it and `authenticated` retains the intended RPC permission.
+- Five GPS evidence columns were added to `delivery_proofs`.
+- The existing single Test proof row received only the neutral default markers `reported_unverified` and `legacy_record_unverified`; no existing proof details were rewritten.
+- The new 16-argument `complete_delivery_document` overload records device-reported fix time and accuracy plus server receipt time. The 14-argument compatibility wrapper remains available. Both overloads deny `anon` and allow the intended authenticated RPC.
+
+### Fleet-read RLS policy review
+
+The initial candidate policy migration was **not** applied. Review found that its driver branches omitted an explicit current fleet-membership check, which could preserve access for a driver after membership removal. It also broadened full membership-roster visibility to dispatcher and safety-manager roles without a demonstrated requirement.
+
+The candidate migration was corrected to:
+- require current fleet membership on driver-owned trip, GPS and driver-row access;
+- keep full fleet membership rosters limited to owner/fleet-manager roles;
+- preserve the existing manager/dispatcher/safety-manager trip and map access rules.
+
+A regression test was added to verify that the policy retains membership checks, and the CI suite now includes that test. The corrected policy migration remains unapplied to hosted Test until the exact-candidate CI and migration replay pass.
+
+### Remaining Test-only items
+
+- Enable leaked-password protection in Supabase Auth after checking the Test password-reset/login impact. The available database migration interface does not change this Auth dashboard setting; no Auth configuration was changed.
+- Apply the corrected RLS policy migration only after CI and isolated migration replay pass.
+- Continue the semantic review and adversarial role tests; the Security Advisor's authenticated SECURITY DEFINER warnings are intentional workflow RPCs and must not be bulk-revoked.
+- Production, merge, Production deployment, and routing activation remain out of scope.
