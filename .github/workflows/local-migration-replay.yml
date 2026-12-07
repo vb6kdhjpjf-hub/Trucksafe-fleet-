@@ -122,6 +122,49 @@ jobs:
       - name: Install ephemeral PostgreSQL client library for race harness
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
 
+      - name: Export disposable local Supabase credentials for the browser harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Export credentials from the classic local stack; experimental Stack mode is not used by `supabase start`.
+          status_file=/tmp/trucksafe-local-supabase-status.env
+          supabase status --output env > "$status_file"
+          extract_env_value() {
+            local name="$1"
+            awk -F= -v wanted="$name" '
+              $1 == wanted {
+                value = substr($0, index($0, "=") + 1)
+                gsub(/^["'"'"']|["'"'"']$/, "", value)
+                print value
+                exit
+              }
+            ' "$status_file"
+          }
+          local_api_url="$(extract_env_value 'API_URL')"
+          anon_key="$(extract_env_value 'ANON_KEY')"
+          service_key="$(extract_env_value 'SERVICE_ROLE_KEY')"
+          # Report only presence; never print local credential values.
+          echo "Local API URL present: $([ -n "$local_api_url" ] && echo yes || echo no)"
+          echo "Local anon key present: $([ -n "$anon_key" ] && echo yes || echo no)"
+          echo "Local service role key present: $([ -n "$service_key" ] && echo yes || echo no)"
+          if [ "$local_api_url" != "http://127.0.0.1:54321" ]; then
+            echo "::error::Unexpected or missing local Supabase API_URL."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
+            exit 1
+          fi
+          if [ -z "$anon_key" ] || [ -z "$service_key" ]; then
+            echo "::error::Supabase env export did not contain ANON_KEY and SERVICE_ROLE_KEY."
+            echo "Available exported variable names:"
+            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
+            exit 1
+          fi
+          {
+            echo "LOCAL_SUPABASE_URL=$local_api_url"
+            echo "LOCAL_SUPABASE_ANON_KEY=$anon_key"
+            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$service_key"
+          } >> "$GITHUB_ENV"
+
       - name: Verify unique-index race arbitration using two local PostgreSQL sessions
         env:
           LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
@@ -130,9 +173,6 @@ jobs:
       - name: Verify concurrent delivery-note adjustment RPC serialization using two local PostgreSQL sessions
         env:
           LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
-          LOCAL_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
-          LOCAL_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
-          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
         run: node .github/tests/local-delivery-adjustment-concurrency.e2e.mjs
 
       - name: Diagnose fleet-role helper resolution in disposable local schema
@@ -176,49 +216,6 @@ jobs:
             AND c.relname IN ('vehicles', 'trips', 'inspections', 'tasks', 'incidents')
           ORDER BY c.relname, t.tgname;
           SQL
-
-      - name: Export disposable local Supabase credentials for the browser harness
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Export credentials from the classic local stack; experimental Stack mode is not used by `supabase start`.
-          status_file=/tmp/trucksafe-local-supabase-status.env
-          supabase status --output env > "$status_file"
-          extract_env_value() {
-            local name="$1"
-            awk -F= -v wanted="$name" '
-              $1 == wanted {
-                value = substr($0, index($0, "=") + 1)
-                gsub(/^["'"'"']|["'"'"']$/, "", value)
-                print value
-                exit
-              }
-            ' "$status_file"
-          }
-          local_api_url="$(extract_env_value 'API_URL')"
-          anon_key="$(extract_env_value 'ANON_KEY')"
-          service_key="$(extract_env_value 'SERVICE_ROLE_KEY')"
-          # Report only presence; never print local credential values.
-          echo "Local API URL present: $([ -n "$local_api_url" ] && echo yes || echo no)"
-          echo "Local anon key present: $([ -n "$anon_key" ] && echo yes || echo no)"
-          echo "Local service role key present: $([ -n "$service_key" ] && echo yes || echo no)"
-          if [ "$local_api_url" != "http://127.0.0.1:54321" ]; then
-            echo "::error::Unexpected or missing local Supabase API_URL."
-            echo "Available exported variable names:"
-            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
-            exit 1
-          fi
-          if [ -z "$anon_key" ] || [ -z "$service_key" ]; then
-            echo "::error::Supabase env export did not contain ANON_KEY and SERVICE_ROLE_KEY."
-            echo "Available exported variable names:"
-            cut -d= -f1 "$status_file" | grep -E '^[A-Z_]+$' | sort -u || true
-            exit 1
-          fi
-          {
-            echo "LOCAL_SUPABASE_URL=$local_api_url"
-            echo "LOCAL_SUPABASE_ANON_KEY=$anon_key"
-            echo "LOCAL_SUPABASE_SERVICE_ROLE_KEY=$service_key"
-          } >> "$GITHUB_ENV"
 
       - name: Install locked application dependencies
         run: npm ci --no-audit --no-fund
