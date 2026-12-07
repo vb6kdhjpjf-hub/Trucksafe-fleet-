@@ -147,16 +147,16 @@ async function main() {
       const history = await readIds(
         "SELECT id AS trip_id FROM public.trips WHERE fleet_id = $1::uuid ORDER BY started_at DESC LIMIT 100", [fleetId]
       );
-      const activeMap = await readIds(
-        "SELECT trip_id FROM public.get_active_trip_map_data($1::uuid)", [fleetId]
-      );
+      // The shipped map page reads trips and trip_locations directly under RLS;
+      // optional map RPCs are not part of the local schema baseline or app path.
       const latest = await readIds(
-        "SELECT trip_id FROM public.get_latest_trip_locations($1::uuid)", [fleetId]
+        "SELECT DISTINCT ON (trip_id) trip_id FROM public.trip_locations WHERE trip_id = ANY($1::uuid[]) ORDER BY trip_id, recorded_at DESC",
+        [tripIds]
       );
 
       for (const [name, actual] of [
         ["trips", visibleTrips], ["trip_locations", visibleLocations],
-        ["trip history RPC", history], ["active map RPC", activeMap], ["latest locations RPC", latest]
+        ["trip history", history], ["latest GPS locations", latest]
       ]) {
         assert.equal(actual.length, expected, label + " should see " + expected + " " + name + " row(s), saw " + actual.length);
         if (label === "assigned_driver_a") assert.deepEqual(actual, [tripA].sort(), label + " must be limited to own trip in " + name);
