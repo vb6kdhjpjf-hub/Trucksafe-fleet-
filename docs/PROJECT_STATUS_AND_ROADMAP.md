@@ -1,6 +1,17 @@
 # TruckSafe Fleet V1 — Project Status and Roadmap
 
-Last reviewed: 2026-12-06
+Last reviewed: 2026-12-07
+
+## Candidate update — 7 December 2026
+
+- Added a global competitor benchmark and commercial product strategy: `docs/product/global-competitive-benchmark-2026-12.md`.
+- D-1 delivery adjustment concurrency hardening passed a two-session PostgreSQL race test on disposable local Supabase in [run 47759293783](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47759293783).
+- Candidate GPS evidence work now captures device-reported fix time and accuracy, persists a server receipt time, and records every fix as `reported_unverified`. Forward migration: `20261207150000_persist_delivery_gps_fix_metadata.sql`. The SQL fixture and local migration replay include this migration; expected tracked migration count is 75.
+- No freshness/accuracy policy has been invented. Real iPhone permission/offline acceptance and a product-approved validation policy remain open.
+- Latest source update is undergoing fresh isolated CI and disposable local migration replay. Do not treat it as passed until both workflows complete successfully.
+- PR #29 remains Draft and unmerged. No hosted Test or Production schema changes, merge or deployment occurred. Truck routing remains disabled.
+
+
 Candidate review branch: `release/review-candidate-2026-12` (PR #29, Draft)
 Source candidate branch: `test/current-candidate-auth-e2e`
 Related earlier pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
