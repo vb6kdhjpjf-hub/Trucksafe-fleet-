@@ -115,7 +115,7 @@ export default function ReportsPage() {
         else setError("לא הצלחנו לאמת את הצי: " + workspaceError.message);
         setLoading(false); return;
       }
-      const role = workspace.membership?.role || "";
+      const role = workspace.membership?.role || "unknown";
       if (!["owner", "fleet_manager"].includes(role)) {
         setFleetRole(role);
         setError("דוחות הכוללים נתוני נסיעות, עלויות תחזוקה ופרטי אירועים זמינים לבעל הצי ולמנהל הצי בלבד.");
