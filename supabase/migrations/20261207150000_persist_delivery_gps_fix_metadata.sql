@@ -49,6 +49,7 @@ declare
  v_photos text[]:=coalesce(p_photo_object_paths,'{}'::text[]);
  v_photo_bytes bigint:=0;
  v_gps_fix_at timestamptz;
+ v_gps_received_at timestamptz:=clock_timestamp();
  v_gps_accuracy numeric(12,3);
  v_gps_reason text;
 begin
@@ -202,7 +203,7 @@ begin
   case when p_signature_object_path is null then 'authorized_exception' else 'signed' end,
   nullif(btrim(coalesce(p_recipient_name,'')),''),p_signature_object_path,v_photos,
   p_gps_latitude,p_gps_longitude,v_gps_fix_at,v_gps_accuracy,
-  case when p_gps_latitude is null then null else v_now end,
+  case when p_gps_latitude is null then null else v_gps_received_at end,
   'reported_unverified',v_gps_reason,nullif(btrim(coalesce(p_recipient_note,'')),''),
   nullif(btrim(coalesce(p_exception_reason,'')),''),coalesce(p_pallets_delivered,0),
   coalesce(p_pallets_received,0),coalesce(p_pallets_damaged,0),v_actor
@@ -236,7 +237,7 @@ begin
    'recipient_name',nullif(btrim(coalesce(p_recipient_name,'')),''),'signature_object_path',p_signature_object_path,
    'photo_object_paths',to_jsonb(v_photos),'gps_latitude',p_gps_latitude,'gps_longitude',p_gps_longitude,
    'gps_fix_at',v_gps_fix_at,'gps_accuracy_m',v_gps_accuracy,
-   'gps_received_at',case when p_gps_latitude is null then null else v_now end,
+   'gps_received_at',case when p_gps_latitude is null then null else v_gps_received_at end,
    'gps_evidence_status','reported_unverified','gps_evidence_reason',v_gps_reason,
    'recipient_note',nullif(btrim(coalesce(p_recipient_note,'')),''),
    'exception_reason',nullif(btrim(coalesce(p_exception_reason,'')),'')),
