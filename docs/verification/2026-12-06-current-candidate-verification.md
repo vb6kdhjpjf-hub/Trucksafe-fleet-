@@ -65,3 +65,17 @@ This green result is evidence for the tested candidate code paths only.
 4. Keep merge, deployment, and Production changes gated behind explicit approval.
 
 **Disposition: isolated candidate validation passed; not approved for Production release or truck navigation.**
+
+
+## Delivery-proof GPS provenance review — 7 December 2026
+
+Read-only review of the candidate UI, client helper, and SQL RPC contract found:
+
+- Browser geolocation is requested on explicit user action with high accuracy and `maximumAge: 0`. The UI retains a client-generated ISO `capturedAt` and displays it, but the value is not sent to `complete_delivery_document`.
+- The RPC accepts only latitude/longitude, normalizes them to six decimal places, and persists them into the immutable proof and document snapshot. There is no server-side capture timestamp, device-reported fix timestamp, horizontal accuracy, server receipt timestamp, or freshness/accuracy verdict.
+- Consequently, stored coordinates are useful as optional user-supplied location context, but are not independently verifiable proof of the device's position at delivery time. Client wall-clock metadata alone would not establish trustworthy time.
+- Photos/signature storage is private and scoped, and object-reference immutability plus role/assignment checks were reviewed in the current code. Existing Test evidence describes Storage ACL and rollback-only RPC checks; do not overstate it as end-to-end live persisted browser capture.
+
+**Recommended contract before promoting GPS from optional context to evidentiary claim:** introduce versioned RPC fields for client fix timestamp and horizontal accuracy, record server-side receipt time, define explicit freshness/accuracy policy and validation outcome, preserve raw reported values plus server assessment in the immutable snapshot, and test missing/stale/future timestamps, poor accuracy, malformed values, replay/idempotency, clock skew, and no-GPS fallback. Decide whether GPS is merely advisory or a required delivery rule; do not silently make it mandatory. A server receipt timestamp proves receipt time, not GNSS authenticity, so the UI and document must label the evidence accordingly.
+
+No application/RPC schema was changed in this review: safely introducing this contract requires coordinated SQL migration, client compatibility, RPC idempotency comparison/snapshot changes, and tests across callers. No hosted Test schema, Auth setting, or Production resource was modified. PR remains Draft; no merge/deploy occurred.
