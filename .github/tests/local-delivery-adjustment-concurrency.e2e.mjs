@@ -161,6 +161,7 @@ async function main() {
     return { error };
   });
 
+  const holderPid = Number((await clients[0].query("select pg_backend_pid() as pid")).rows[0].pid);
   const waitUntil = Date.now() + 5000;
   let blocked = false;
   while (Date.now() < waitUntil) {
@@ -169,7 +170,10 @@ async function main() {
       "from pg_stat_activity where pid = $1",
       [contenderPid]
     );
-    if (activity.rows.some(row => row.wait_event_type === "Lock" && row.blockers.includes(Number((await clients[0].query("select pg_backend_pid() as pid")).rows[0].pid)))) {
+    if (activity.rows.some(row =>
+      row.wait_event_type === "Lock" &&
+      row.blockers.map(Number).includes(holderPid)
+    )) {
       blocked = true;
       break;
     }
