@@ -696,7 +696,7 @@ begin
  if snapshot->'issuer'->>'name'<>'חברת בדיקה בע״מ'
   or snapshot->'proof'->>'gps_latitude'<>'32.812346'
   or snapshot->'proof'->>'gps_longitude'<>'35.512346'
-  or snapshot->'proof'->>'gps_accuracy_m'<>'5.25'
+  or (snapshot->'proof'->>'gps_accuracy_m')::numeric<>5.25
   or snapshot->'proof'->>'gps_evidence_status'<>'reported_unverified'
   or snapshot->'proof'->>'gps_evidence_reason'<>'not_independently_verified'
   or snapshot->'proof'->>'gps_fix_at' is null
