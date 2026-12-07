@@ -27,9 +27,11 @@ Required fix before enabling delivery-note feature:
 4. Add rollback-only concurrent SQL tests: two distinct cancellation keys, correction-vs-cancellation, repeat same key/same payload, and same key/different payload.
 5. Author a new forward migration; do not edit/replay a migration already applied to hosted Test or Production.
 
-### D-2 — uploaded orphan object cleanup remains unresolved
+### D-2 — uploaded orphan object cleanup (resolved in candidate; verify rollout separately)
 
-The base migration creates scoped INSERT and SELECT policies for the private delivery bucket but no scoped DELETE policy. This is defensible for immutable referenced evidence, but it means failed/abandoned uploads cannot be user-cleaned through ordinary authenticated Storage access. The rollout plan already records later Test-only file-limit/cleanup hardening without canonical source. Retrieve/author that complete hardening, define retention and safe orphan cleanup (never delete referenced proof objects), and test cleanup authorization before rollout. Do not add broad authenticated DELETE.
+The historical base migration creates scoped INSERT and SELECT policies but no DELETE policy. A later forward migration, `20261119120000_allow_cleanup_unreferenced_delivery_proof_uploads.sql`, adds a narrowly scoped authenticated DELETE policy: same uploader only, exact four-segment fleet/shipment/stop/object path, current fleet/driver authorization, and a NOT EXISTS guard against any immutable delivery-proof reference. No broad authenticated DELETE is granted.
+
+The dedicated Test Auth browser integration now verifies signed owner/driver reads, denial of deletion for referenced proof objects (including cross-user attempts), denial of cross-user deletion for unreferenced uploads, and successful same-user cleanup of unreferenced uploads. The 7 December candidate CI run passed these checks. D-2 is therefore resolved at source and Test-validation level for this candidate; Production rollout still requires separate schema/policy reconciliation and explicit approval.
 
 ### D-3 — GPS evidence is optional and lacks freshness/accuracy
 
@@ -42,7 +44,7 @@ The stricter SQL constraint validates completeness/shape/provenance fields, but 
 ## Next gates
 
 - Implement D-1 in a new candidate migration and add adversarial concurrent SQL coverage.
-- Resolve D-2 by finding the actual Test repair source or authoring a reviewed forward migration plus cleanup worker policy.
+- D-2: retain the scoped cleanup policy and its live Test regression coverage; reconcile the exact policy against Production before any rollout.
 - Design a GPS evidence contract for D-3 (server receipt time, device-fix time treated as untrusted input, bounded future skew, accuracy threshold, stored validation result).
 - Re-establish read-only Production catalog/advisor connectivity; current connector failure means inventory is still dated 2026-11-28.
 - CI must run on the new candidate commit before considering any next review checkpoint.
