@@ -41,14 +41,24 @@ async function createFixtureUser(role) {
   return result.data.user.id;
 }
 
-async function asAuthenticated(userId, callback) {
+async function asAuthenticated(userId, label, callback) {
   await sql.query("RESET ROLE");
-  await sql.query("SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true)", [userId]);
-  await sql.query("SET LOCAL ROLE authenticated");
+  const savepoint = "role_check_" + randomBytes(6).toString("hex");
+  await sql.query("SAVEPOINT " + savepoint);
   try {
-    return await callback();
-  } finally {
+    await sql.query("SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true)", [userId]);
+    await sql.query("SET LOCAL ROLE authenticated");
+    const result = await callback();
     await sql.query("RESET ROLE");
+    await sql.query("RELEASE SAVEPOINT " + savepoint);
+    return result;
+  } catch (error) {
+    // Preserve the first PostgreSQL error; a failed statement aborts the
+    // transaction, so RESET ROLE in a finally block would mask its cause.
+    await sql.query("ROLLBACK TO SAVEPOINT " + savepoint);
+    await sql.query("RESET ROLE");
+    await sql.query("RELEASE SAVEPOINT " + savepoint);
+    throw new Error("RLS check for " + label + " failed: " + error.message, { cause: error });
   }
 }
 
@@ -125,7 +135,7 @@ async function main() {
   ];
 
   for (const [label, userId, expected] of cases) {
-    await asAuthenticated(userId, async () => {
+    await asAuthenticated(userId, label, async () => {
       const visibleTrips = await readIds(
         "SELECT id FROM public.trips WHERE id = ANY($1::uuid[])", [tripIds]
       );
@@ -154,7 +164,7 @@ async function main() {
     process.stdout.write("PASS: " + label + " scope across trips, GPS points and map/history RPCs.\n");
   }
 
-  await asAuthenticated(driverAUser, async () => {
+  await asAuthenticated(driverAUser, "assigned_driver_a_gps_insert", async () => {
     await sql.query(
       "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES ($1,$2,32.0003,34.0003)",
       [tripA, driverIds[driverAUser]]
