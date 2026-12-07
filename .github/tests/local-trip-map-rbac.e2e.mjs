@@ -92,6 +92,11 @@ async function main() {
       "RLS-B-" + runId.slice(0, 8), driverIds[driverBUser]]
   );
 
+  await sql.query(
+    "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claim.role', 'authenticated', true)",
+    [owner]
+  );
+
   const tripRows = await sql.query(
     "INSERT INTO public.trips (fleet_id, driver_id, vehicle_id, status, origin_address, destination_address, started_at) VALUES " +
     "($1,$2,$3,'active','Fixture origin A','Fixture destination A',now())," +
