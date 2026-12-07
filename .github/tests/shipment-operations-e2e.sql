@@ -612,6 +612,7 @@ on conflict(fleet_id,user_id) do update set role='driver';
 do $delivery_document_test$
 declare
  f record; result jsonb; note_id uuid; note_number text; snapshot jsonb; adjustment_id uuid; rejected boolean; msg text;
+ missing_meta_shipment_id uuid; missing_meta_stop_id uuid; missing_meta_stop_line_id uuid; missing_meta_result jsonb;
 begin
  select * into f from pg_temp.shipment_test_fixture;
  perform set_config('request.jwt.claim.sub',f.driver_user_id::text,true);
@@ -725,6 +726,37 @@ begin
  end;
  if not rejected then raise exception 'Reusing a delivery event key with changed GPS evidence was not rejected'; end if;
  insert into pg_temp.shipment_test_results values('same delivery event key rejects changed GPS evidence','PASS');
+
+ -- Legacy/partial device metadata remains optional but is explicitly unverified.
+ missing_meta_shipment_id:=public.create_shipment(
+  f.fleet_id,'Synthetic GPS metadata customer','CI-GPS-MISSING','CI-GPS-MISSING',now()+interval '1 day',
+  null,null,'Missing GPS metadata fixture',
+  '[{"description":"Synthetic cargo","unit":"package","planned_quantity":1}]'::jsonb,
+  '[{"address":"Synthetic GPS metadata stop","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":1}]}]'::jsonb
+ );
+ select st.id into missing_meta_stop_id from public.shipment_stops st
+ where st.fleet_id=f.fleet_id and st.shipment_id=missing_meta_shipment_id;
+ select sl.id into missing_meta_stop_line_id from public.shipment_stop_lines sl
+ where sl.fleet_id=f.fleet_id and sl.shipment_id=missing_meta_shipment_id and sl.stop_id=missing_meta_stop_id;
+ perform public.record_shipment_stop_result(
+  f.fleet_id,missing_meta_shipment_id,missing_meta_stop_id,'13000000-0000-4000-8000-000000000007'::uuid,
+  jsonb_build_array(jsonb_build_object('stop_line_id',missing_meta_stop_line_id,'delivered_quantity',1,
+   'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0)),null
+ );
+ missing_meta_result:=public.complete_delivery_document(
+  f.fleet_id,missing_meta_shipment_id,missing_meta_stop_id,'13000000-0000-4000-8000-000000000008'::uuid,
+  null,null,'{}'::text[],32.8,35.5,null,'GPS metadata omitted in compatibility call',0,0,0
+ );
+ select document_snapshot into snapshot from public.delivery_notes
+ where id=(missing_meta_result->>'note_id')::uuid;
+ if snapshot->'proof'->>'gps_evidence_status'<>'reported_unverified'
+  or snapshot->'proof'->>'gps_evidence_reason'<>'missing_fix_metadata'
+  or snapshot->'proof'->>'gps_fix_at' is not null
+  or snapshot->'proof'->>'gps_accuracy_m' is not null
+  or snapshot->'proof'->>'gps_received_at' is null then
+  raise exception 'Missing device GPS metadata was not preserved as reported_unverified';
+ end if;
+ insert into pg_temp.shipment_test_results values('coordinates with missing device metadata remain explicitly reported_unverified','PASS');
 
  rejected:=false;
  begin
