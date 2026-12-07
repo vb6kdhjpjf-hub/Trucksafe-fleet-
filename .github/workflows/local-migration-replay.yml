@@ -199,10 +199,10 @@ jobs:
           WHERE (n.nspname = 'private' AND p.proname IN ('has_fleet_role', 'is_fleet_member'))
              OR (n.nspname = 'public' AND p.proname IN ('start_trip_with_inspection', 'finish_trip'))
           ORDER BY n.nspname, p.proname;
-          SELECT schemaname, tablename, policyname, qual, with_check
+          SELECT schemaname, tablename, policyname, roles, cmd, qual, with_check
           FROM pg_policies
-          WHERE coalesce(qual, '') ILIKE '%has_fleet_role%'
-             OR coalesce(with_check, '') ILIKE '%has_fleet_role%'
+          WHERE schemaname = 'public'
+            AND tablename IN ('trips', 'trip_locations', 'fleet_members', 'drivers')
           ORDER BY schemaname, tablename, policyname;
           SELECT n.nspname AS table_schema, c.relname AS table_name,
                  t.tgname AS trigger_name, p.proname AS trigger_function,
