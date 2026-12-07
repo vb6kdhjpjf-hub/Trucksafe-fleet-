@@ -705,7 +705,7 @@ begin
   or snapshot->'pallet_exchange'->>'outstanding'<>'2'
   or jsonb_array_length(snapshot->'cargo_lines')<>3
   or snapshot->>'legal_notice'<>'Delivery note; not a tax invoice.' then
-  raise exception 'Delivery note snapshot is missing issuer, cargo, pallet exchange or legal disclaimer';
+  raise exception 'Delivery note snapshot assertion failed; note_number=%, issuer=%, gps_lat=%, gps_lon=%, accuracy=%, status=%, reason=%, fix_at=%, received_at=%, outstanding=%, cargo_count=%, legal_notice=%', note_number, snapshot->'issuer'->>'name', snapshot->'proof'->>'gps_latitude', snapshot->'proof'->>'gps_longitude', snapshot->'proof'->>'gps_accuracy_m', snapshot->'proof'->>'gps_evidence_status', snapshot->'proof'->>'gps_evidence_reason', snapshot->'proof'->>'gps_fix_at', snapshot->'proof'->>'gps_received_at', snapshot->'pallet_exchange'->>'outstanding', jsonb_array_length(snapshot->'cargo_lines'), snapshot->>'legal_notice';
  end if;
  insert into pg_temp.shipment_test_results values('immutable numbered delivery note snapshots include cargo and pallet exchange','PASS');
 
