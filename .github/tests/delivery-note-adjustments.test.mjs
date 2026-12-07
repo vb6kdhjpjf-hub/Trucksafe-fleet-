@@ -30,7 +30,8 @@ test("cancellation is terminal and insert occurs only after serialized checks", 
 });
 
 test("RPC remains restricted to authenticated callers and authorized fleet managers", () => {
-  assert.match(migration, /auth\.uid\(\) is null/);
+  assert.match(migration, /v_actor uuid:=auth\.uid\(\)/);
+  assert.match(migration, /if v_actor is null then raise exception 'Authentication required'/);
   assert.match(migration, /private\.has_fleet_role\(p_fleet_id,array\['owner','fleet_manager'\]/);
   assert.match(migration, /revoke all on function public\.add_delivery_note_adjustment[\s\S]*from public,anon/);
   assert.match(migration, /grant execute on function public\.add_delivery_note_adjustment[\s\S]*to authenticated/);
