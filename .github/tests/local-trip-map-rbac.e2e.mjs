@@ -142,8 +142,10 @@ async function main() {
       const visibleLocations = await readIds(
         "SELECT trip_id FROM public.trip_locations WHERE trip_id = ANY($1::uuid[])", [tripIds]
       );
+      // The shipped history page reads the fleet-scoped trips table directly;
+      // there is no get_trip_history_data RPC in the local schema baseline.
       const history = await readIds(
-        "SELECT trip_id FROM public.get_trip_history_data($1::uuid, $2::uuid[])", [fleetId, tripIds]
+        "SELECT id AS trip_id FROM public.trips WHERE fleet_id = $1::uuid ORDER BY started_at DESC LIMIT 100", [fleetId]
       );
       const activeMap = await readIds(
         "SELECT trip_id FROM public.get_active_trip_map_data($1::uuid)", [fleetId]
