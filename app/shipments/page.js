@@ -6,7 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
-import { normalizeDeliveryGpsCoordinates } from "../../lib/delivery-gps.mjs";
+import { normalizeDeliveryGpsEvidence } from "../../lib/delivery-gps.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
 
@@ -78,10 +78,12 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
     setGpsBusy(true);
     try{
       navigator.geolocation.getCurrentPosition(position=>{
-        const coordinates=normalizeDeliveryGpsCoordinates(position.coords.latitude,position.coords.longitude);
+        const evidence=normalizeDeliveryGpsEvidence(
+          position.coords.latitude,position.coords.longitude,position.timestamp,position.coords.accuracy
+        );
         setGpsBusy(false);
-        if(!coordinates){notify("המיקום שהתקבל אינו תקין. אפשר להמשיך ללא תיעוד GPS.","error");return;}
-        setGps({...coordinates,capturedAt:new Date().toISOString()});
+        if(!evidence){notify("המיקום שהתקבל אינו תקין. אפשר להמשיך ללא תיעוד GPS.","error");return;}
+        setGps({...evidence,capturedAt:evidence.fixTimestampMs===null?null:new Date(evidence.fixTimestampMs).toISOString()});
         notify("המיקום נקלט ויצורף לאישור המסירה.","success");
       },error=>{
         setGpsBusy(false);
@@ -162,7 +164,8 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
       const {data,error}=await supabase.rpc("complete_delivery_document",{
         p_fleet_id:fleetId,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:proofAttempt.current.eventKey,
         p_recipient_name:hasSignature?recipient.trim():null,p_signature_object_path:signaturePath,
-        p_photo_object_paths:photoPaths,p_gps_latitude:gpsCoordinates?.latitude??null,p_gps_longitude:gpsCoordinates?.longitude??null,
+        p_photo_object_paths:photoPaths,p_gps_latitude:gps?.latitude??null,p_gps_longitude:gps?.longitude??null,
+        p_gps_fix_timestamp_ms:gps?.fixTimestampMs??null,p_gps_accuracy_m:gps?.accuracyM??null,
         p_recipient_note:note.trim()||null,p_exception_reason:hasSignature?null:exception.trim(),
         p_pallets_delivered:numbers[0],p_pallets_received:numbers[1],p_pallets_damaged:numbers[2]
       });
@@ -215,12 +218,12 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
     </div>
     <label>הערת מסירה (לא חובה)<textarea disabled={attemptLocked} rows={2} maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} placeholder="הערה למשרד או ללקוח"/></label>
     <div className="proof-gps">
-      <div><b>תיעוד מיקום נוכחי (לא חובה)</b><small>המיקום נקלט רק לאחר לחיצה ונשמר באישור המסירה. אין מעקב מיקום ברקע.</small></div>
+      <div><b>תיעוד מיקום נוכחי (לא חובה)</b><small>המיקום נקלט רק לאחר לחיצה ונשמר באישור המסירה. אין מעקב מיקום ברקע. נתוני המכשיר מדווחים בלבד ואינם אימות נוכחות.</small></div>
       <div className="proof-gps-actions">
         <button type="button" className="secondary-btn" disabled={attemptLocked||busy||gpsBusy} onClick={captureGps}><MapPin size={14}/>{gpsBusy?"מאתר מיקום...":gps?"עדכון מיקום":"תיעוד מיקום נוכחי"}</button>
         {gps&&<button type="button" className="secondary-btn" disabled={attemptLocked||busy||gpsBusy} onClick={()=>setGps(null)}>הסרת מיקום</button>}
       </div>
-      {gps&&<small>נשמר: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)} · {new Date(gps.capturedAt).toLocaleString("he-IL")}</small>}
+      {gps&&<small>נשמר: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)} · זמן תיקון מדווח: {gps.capturedAt?new Date(gps.capturedAt).toLocaleString("he-IL"):"לא זמין"} · דיוק מדווח: {gps.accuracyM===null?"לא זמין":gps.accuracyM+" מ׳"}</small>}
     </div>
     <label>תמונות מסירה (לא חובה)<input disabled={attemptLocked} type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e=>{const files=Array.from(e.target.files||[]);const issue=validateDeliveryPhotoFiles(files);if(issue){const messages={too_many:"אפשר לצרף עד 8 תמונות לאישור מסירה.",invalid_file:"אפשר לצרף רק PNG, JPG או WEBP, עד 10MB לכל תמונה.",total_too_large:"הנפח הכולל של התמונות לאישור אחד מוגבל ל־40MB. אפשר לבחור פחות תמונות או להקטין אותן.",invalid_selection:"בחירת התמונות אינה תקינה."};setPhotos([]);notify(messages[issue]||messages.invalid_selection,"error");e.target.value="";return;}setPhotos(files);}}/></label>
     <small>עד 8 תמונות, 10MB לכל תמונה ועד 40MB בסך הכול. פורמטים: PNG, JPG או WEBP.</small>
