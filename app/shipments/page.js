@@ -106,7 +106,7 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
     if(!hasSignature&&(!canOverride||exception.trim().length<5)){notify("נדרשת חתימת מקבל. רק בעלים או מנהל צי יכולים לתעד חריגת חתימה מנומקת.","error");return;}
     const numbers=[palletsDelivered,palletsReceived,palletsDamaged].map(Number);
     if(numbers.some(n=>!Number.isFinite(n)||n<0)||numbers[2]>numbers[1]){notify("יש לבדוק את כמויות המשטחים שהוחזרו והפגומים.","error");return;}
-    const gpsCoordinates=gps?normalizeDeliveryGpsCoordinates(gps.latitude,gps.longitude):null;
+    const gpsCoordinates=gps?normalizeDeliveryGpsEvidence(gps.latitude,gps.longitude,gps.fixTimestampMs,gps.accuracyM):null;
     if(gps&&!gpsCoordinates){notify("קואורדינטות המיקום אינן תקינות. הסר את המיקום או תעד אותו מחדש.","error");return;}
     const photoIssue=validateDeliveryPhotoFiles(photos);
     if(photoIssue){
@@ -164,8 +164,8 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
       const {data,error}=await supabase.rpc("complete_delivery_document",{
         p_fleet_id:fleetId,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:proofAttempt.current.eventKey,
         p_recipient_name:hasSignature?recipient.trim():null,p_signature_object_path:signaturePath,
-        p_photo_object_paths:photoPaths,p_gps_latitude:gps?.latitude??null,p_gps_longitude:gps?.longitude??null,
-        p_gps_fix_timestamp_ms:gps?.fixTimestampMs??null,p_gps_accuracy_m:gps?.accuracyM??null,
+        p_photo_object_paths:photoPaths,p_gps_latitude:gpsCoordinates?.latitude??null,p_gps_longitude:gpsCoordinates?.longitude??null,
+        p_gps_fix_timestamp_ms:gpsCoordinates?.fixTimestampMs??null,p_gps_accuracy_m:gpsCoordinates?.accuracyM??null,
         p_recipient_note:note.trim()||null,p_exception_reason:hasSignature?null:exception.trim(),
         p_pallets_delivered:numbers[0],p_pallets_received:numbers[1],p_pallets_damaged:numbers[2]
       });
