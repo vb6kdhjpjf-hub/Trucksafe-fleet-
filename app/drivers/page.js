@@ -237,7 +237,7 @@ export default function DriversPage() {
       && requestingUserId === session?.user?.id;
     if (!isCurrentSession() || !canManageDrivers || !recoveryTarget || !fleet) return;
     const normalizedEmail = recoveryEmail.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setMessage("יש להזין כתובת מייל תקינה.");
       return;
     }
