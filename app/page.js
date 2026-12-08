@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route } from "lucide-react";
+import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText } from "lucide-react";
+import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
+import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
+import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
 
 export default function Home() {
   const [session,setSession]=useState(null);
@@ -11,6 +14,8 @@ export default function Home() {
   const [workspaceChecked,setWorkspaceChecked]=useState(false);
   const [workspaceError,setWorkspaceError]=useState("");
   const fleetLoadRef=useRef(0);
+  const authGenerationRef=useRef(0);
+  const authUserIdRef=useRef(null);
   const [busy,setBusy]=useState(false);
   const [mode,setMode]=useState("login");
   const [email,setEmail]=useState("");
@@ -36,6 +41,7 @@ export default function Home() {
   const [showVehicle,setShowVehicle]=useState(false);
   const [registration,setRegistration]=useState("");
   const [vehicleType,setVehicleType]=useState("משאית");
+  const [bodyType,setBodyType]=useState("rigid_truck");
   const [vehicleMake,setVehicleMake]=useState("");
   const [assignedDriverId,setAssignedDriverId]=useState("");
   const [routingVehicleType,setRoutingVehicleType]=useState("StraightTruck");
@@ -51,33 +57,36 @@ export default function Home() {
 
   async function loadFleet(user) {
     const requestId=++fleetLoadRef.current;
+    const authGeneration=authGenerationRef.current;
     setWorkspaceChecked(false);
     setWorkspaceError("");
-    const isCurrent=()=>requestId===fleetLoadRef.current;
-    let membership=null;
-    const membershipResult=await supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(1).maybeSingle();
+    const isCurrent=()=>requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current;
+    const membershipResult=await supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2);
     if(!isCurrent())return;
-    membership=membershipResult.data;
+    if(membershipResult.error){
+      setFleet(null);
+      setWorkspaceError("לא הצלחנו לאמת את החברות בצי. לא נבחר צי באופן אוטומטי ולא ניצור ארגון חדש. פרטים: "+membershipResult.error.message);
+      setWorkspaceChecked(true);
+      return;
+    }
+    const memberships=membershipResult.data||[];
+    if(memberships.length>1){
+      setFleet(null);
+      setWorkspaceError("לחשבון משויכים כמה ציים. כדי למנוע הצגת נתונים או ביצוע פעולות בצי הלא נכון, נדרש לבחור צי במפורש לפני המשך העבודה.");
+      setWorkspaceChecked(true);
+      return;
+    }
     let current=null;
-    let role=membership?.role||"owner";
-    if(membershipResult.error||!membership){
-      // Recover an existing owner's workspace before ever offering to create a new one.
-      const ownedResult=await supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(1).maybeSingle();
-      if(!isCurrent())return;
-      if(ownedResult.error){
+    let role="owner";
+    if(memberships.length===1){
+      const membership=memberships[0];
+      if(!isSupportedFleetRole(membership.role)){
         setFleet(null);
-        setWorkspaceError("לא הצלחנו לבדוק את הארגון הקיים. לא ניצור ארגון חדש כדי למנוע כפילות. פרטים: "+ownedResult.error.message);
+        setWorkspaceError("תפקיד החברות בצי אינו תקין. הגישה נחסמה עד שבעל הצי יתקן את ההרשאה.");
         setWorkspaceChecked(true);
         return;
       }
-      current=ownedResult.data;
-      if(!current&&membershipResult.error){
-        setFleet(null);
-        setWorkspaceError("לא הצלחנו לטעון את החברות בארגון. נסה לטעון מחדש. פרטים: "+membershipResult.error.message);
-        setWorkspaceChecked(true);
-        return;
-      }
-    } else {
+      role=membership.role;
       const fleetResult=await supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single();
       if(!isCurrent())return;
       if(fleetResult.error){
@@ -87,6 +96,24 @@ export default function Home() {
         return;
       }
       current=fleetResult.data;
+    }else{
+      // Recover an existing owner's workspace before ever offering to create a new one.
+      const ownedResult=await supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2);
+      if(!isCurrent())return;
+      if(ownedResult.error){
+        setFleet(null);
+        setWorkspaceError("לא הצלחנו לבדוק את הארגון הקיים. לא ניצור ארגון חדש כדי למנוע כפילות. פרטים: "+ownedResult.error.message);
+        setWorkspaceChecked(true);
+        return;
+      }
+      const ownedFleets=ownedResult.data||[];
+      if(ownedFleets.length>1){
+        setFleet(null);
+        setWorkspaceError("לחשבון יש כמה ציים בבעלותך. נדרשת בחירת צי מפורשת לפני המשך העבודה.");
+        setWorkspaceChecked(true);
+        return;
+      }
+      current=ownedFleets[0]||null;
     }
     if(!current){
       setFleet(null);
@@ -96,7 +123,7 @@ export default function Home() {
     setFleet({...current,role});
     setWorkspaceChecked(true);
     const [v,d,tr,inc,incRows,ta,active,maint]=await Promise.all([
-      supabase.from("vehicles").select("id,registration_number,make,model,vehicle_type,status,assigned_driver_id,test_due_at,insurance_due_at,registration_due_at,next_service_at,routing_vehicle_type,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg,is_demo").eq("fleet_id",current.id).order("created_at",{ascending:false}),
+      supabase.from("vehicles").select("id,registration_number,make,model,vehicle_type,body_type,status,assigned_driver_id,test_due_at,insurance_due_at,registration_due_at,next_service_at,routing_vehicle_type,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg,is_demo").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("drivers").select("id,full_name,phone,status,license_number,license_class,license_expires_at").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("trips").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).eq("status","active"),
       supabase.from("incidents").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).neq("status","resolved"),
@@ -105,12 +132,14 @@ export default function Home() {
       supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",current.id).eq("status","active"),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,status,description").eq("fleet_id",current.id).neq("status","completed").order("scheduled_at",{ascending:true}).limit(30)
     ]);
+    if(!isCurrent())return;
     if(v.error)setMessage("שגיאה בטעינת כלי הרכב: "+v.error.message);
     else {
       const {data:verificationRows,error:verificationError}=await supabase
         .from("vehicles")
         .select("id,registration_verification_status,registration_document_path,registration_document_uploaded_at,registration_verified_at,registration_verification_note")
         .eq("fleet_id",current.id);
+      if(!isCurrent())return;
       const verificationById=new Map((verificationRows||[]).map(row=>[row.id,row]));
       setRegistrationSchemaReady(!verificationError);
       setVehicles((v.data||[]).map(vehicle=>({...vehicle,...(verificationById.get(vehicle.id)||{})})));
@@ -126,19 +155,23 @@ export default function Home() {
         const {data:loc,error:locError}=await supabase.from("trip_locations").select("latitude,longitude,speed_kmh,heading_degrees,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
         return locError||!loc?null:{...trip,...loc,driver: (d.data||[]).find(x=>x.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:(v.data||[]).find(x=>x.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
       }));
+      if(!isCurrent())return;
       setLiveLocations(points.filter(Boolean));
     } else setLiveLocations([]);
   }
 
   async function refreshLiveLocations() {
     if(!fleet?.id) return;
-    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",fleet.id).eq("status","active");
-    if(error) return;
+    const authGeneration=authGenerationRef.current;
+    const currentFleetId=fleet.id;
+    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active");
+    if(error||authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId) return;
     const points=await Promise.all((trips||[]).map(async trip=>{
       const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
       if(locError||!loc) return null;
       return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
     }));
+    if(authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId)return;
     setLiveLocations(points.filter(Boolean));
   }
 
@@ -158,40 +191,104 @@ export default function Home() {
     if(recoveryLink)setRecoveryMode(true);
 
     // Subscribe before reading the session so a PASSWORD_RECOVERY event is not missed.
+    const clearPrivateState=()=>{
+      authGenerationRef.current+=1;
+      fleetLoadRef.current+=1;
+      setFleet(null);setWorkspaceChecked(false);setWorkspaceError("");
+      setVehicles([]);setDrivers([]);setActiveTrips(0);setOpenIncidents(0);setIncidentAlerts([]);
+      setActiveTasks(0);setMaintenanceAlerts([]);setLiveLocations([]);
+      setRegistrationSchemaReady(false);setRegistrationUploadBusy("");setRegistrationViewBusy("");
+      setRegistrationReviewBusy("");setRegistrationReviewNotes({});
+      setShowVehicle(false);setRegistration("");setVehicleType("משאית");setBodyType("rigid_truck");
+      setVehicleMake("");setAssignedDriverId("");setRoutingVehicleType("StraightTruck");
+      setHeightCm("");setWidthCm("");setLengthCm("");setGrossWeightKg("");setEmptyWeightKg("");
+      setAxleCount("");setTrailerCount("0");setWeightPerAxleKg("");setEditingVehicleId("");
+      setPassword("");setNewPassword("");setRecoveryMode(false);setBusy(false);
+    };
+    const initialAuthGeneration=authGenerationRef.current;
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,next)=>{
       if(event==="PASSWORD_RECOVERY"){
         setRecoveryMode(true);
         setMessage("קישור האיפוס אומת. הזן סיסמה חדשה.");
       }
+      const nextUserId=next?.user?.id||null;
+      if(nextUserId&&authUserIdRef.current&&nextUserId!==authUserIdRef.current){
+        clearPrivateState();authUserIdRef.current=nextUserId;setSession(next);
+        if(typeof window!=="undefined")window.location.reload();
+        return;
+      }
+      if(nextUserId)authUserIdRef.current=nextUserId;
       setSession(next);
       if(!next){
-        setFleet(null);
-        setWorkspaceChecked(false);
-        setVehicles([]);
-        setDrivers([]);
-        setLiveLocations([]);
-        if(event==="SIGNED_OUT")setLoading(false);
+        const hadAuthenticatedUser=Boolean(authUserIdRef.current);
+        authUserIdRef.current=null;
+        // Supabase emits INITIAL_SESSION with null for a genuinely signed-out
+        // browser. Do not advance the auth generation in that case: the
+        // bootstrap getSession() check below must be allowed to finish and
+        // reveal the sign-in form. Clear private state for an actual sign-out
+        // or when a previously authenticated identity disappears.
+        if(event==="SIGNED_OUT"||hadAuthenticatedUser){
+          clearPrivateState();
+          setLoading(false);
+        }
       }
     });
 
-    // Validate the persisted token with the Auth server before trusting its user ID.
-    // This prevents a deleted/expired account's cached browser session from opening
-    // the "create organization" flow or being mistaken for a new user.
-    supabase.auth.getUser().then(async ({data,error})=>{
-      if(!alive)return;
-      if(error){
-        setMessage("פג תוקף ההתחברות או שהחשבון אינו זמין. יש להתחבר מחדש עם החשבון הפעיל.");
+    // Read local Auth storage first. An unauthenticated browser should reach
+    // the sign-in form immediately; only an existing persisted token needs a
+    // round-trip to Auth for server-side identity validation.
+    supabase.auth.getSession().then(async ({data:sessionData,error:sessionError})=>{
+      if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
+      if(sessionError){
+        setMessage("לא הצלחנו לקרוא את מצב ההתחברות. יש להתחבר מחדש עם החשבון הפעיל.");
         await supabase.auth.signOut();
-        if(alive){setSession(null);setFleet(null);setLoading(false);}
+        if(alive&&initialAuthGeneration===authGenerationRef.current){
+          authUserIdRef.current=null;setSession(null);setFleet(null);setLoading(false);
+        }
         return;
       }
-      const {data:{session:currentSession}}=await supabase.auth.getSession();
-      if(!alive)return;
+
+      const persistedSession=sessionData?.session;
+      if(!persistedSession?.access_token){
+        // No cached credentials: do not call getUser() with no JWT.
+        authUserIdRef.current=null;
+        setSession(null);
+        setFleet(null);
+        setLoading(false);
+        return;
+      }
+
+      const {data,error}=await supabase.auth.getUser(persistedSession.access_token);
+      if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
+      if(error||!data?.user?.id){
+        setMessage("פג תוקף ההתחברות או שהחשבון אינו זמין. יש להתחבר מחדש עם החשבון הפעיל.");
+        await supabase.auth.signOut();
+        if(alive&&initialAuthGeneration===authGenerationRef.current){
+          authUserIdRef.current=null;setSession(null);setFleet(null);setLoading(false);
+        }
+        return;
+      }
+
+      const {data:{session:currentSession},error:currentSessionError}=await supabase.auth.getSession();
+      if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
+      if(currentSessionError||currentSession?.user?.id!==data.user.id){
+        setMessage("מצב ההתחברות השתנה במהלך האימות. יש להתחבר מחדש.");
+        if(alive&&initialAuthGeneration===authGenerationRef.current){
+          authUserIdRef.current=null;setSession(null);setFleet(null);setLoading(false);
+        }
+        return;
+      }
+      authUserIdRef.current=data.user.id;
       setSession(currentSession);
-      if(data.user&&!recoveryLink)await loadFleet(data.user);
-      if(alive)setLoading(false);
+      if(!recoveryLink)await loadFleet(data.user);
+      if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
+    }).catch(error=>{
+      if(alive&&initialAuthGeneration===authGenerationRef.current){
+        setMessage("לא ניתן לאמת את ההתחברות: "+(error?.message||"שגיאה לא ידועה"));
+        setLoading(false);
+      }
     });
-    return ()=>{alive=false;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
   },[]);
 
   async function authenticate(e){
@@ -201,7 +298,7 @@ export default function Home() {
     try {
       const cleanEmail=email.trim().toLowerCase();
       const result=mode==="signup"
-        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:"https://trucksafe-fleet-v1.vercel.app/"}})
+        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/"}})
         : await supabase.auth.signInWithPassword({email:cleanEmail,password});
       if(result.error){
         const msg=result.error.message||"Unknown authentication error";
@@ -236,7 +333,7 @@ export default function Home() {
     if(!email.trim()){setMessage("יש להזין תחילה את כתובת המייל.");return;}
     setBusy(true);setMessage("");
     try {
-      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:"https://trucksafe-fleet-v1.vercel.app/?reset=1"});
+      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1"});
       if(error)setMessage("לא הצלחנו לשלוח קישור לאיפוס סיסמה: "+error.message);
       else setMessage("אם קיימת כתובת כזו במערכת, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.");
     } catch(error) {
@@ -272,8 +369,15 @@ export default function Home() {
     setBusy(false);
   }
 
+  function hasEligibleSelectedDriver(){
+    return !assignedDriverId || drivers.some(driver=>driver.id===assignedDriverId && isDriverEligibleForVehicleAssignment(driver));
+  }
+
   async function addVehicle(e){
-    e.preventDefault();setBusy(true);setMessage("");
+    e.preventDefault();
+    if(!fleet?.id||!isSupportedFleetRole(fleet.role)||!["owner","fleet_manager"].includes(fleet.role)){setMessage("רק בעלים או מנהל צי יכולים להוסיף רכב.");return;}
+    if(!hasEligibleSelectedDriver()){setMessage("הנהג שנבחר אינו פעיל או שרישיון הנהיגה שלו פג/לא הוגדר. יש לבחור נהג מתאים או להשאיר ללא שיוך.");return;}
+    setBusy(true);setMessage("");
     const optionalNumber=value=>value.trim()===""?null:Number(value);
     const routing={
       height_cm:optionalNumber(heightCm),
@@ -302,13 +406,13 @@ export default function Home() {
       setBusy(false);
       return;
     }
-    const payload={fleet_id:fleet.id,registration_number:registration.trim(),vehicle_type:vehicleType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,
+    const payload={fleet_id:fleet.id,registration_number:registration.trim(),vehicle_type:vehicleType,body_type:bodyType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,
       ...(supplied?routing:{height_cm:null,width_cm:null,length_cm:null,gross_weight_kg:null,empty_weight_kg:null,axle_count:null,trailer_count:0,weight_per_axle_kg:null,routing_vehicle_type:null})
     };
     const {error}=await supabase.from("vehicles").insert(payload);
     if(error)setMessage("לא הצלחנו להוסיף רכב: "+error.message);
     else {
-      setRegistration("");setVehicleMake("");setAssignedDriverId("");setShowVehicle(false);
+      setRegistration("");setVehicleMake("");setAssignedDriverId("");setBodyType("rigid_truck");setShowVehicle(false);
       setRoutingVehicleType("StraightTruck");setHeightCm("");setWidthCm("");setLengthCm("");setGrossWeightKg("");setEmptyWeightKg("");setAxleCount("");setTrailerCount("0");setWeightPerAxleKg("");
       await loadFleet(session.user);setMessage("הרכב נוסף לצי.");
     }
@@ -319,6 +423,7 @@ export default function Home() {
     setShowVehicle(false);
     setEditingVehicleId(vehicle.id);
     setVehicleType(vehicle.vehicle_type || "משאית");
+    setBodyType(vehicle.body_type || "rigid_truck");
     setVehicleMake(vehicle.make || "");
     setAssignedDriverId(vehicle.assigned_driver_id || "");
     setRoutingVehicleType(vehicle.routing_vehicle_type || "StraightTruck");
@@ -336,6 +441,7 @@ export default function Home() {
   async function saveVehicleEdits(e) {
     e.preventDefault();
     if (!editingVehicleId || !fleet?.id || !["owner","fleet_manager"].includes(fleet.role)) return;
+    if(!hasEligibleSelectedDriver()){setMessage("הנהג המשויך אינו פעיל או שרישיון הנהיגה שלו פג/לא הוגדר. יש לבחור נהג מתאים או להסיר את השיוך.");return;}
     setBusy(true);setMessage("");
     const optionalNumber=value=>value.trim()===""?null:Number(value);
     const routing={
@@ -367,6 +473,7 @@ export default function Home() {
     }
     const payload={
       vehicle_type:vehicleType,
+      body_type:bodyType,
       make:vehicleMake.trim()||null,
       assigned_driver_id:assignedDriverId||null,
       ...(supplied?routing:{height_cm:null,width_cm:null,length_cm:null,gross_weight_kg:null,empty_weight_kg:null,axle_count:null,trailer_count:0,weight_per_axle_kg:null,routing_vehicle_type:null})
@@ -375,13 +482,13 @@ export default function Home() {
     if(error||!data){
       setMessage("לא הצלחנו לעדכן את פרטי הרכב: "+(error?.message||"הרכב לא נמצא או שאין הרשאה."));
     } else {
-      const changedRoutingFields=["height_cm","width_cm","length_cm","gross_weight_kg","empty_weight_kg","axle_count","trailer_count","weight_per_axle_kg","routing_vehicle_type"];
+      const changedVerificationFields=["vehicle_type","body_type","make","height_cm","width_cm","length_cm","gross_weight_kg","empty_weight_kg","axle_count","trailer_count","weight_per_axle_kg","routing_vehicle_type"];
       const previous=vehicles.find(vehicle=>vehicle.id===editingVehicleId);
-      const routingChanged=previous&&changedRoutingFields.some(key=>String(previous[key]??"")!==String(payload[key]??""));
+      const verificationRelevantChanged=previous&&changedVerificationFields.some(key=>String(previous[key]??"")!==String(payload[key]??""));
       setEditingVehicleId("");
       await loadFleet(session.user);
-      setMessage(routingChanged
-        ?"פרטי הרכב עודכנו. מכיוון שנתוני הניתוב השתנו, אימות הרישיון חזר לבדיקה."
+      setMessage(verificationRelevantChanged
+        ?"פרטי הרכב עודכנו. שינוי בפרטי הזיהוי או המפרט מחייב בדיקה מחדש של הרישיון."
         :"פרטי הרכב עודכנו בהצלחה.");
     }
     setBusy(false);
@@ -398,9 +505,9 @@ export default function Home() {
       setMessage("רק בעלים או מנהל צי יכולים להעלות רישיון לרכב פעיל שאינו רכב הדגמה.");
       return;
     }
-    const allowed=["application/pdf","image/jpeg","image/png","image/webp"];
-    if(!allowed.includes(file.type)||file.size>8*1024*1024){
-      setMessage("אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) עד 8MB.");
+    const fileIssue=validateVehicleEvidenceFile(file);
+    if(fileIssue){
+      setMessage(fileIssue==="too_large"?"גודל הקובץ המרבי הוא 8MB.":"אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) בלבד.");
       return;
     }
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
@@ -529,6 +636,8 @@ export default function Home() {
 
   async function signOut(){await supabase.auth.signOut();setMessage("התנתקת מהמערכת.");}
 
+  const canManageFleetVehicles = ["owner","fleet_manager"].includes(fleet?.role);
+
   if(!isSupabaseConfigured)return <main className="auth-wrap"><section className="auth-card"><Truck size={36}/><h1>TruckSafe Fleet</h1><p>החיבור למסד הנתונים עדיין לא הוגדר. יש לבדוק את משתני הסביבה ב-Vercel.</p></section></main>;
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען את סביבת TruckSafe...</section></main>;
 
@@ -549,7 +658,7 @@ export default function Home() {
       {mode==="signup"&&<label>שם מלא<input required value={name} onChange={e=>setName(e.target.value)} placeholder="השם שלך"/></label>}
       <label>כתובת אימייל<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
       <label>סיסמה<input type="password" minLength={6} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="לפחות 6 תווים"/></label>
-      <button className="primary-btn" disabled={busy}>{busy?"נא להמתין...":mode==="login"?"התחברות":"יצירת חשבון"}</button>
+      <button type="submit" className="primary-btn" disabled={busy}>{busy?"נא להמתין...":mode==="login"?"התחברות":"יצירת חשבון"}</button>
     </form>
     <button className="auth-switch" onClick={()=>{setMode(mode==="login"?"signup":"login");setMessage("");}}>{mode==="login"?"אין לך חשבון? יצירת חשבון":"כבר יש לך חשבון? התחברות"}</button>
     {mode==="login"&&<button type="button" className="auth-switch" disabled={busy} onClick={sendPasswordReset}>שכחתי סיסמה – שליחת קישור לאיפוס</button>}
@@ -574,7 +683,7 @@ export default function Home() {
   </section></main>;
 
   return <main className="fleet-home" dir="rtl">
-    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions"><a className="nav-link" href="/drivers"><Users size={16}/> ניהול נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> משימות ונסיעות</a><a className="nav-link" href="/map"><Navigation size={16}/> מפת נהגים</a><a className="nav-link" href="/routing"><Route size={16}/> ניווט משאיות</a><a className="nav-link" href="/road-restrictions"><AlertTriangle size={16}/> מגבלות דרך</a><a className="nav-link" href="/daily-report"><ClipboardList size={16}/> דוח יומי</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/reports"><BarChart3 size={16}/> דוחות נסיעות</a><a className="nav-link" href="/maintenance"><Wrench size={16}/> תחזוקת רכבים</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> אירועי בטיחות</a><button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div></header>
+    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions">{fleet.role!=="driver"&&<><a className="nav-link" href="/shipments"><FileText size={16}/> משלוחים ותעודות</a><a className="nav-link" href="/imports"><FileText size={16}/> קליטת נתונים</a><a className="nav-link" href="/daily-work"><Scale size={16}/> תוכניות עבודה</a><a className="nav-link" href="/drivers"><Users size={16}/> ניהול נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> משימות ונסיעות</a><a className="nav-link" href="/map"><Navigation size={16}/> מפת נהגים</a><a className="nav-link" href="/routing"><Route size={16}/> ניווט משאיות</a><a className="nav-link" href="/special-equipment">ציוד מיוחד ומנופים</a><a className="nav-link" href="/road-restrictions"><AlertTriangle size={16}/> מגבלות דרך</a><a className="nav-link" href="/daily-report"><ClipboardList size={16}/> דוח יומי</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/reports"><BarChart3 size={16}/> דוחות נסיעות</a><a className="nav-link" href="/maintenance"><Wrench size={16}/> תחזוקת רכבים</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> אירועי בטיחות</a></>}{fleet.role==="driver"&&<><a className="nav-link" href="/shipments"><FileText size={16}/> המשלוחים שלי</a><a className="nav-link" href="/daily-work"><Scale size={16}/> תוכנית העבודה שלי</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> המשימות והנסיעות שלי</a><a className="nav-link" href="/map"><Navigation size={16}/> המפה</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> דיווחי בטיחות</a></> }<button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div></header>
     <section className="fleet-content"><div className="fleet-welcome"><div><small>סביבת ניהול פעילה</small><h2>{fleet.name}</h2><p>שלום {session.user.user_metadata?.full_name||session.user.email}</p></div><span className="role-pill">{fleet.role==="owner"?"בעלים":fleet.role}</span></div>
       {message&&<div className="auth-message">{message}</div>}
       <div className="fleet-stats"><article><Truck/><strong>{vehicles.length}</strong><span>כלי רכב בצי</span></article><article><Users/><strong>{drivers.length}</strong><span>נהגים רשומים</span></article><article><ClipboardList/><strong>{activeTasks}</strong><span>משימות פתוחות</span></article><article><Navigation/><strong>{activeTrips}</strong><span>נסיעות פעילות</span></article><article><AlertTriangle/><strong>{openIncidents}</strong><span>אירועי בטיחות פתוחים</span></article></div>
@@ -585,12 +694,13 @@ export default function Home() {
       <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>מיקומי נהגים בזמן אמת</h3><p>המיקום האחרון שנשמר בכל נסיעה פעילה</p></div><span className="role-pill">{liveLocations.length} מיקומים</span></div>
       {liveLocations.length===0?<div className="fleet-empty"><Navigation size={26}/><p>עדיין אין נקודות GPS בנסיעות הפעילות.</p><span>כדי לראות נהג כאן, יש להתחיל מעקב GPS במסך משימות ונסיעות.</span></div>:<div className="vehicle-list">{liveLocations.map(loc=><div className="vehicle-row" key={loc.id}><Navigation size={20}/><div><b>{loc.driver} · {loc.vehicle}</b><small>עודכן: {new Date(loc.recorded_at).toLocaleString("he-IL")} · {loc.speed_kmh==null?"מהירות לא זמינה":Math.round(Number(loc.speed_kmh))+" קמ״ש"}</small><small style={{color:!loc.recorded_at||Date.now()-new Date(loc.recorded_at).getTime()>10*60*1000?"#b42318":Date.now()-new Date(loc.recorded_at).getTime()>2*60*1000?"#a15c00":"#16803c",fontWeight:600}}>{!loc.recorded_at?"זמן עדכון לא ידוע":Date.now()-new Date(loc.recorded_at).getTime()>10*60*1000?"המיקום לא עודכן מעל 10 דקות":Date.now()-new Date(loc.recorded_at).getTime()>2*60*1000?"המיקום מתעכב — מעל 2 דקות":"מיקום מעודכן"}</small><small>{Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)}</small></div><a className="nav-link" target="_blank" rel="noreferrer" href={"https://www.google.com/maps?q="+loc.latitude+","+loc.longitude}>פתיחה במפה</a></div>)}</div>}
       </section>
-      <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>כלי הרכב שלי</h3><p>נתונים שנשמרים במסד הנתונים של הצי</p></div><button className="primary-btn" onClick={()=>setShowVehicle(!showVehicle)}><Plus size={16}/> הוספת רכב</button></div>
-      {showVehicle&&<form className="vehicle-form" onSubmit={addVehicle}>
+      <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>כלי הרכב שלי</h3><p>נתונים שנשמרים במסד הנתונים של הצי</p></div>{canManageFleetVehicles&&<button className="primary-btn" onClick={()=>setShowVehicle(!showVehicle)}><Plus size={16}/> הוספת רכב</button>}</div>
+      {showVehicle&&canManageFleetVehicles&&<form className="vehicle-form" onSubmit={addVehicle}>
         <label>מספר רישוי<input required value={registration} onChange={e=>setRegistration(e.target.value)} placeholder="12-345-67"/></label>
         <label>סוג רכב<select value={vehicleType} onChange={e=>setVehicleType(e.target.value)}><option>משאית</option><option>גורר</option><option>נגרר</option><option>מסחרית</option><option>רכב אחר</option></select></label>
-        <label>יצרן / דגם<input value={vehicleMake} onChange={e=>setVehicleMake(e.target.value)} placeholder="לדוגמה: Volvo FH"/></label>
-        <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>d.status==="active").map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
+        <label>סיווג מרכב<select value={bodyType} onChange={e=>setBodyType(e.target.value)}><option value="rigid_truck">משאית קשיחה</option><option value="tractor_unit">ראש גורר</option><option value="semi_trailer">סמי־טריילר</option><option value="full_trailer">משאית עם גרור</option><option value="articulated_crane">משאית מנוף זרוע מפרקית</option><option value="telescopic_crane">משאית מנוף טלסקופי</option><option value="loader_crane">משאית מנוף העמסה</option><option value="heavy_lift_crane">משאית מנוף כבד</option><option value="mobile_crane">עגורן נייד</option><option value="aerial_platform">משאית סל / במת הרמה</option><option value="recovery_crane">רכב חילוץ עם מנוף</option><option value="concrete_mixer">מערבל בטון</option><option value="concrete_pump">משאבת בטון</option><option value="tipper">משאית רכינה</option><option value="tanker">מכלית</option><option value="refrigerated">משאית קירור</option><option value="car_carrier">מובילית</option><option value="low_loader">מוביל חריג / low-loader</option><option value="other_special">רכב כבד מיוחד – אחר</option></select></label>
+  <label>יצרן / דגם<input value={vehicleMake} onChange={e=>setVehicleMake(e.target.value)} placeholder="לדוגמה: Volvo FH"/></label>
+        <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>isDriverEligibleForVehicleAssignment(d)).map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select><small>מוצגים רק נהגים פעילים עם תאריך תוקף רישיון תקין שלא פג. יש לוודא בנפרד שדרגת הרישיון מתאימה לרכב.</small></label>
         <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}>
           <b>נתוני משאית לניווט (אופציונלי)</b>
           <p style={{fontSize:12,color:"#718096",margin:"5px 0 10px"}}>יש להזין לפי רישיון הרכב ומדידה בפועל. נתונים חלקיים לא יישמרו כפרופיל ניתוב.</p>
@@ -610,8 +720,9 @@ export default function Home() {
 {editingVehicleId===v.id&&<form className="vehicle-form" onSubmit={saveVehicleEdits}>
   <div style={{gridColumn:"1 / -1",fontWeight:700}}>עריכת פרטי רכב · {v.registration_number}</div>
   <label>סוג רכב<select value={vehicleType} onChange={e=>setVehicleType(e.target.value)}><option>משאית</option><option>גורר</option><option>נגרר</option><option>מסחרית</option><option>רכב אחר</option></select></label>
+  <label>סיווג מרכב<select value={bodyType} onChange={e=>setBodyType(e.target.value)}><option value="rigid_truck">משאית קשיחה</option><option value="tractor_unit">ראש גורר</option><option value="semi_trailer">סמי־טריילר</option><option value="full_trailer">משאית עם גרור</option><option value="articulated_crane">משאית מנוף זרוע מפרקית</option><option value="telescopic_crane">משאית מנוף טלסקופי</option><option value="loader_crane">משאית מנוף העמסה</option><option value="heavy_lift_crane">משאית מנוף כבד</option><option value="mobile_crane">עגורן נייד</option><option value="aerial_platform">משאית סל / במת הרמה</option><option value="recovery_crane">רכב חילוץ עם מנוף</option><option value="concrete_mixer">מערבל בטון</option><option value="concrete_pump">משאבת בטון</option><option value="tipper">משאית רכינה</option><option value="tanker">מכלית</option><option value="refrigerated">משאית קירור</option><option value="car_carrier">מובילית</option><option value="low_loader">מוביל חריג / low-loader</option><option value="other_special">רכב כבד מיוחד – אחר</option></select></label>
   <label>יצרן / דגם<input value={vehicleMake} onChange={e=>setVehicleMake(e.target.value)} placeholder="לדוגמה: Volvo FH"/></label>
-  <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>d.status==="active").map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
+  <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>isDriverEligibleForVehicleAssignment(d)).map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select><small>מוצגים רק נהגים פעילים עם תאריך תוקף רישיון תקין שלא פג. יש לוודא בנפרד שדרגת הרישיון מתאימה לרכב.</small></label>
   <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}>
     <b>נתוני משאית לניווט</b>
     <p style={{fontSize:12,color:"#718096",margin:"5px 0 10px"}}>יש להזין רק נתונים שמופיעים ברישיון או שנמדדו בפועל. שינוי נתוני ניתוב יחייב בדיקה מחדש של הרישיון.</p>
@@ -627,7 +738,7 @@ export default function Home() {
   <label>משקל מרבי לסרן (ק״ג)<input type="number" min="500" max="30000" step="100" value={weightPerAxleKg} onChange={e=>setWeightPerAxleKg(e.target.value)} placeholder="לפי רישיון / נתון מאומת"/></label>
   <button className="primary-btn" disabled={busy}>{busy?"שומר...":"שמירת שינויים"}</button>
   <button type="button" className="nav-link" disabled={busy} onClick={cancelEditVehicle}>ביטול</button>
-</form>}{!v.is_demo&&["owner","fleet_manager"].includes(fleet.role)&&<label className="nav-link" style={{display:"inline-flex",alignItems:"center",gap:6,cursor:registrationSchemaReady?"pointer":"not-allowed",opacity:registrationSchemaReady?1:.55}}>העלאת רישיון<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={!registrationSchemaReady||registrationUploadBusy===v.id} style={{display:"none"}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadVehicleRegistration(v,file);e.target.value="";}}/></label>}{v.registration_document_path&&!v.is_demo&&v.registration_verification_status==="pending"&&["owner","fleet_manager"].includes(fleet.role)&&<div className="registration-review" style={{display:"grid",gap:8,minWidth:220,maxWidth:360}}>
+</form>}{!v.is_demo&&["owner","fleet_manager"].includes(fleet.role)&&<label className="nav-link" style={{display:"inline-flex",alignItems:"center",gap:6,cursor:registrationSchemaReady?"pointer":"not-allowed",opacity:registrationSchemaReady?1:.55}}>העלאת רישיון<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={!registrationSchemaReady||registrationUploadBusy===v.id} style={{display:"none"}} onChange={e=>{const file=e.target.files?.[0];if(file){const issue=validateVehicleEvidenceFile(file);if(issue){setMessage(issue==="too_large"?"גודל הקובץ המרבי הוא 8MB.":"אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) בלבד.");}else uploadVehicleRegistration(v,file);}e.target.value="";}}/></label>}{v.registration_document_path&&!v.is_demo&&v.registration_verification_status==="pending"&&["owner","fleet_manager"].includes(fleet.role)&&<div className="registration-review" style={{display:"grid",gap:8,minWidth:220,maxWidth:360}}>
   <small style={{fontWeight:700}}>בדיקת מסמך לפני אישור</small>
   <textarea aria-label="הערת בדיקת רישיון" rows={2} maxLength={1000} value={registrationReviewNotes[v.id]||""} onChange={e=>setRegistrationReviewNotes(current=>({...current,[v.id]:e.target.value}))} placeholder="רשום מה נבדק ומה נמצא (לפחות 5 תווים)" />
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
