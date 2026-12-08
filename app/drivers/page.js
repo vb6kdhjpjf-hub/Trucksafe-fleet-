@@ -244,7 +244,7 @@ export default function DriversPage() {
     setBusy(true); setMessage("");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: window.location.origin + "/?reset=1"
+        redirectTo: "https://trucksafe-fleet-v1.vercel.app/?reset=1"
       });
       if (!isCurrentSession()) return;
       if (error) {
