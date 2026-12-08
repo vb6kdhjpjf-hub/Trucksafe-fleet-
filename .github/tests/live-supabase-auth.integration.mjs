@@ -863,7 +863,7 @@ async function assertBrowserWorkspaceAccess({
     // not exposed to a driver role.
     const driverBrowser = await loginFixture(driver, "driver");
     const driverPage = driverBrowser.page;
-    const driverShipmentLink = driverPage.getByRole("link", { name: /משלוחים ותעודות/ });
+    const driverShipmentLink = driverPage.getByRole("link", { name: /משלוחים ותעודות|המשלוחים שלי/ });
     await driverShipmentLink.waitFor({ state: "visible", timeout: 30000 });
     await driverShipmentLink.click();
     await driverPage.getByRole("heading", { name: "משלוחים ותעודות משלוח", level: 2 })
