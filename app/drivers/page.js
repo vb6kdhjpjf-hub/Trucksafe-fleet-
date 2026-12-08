@@ -22,6 +22,8 @@ export default function DriversPage() {
   const [message, setMessage] = useState("");
   const [inviteTarget, setInviteTarget] = useState(null);
   const [inviteEmail, setInviteEmail] = useState("");
+  const [recoveryTarget, setRecoveryTarget] = useState(null);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
 
@@ -226,6 +228,36 @@ export default function DriversPage() {
     } finally { if (isCurrentSession()) setBusy(false); }
   }
 
+  async function sendDriverRecovery(e) {
+    e.preventDefault();
+    const generation = authGenerationRef.current;
+    const requestingUserId = authUserIdRef.current;
+    const isCurrentSession = () => generation === authGenerationRef.current
+      && Boolean(requestingUserId) && requestingUserId === authUserIdRef.current
+      && requestingUserId === session?.user?.id;
+    if (!isCurrentSession() || !canManageDrivers || !recoveryTarget || !fleet) return;
+    const normalizedEmail = recoveryEmail.trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      setMessage("יש להזין כתובת מייל תקינה.");
+      return;
+    }
+    setBusy(true); setMessage("");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin + "/?reset=1"
+      });
+      if (!isCurrentSession()) return;
+      if (error) {
+        setMessage("לא הצלחנו לשלוח קישור התחברות מחדש: " + error.message);
+        return;
+      }
+      setRecoveryTarget(null); setRecoveryEmail("");
+      setMessage("אם כתובת המייל משויכת לחשבון, נשלח אליה קישור מאובטח. יש לפתוח אותו בדפדפן שבו הנהג משתמש ולהגדיר סיסמה חדשה.");
+    } catch (error) {
+      if (isCurrentSession()) setMessage("שליחת הקישור נכשלה: " + (error?.message || "שגיאה לא ידועה"));
+    } finally { if (isCurrentSession()) setBusy(false); }
+  }
+
   const today = getIsraelCalendarDate();
   const licenseAlerts = drivers.filter(d=>d.license_expires_at).map(driver=>{
     try { return {...driver,days:differenceInCalendarDays(driver.license_expires_at,today),invalid:false}; }
@@ -257,6 +289,14 @@ export default function DriversPage() {
         <div className="driver-list">{licenseAlerts.map(driver=><article className="driver-row" key={driver.id+"-expiry"}><div className="driver-avatar">{(driver.full_name||"?").trim().charAt(0)}</div><div className="driver-main"><b>{driver.full_name}</b><div className="driver-details"><span><CalendarDays size={13}/>תוקף עד {new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(driver.license_expires_at+"T00:00:00.000Z"))}</span></div></div><span className={driver.days<0?"status-late":"status-pending"}>{driver.invalid?"תאריך תוקף לא תקין":driver.days<0?"פג לפני "+Math.abs(driver.days)+" ימים":driver.days===0?"פג היום":"נותרו "+driver.days+" ימים"}</span>{canManageDrivers && <button className="secondary-btn" onClick={()=>startEdit(driver)}>עדכון פרטים</button>}</article>)}</div>
       </section>}
       <h3>רשימת נהגים</h3><p>פרטי קשר, רישיון וסטטוס העסקה</p></div>{canManageDrivers && <button className="primary-btn" onClick={startAdd}><Plus size={16}/> הוספת נהג</button>}</div>
+        {recoveryTarget && canManageDrivers && <form className="driver-form" onSubmit={sendDriverRecovery}>
+          <div className="driver-form-title">שליחת קישור התחברות מחדש: {recoveryTarget.full_name}</div>
+          <div className="auth-message" role="note">יישלח קישור איפוס לחשבון הקיים. לא ייווצר חשבון נוסף ולא ישתנו פרטי הנהג או ההרשאות שלו.</div>
+          <div className="driver-form-grid">
+            <label>כתובת המייל של חשבון הנהג<input type="email" required value={recoveryEmail} onChange={e=>setRecoveryEmail(e.target.value)} placeholder="driver@example.com" autoComplete="email"/></label>
+          </div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy ? "שולח קישור..." : "שליחת קישור מאובטח"}</button><button type="button" className="secondary-btn" onClick={()=>{setRecoveryTarget(null);setRecoveryEmail("");}}>ביטול</button></div>
+        </form>}
         {inviteTarget && canManageDrivers && <form className="driver-form" onSubmit={sendDriverInvite}>
           <div className="driver-form-title">יצירת חשבון לנהג: {inviteTarget.full_name}</div>
           <div className="auth-message" role="note">תישלח הזמנה לכתובת המייל. לאחר אישור ההזמנה, החשבון יקושר לנהג עם הרשאת נהג בלבד.</div>
@@ -286,7 +326,7 @@ export default function DriversPage() {
               {driver.license_expires_at && <span><CalendarDays size={13}/>תוקף עד {new Date(driver.license_expires_at + "T00:00:00.000Z").toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" })}</span>}
             </div></div>
             <span className={driver.status === "active" ? "driver-status active" : "driver-status inactive"}>{driver.status === "active" ? "פעיל" : "לא פעיל"}</span>
-            {canManageDrivers && <div className="driver-actions"><button title="עריכת נהג" onClick={()=>startEdit(driver)}><Pencil size={15}/></button>{!driver.user_id && <button disabled={busy} onClick={()=>{setInviteTarget(driver);setInviteEmail("");setMessage("");}}>יצירת חשבון</button>}<button disabled={busy} onClick={()=>toggleStatus(driver)}>{driver.status === "active" ? "השבתה" : "הפעלה"}</button></div>}
+            {canManageDrivers && <div className="driver-actions"><button title="עריכת נהג" onClick={()=>startEdit(driver)}><Pencil size={15}/></button>{!driver.user_id ? <button disabled={busy} onClick={()=>{setInviteTarget(driver);setInviteEmail("");setRecoveryTarget(null);setMessage("");}}>יצירת חשבון</button> : <button disabled={busy} onClick={()=>{setRecoveryTarget(driver);setRecoveryEmail("");setInviteTarget(null);setMessage("");}}>שליחת קישור התחברות</button>}<button disabled={busy} onClick={()=>toggleStatus(driver)}>{driver.status === "active" ? "השבתה" : "הפעלה"}</button></div>}
           </article>)}</div>}
       </section>
       <p className="fleet-foot">TruckSafe Fleet V1 · פרטי הנהגים נשמרים במסד הנתונים של הצי</p>
