@@ -683,7 +683,27 @@ export default function Home() {
   </section></main>;
 
   return <main className="fleet-home" dir="rtl">
-    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions">{fleet.role!=="driver"&&<><a className="nav-link" href="/shipments"><FileText size={16}/> משלוחים ותעודות</a><a className="nav-link" href="/imports"><FileText size={16}/> קליטת נתונים</a><a className="nav-link" href="/daily-work"><Scale size={16}/> תוכניות עבודה</a><a className="nav-link" href="/drivers"><Users size={16}/> ניהול נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> משימות ונסיעות</a><a className="nav-link" href="/map"><Navigation size={16}/> מפת נהגים</a><a className="nav-link" href="/routing"><Route size={16}/> ניווט משאיות</a><a className="nav-link" href="/special-equipment">ציוד מיוחד ומנופים</a><a className="nav-link" href="/road-restrictions"><AlertTriangle size={16}/> מגבלות דרך</a><a className="nav-link" href="/daily-report"><ClipboardList size={16}/> דוח יומי</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/reports"><BarChart3 size={16}/> דוחות נסיעות</a><a className="nav-link" href="/maintenance"><Wrench size={16}/> תחזוקת רכבים</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> אירועי בטיחות</a></>}{fleet.role==="driver"&&<><a className="nav-link" href="/shipments"><FileText size={16}/> המשלוחים שלי</a><a className="nav-link" href="/daily-work"><Scale size={16}/> תוכנית העבודה שלי</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> המשימות והנסיעות שלי</a><a className="nav-link" href="/map"><Navigation size={16}/> המפה</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> דיווחי בטיחות</a></> }<button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div></header>
+    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions">
+      {fleet.role!=="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט ראשי">
+        <details className="fleet-nav-group"><summary>בית</summary><div className="fleet-nav-menu"><a href="/">לוח הבקרה</a></div></details>
+        <details className="fleet-nav-group"><summary>עבודה</summary><div className="fleet-nav-menu">
+          <a href="/daily-work">תוכניות עבודה</a><a href="/tasks">משימות ונסיעות</a><a href="/shipments">משלוחים ותעודות</a><a href="/map">מפת נהגים</a><a href="/incidents">אירועי בטיחות</a>
+          {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
+        </div></details>
+        <details className="fleet-nav-group"><summary>צי</summary><div className="fleet-nav-menu">
+          <a href="/drivers">ניהול נהגים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
+          {["owner","fleet_manager"].includes(fleet.role)&&<a href="/imports">קליטת נתונים</a>}
+        </div></details>
+        <details className="fleet-nav-group"><summary>כסף</summary><div className="fleet-nav-menu"><span className="fleet-nav-coming">ניהול הוצאות ורווחיות — בהכנה</span></div></details>
+        <details className="fleet-nav-group"><summary>תובנות</summary><div className="fleet-nav-menu"><a href="/daily-report">דוח יומי</a><a href="/history">היסטוריית נסיעות</a><a href="/reports">דוחות נסיעות</a></div></details>
+      </nav>}
+      {fleet.role==="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט נהג">
+        <details className="fleet-nav-group"><summary>המשימה שלי</summary><div className="fleet-nav-menu"><a href="/daily-work">תוכנית העבודה שלי</a><a href="/tasks">המשימות והנסיעות שלי</a><a href="/shipments">המשלוחים שלי</a><a href="/map">המפה</a><a href="/history">היסטוריית נסיעות</a></div></details>
+        <details className="fleet-nav-group"><summary>בדיקה ודיווח</summary><div className="fleet-nav-menu"><a href="/incidents">דיווחי בטיחות</a></div></details>
+        <details className="fleet-nav-group"><summary>עזרה</summary><div className="fleet-nav-menu"><span className="fleet-nav-coming">מוקד עזרה — בהכנה</span></div></details>
+      </nav>}
+      <button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button>
+    </div>/header>
     <section className="fleet-content"><div className="fleet-welcome"><div><small>סביבת ניהול פעילה</small><h2>{fleet.name}</h2><p>שלום {session.user.user_metadata?.full_name||session.user.email}</p></div><span className="role-pill">{fleet.role==="owner"?"בעלים":fleet.role}</span></div>
       {message&&<div className="auth-message">{message}</div>}
       <div className="fleet-stats"><article><Truck/><strong>{vehicles.length}</strong><span>כלי רכב בצי</span></article><article><Users/><strong>{drivers.length}</strong><span>נהגים רשומים</span></article><article><ClipboardList/><strong>{activeTasks}</strong><span>משימות פתוחות</span></article><article><Navigation/><strong>{activeTrips}</strong><span>נסיעות פעילות</span></article><article><AlertTriangle/><strong>{openIncidents}</strong><span>אירועי בטיחות פתוחים</span></article></div>
