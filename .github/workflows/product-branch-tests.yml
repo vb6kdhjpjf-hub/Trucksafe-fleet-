@@ -1,0 +1,37 @@
+name: TruckSafe product branch tests
+
+on:
+  push:
+    branches:
+      - product/profit-os-blueprint-2026-12
+  pull_request:
+    branches:
+      - release/review-candidate-2026-12
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-product-branch-tests
+  cancel-in-progress: true
+
+jobs:
+  unit-and-safety-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Run complete CI test suite
+        run: npm run test:ci
