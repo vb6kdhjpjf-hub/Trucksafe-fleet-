@@ -91,3 +91,22 @@ test("normalizes credential key spelling and casing", () => {
     "forbidden_credential_fields"
   );
 });
+
+test("bounds caller-supplied chunk limits and rejects forged duplicate datasets", () => {
+  const manifest = createEnterpriseImportManifest(base).manifest;
+  assert.equal(planEnterpriseImportChunks(manifest, { maxChunks: 100001 }).code, "invalid_max_chunks");
+  assert.equal(
+    planEnterpriseImportChunks({
+      ...manifest,
+      datasets: [manifest.datasets[0], manifest.datasets[0]]
+    }).code,
+    "duplicate_manifest_dataset"
+  );
+  assert.equal(
+    planEnterpriseImportChunks({
+      ...manifest,
+      datasets: [{ ...manifest.datasets[0], rowCount: 100001 }]
+    }).code,
+    "invalid_manifest_dataset"
+  );
+});
