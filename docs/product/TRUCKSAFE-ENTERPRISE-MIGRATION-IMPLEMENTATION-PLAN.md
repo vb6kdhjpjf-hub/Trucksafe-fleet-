@@ -232,3 +232,12 @@ A read-only inventory was performed against the connected TruckSafe Test project
 - Supabase now requires explicit opt-in for new public-schema Data API exposure; future migration tables must receive only the required grants and RLS. RLS must be enabled on every exposed table. See the current Supabase guidance and changelog before rollout.
 
 This inventory reinforces the rule: do not apply a migration to Production, and do not assume Test storage policies can be promoted verbatim. First design and test a dedicated private migration bucket and tenant-scoped policies, then separately reconcile both hosted environments.
+
+
+## 15. API contract and first implementation slice
+
+A separate contract is now documented at docs/product/TRUCKSAFE-ENTERPRISE-MIGRATION-API-CONTRACT.md. It defines the future same-origin job, upload-intent, validation, approval, commit, cancellation, retry and report endpoints; tenant-derived authorization; revision/idempotency rules; safe error codes; and storage/database prerequisites.
+
+This remains design-only. The first implementation slice is deliberately limited to authenticated job create/read behavior against a disposable schema, with two-tenant isolation and RLS negative tests. Upload, malware scanning, queue workers, commit, cutover and rollback remain blocked until their actual infrastructure and acceptance tests exist.
+
+The contract explicitly prohibits browser-supplied tenant IDs, service-role exposure, client-asserted approval, arbitrary object keys and returning raw imported rows through progress APIs.
