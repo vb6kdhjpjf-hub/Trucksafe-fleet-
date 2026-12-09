@@ -142,3 +142,10 @@ test("rejects invalid source metadata and attachment counts for datasets without
     datasets: [{ key: "documents", rowCount: 10, sourceDatasetId: 123 }]
   }).code, "invalid_source_dataset_id");
 });
+
+test("chunk planner rejects manifests with forged tenant or source identity", () => {
+  const manifest = createEnterpriseImportManifest(base).manifest;
+  assert.equal(planEnterpriseImportChunks({ ...manifest, fleetId: "not-a-uuid" }).code, "invalid_manifest_identity");
+  assert.equal(planEnterpriseImportChunks({ ...manifest, sourceSha256: "c".repeat(64) }).code, "invalid_manifest_identity");
+  assert.equal(planEnterpriseImportChunks({ ...manifest, idempotencyKey: "other-tenant:forged" }).code, "invalid_manifest_identity");
+});
