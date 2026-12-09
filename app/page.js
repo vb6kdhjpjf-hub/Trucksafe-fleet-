@@ -703,7 +703,7 @@ export default function Home() {
         <details className="fleet-nav-group"><summary>עזרה</summary><div className="fleet-nav-menu"><span className="fleet-nav-coming">מוקד עזרה — בהכנה</span></div></details>
       </nav>}
       <button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button>
-    </div>/header>
+    </div></header>
     <section className="fleet-content"><div className="fleet-welcome"><div><small>סביבת ניהול פעילה</small><h2>{fleet.name}</h2><p>שלום {session.user.user_metadata?.full_name||session.user.email}</p></div><span className="role-pill">{fleet.role==="owner"?"בעלים":fleet.role}</span></div>
       {message&&<div className="auth-message">{message}</div>}
       <div className="fleet-stats"><article><Truck/><strong>{vehicles.length}</strong><span>כלי רכב בצי</span></article><article><Users/><strong>{drivers.length}</strong><span>נהגים רשומים</span></article><article><ClipboardList/><strong>{activeTasks}</strong><span>משימות פתוחות</span></article><article><Navigation/><strong>{activeTrips}</strong><span>נסיעות פעילות</span></article><article><AlertTriangle/><strong>{openIncidents}</strong><span>אירועי בטיחות פתוחים</span></article></div>
