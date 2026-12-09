@@ -241,3 +241,16 @@ A separate contract is now documented at docs/product/TRUCKSAFE-ENTERPRISE-MIGRA
 This remains design-only. The first implementation slice is deliberately limited to authenticated job create/read behavior against a disposable schema, with two-tenant isolation and RLS negative tests. Upload, malware scanning, queue workers, commit, cutover and rollback remain blocked until their actual infrastructure and acceptance tests exist.
 
 The contract explicitly prohibits browser-supplied tenant IDs, service-role exposure, client-asserted approval, arbitrary object keys and returning raw imported rows through progress APIs.
+
+
+## 16. Request authentication foundation (branch-only)
+
+Added lib/enterprise-import-auth.mjs with two request-scoped primitives:
+- authenticateEnterpriseImportRequest(request): requires a Bearer access token, validates it with Supabase Auth getUser(token), and creates a non-persistent Supabase client carrying that caller token.
+- authorizeEnterpriseImportFleetOwner(client, userId, requestedFleetId): validates UUID inputs, queries fleet_members scoped by both user and requested fleet, and allows only the owner role.
+
+The role restriction is intentional. The verified live fleet_members.role constraint currently allows owner, fleet_manager, dispatcher, safety_manager and driver; there is no enterprise_migration_admin role. Manager access must not be inferred. A delegated migration role would require a separate schema and RLS review.
+
+The helper uses the public/anon key only as the Data API key and does not use a service-role key. It does not create an endpoint, write a migration job, or bypass RLS. Unit tests cover missing/malformed bearer credentials, failed Auth validation, missing configuration, owner-only authorization, non-owner denial, missing membership and lookup failure.
+
+Before any route relies on this helper, run the new tests in CI and add an isolated two-tenant integration test against a disposable schema. Do not add a production endpoint until migration job persistence, audit storage and RLS policies exist.
