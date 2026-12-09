@@ -159,3 +159,10 @@ The first implementation slice is not the entire importer. It is:
 6. no file upload or commit endpoint until private storage, malware scanning and durable workers are ready.
 
 A production release requires independent security review, operational monitoring, backup/restore rehearsal, load tests, supervised pilot and explicit owner cutover approval.
+
+
+## 11. Current application authorization implementation boundary
+
+The product branch now includes a request-scoped bearer-authentication helper. It calls Supabase Auth getUser with the supplied access token, creates a non-persistent caller-scoped client, and resolves the requested fleet through fleet_members using both user_id and fleet_id filters. It permits only role=owner because that is the only currently approved migration authority in the live schema.
+
+The helper is not an API route and does not create or persist migration jobs. It does not use a service-role key. It must be covered by unit tests and a later two-tenant integration test before any endpoint relies on it.
