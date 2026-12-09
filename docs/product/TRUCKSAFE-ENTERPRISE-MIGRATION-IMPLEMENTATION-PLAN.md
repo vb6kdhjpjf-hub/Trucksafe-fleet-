@@ -218,3 +218,17 @@ Important boundaries:
 - The tests have not been confirmed as executed by CI. Do not treat branch code as production-ready.
 
 Next coding gate: inspect the actual application server client pattern and existing RLS/storage policies, then implement only the authenticated job-creation/read API and isolated database design after the canonical schema baseline is established. No Production migration while Test/Production histories diverge.
+
+
+## 14. Read-only live schema compatibility findings (9 December 2026)
+
+A read-only inventory was performed against the connected TruckSafe Test project and Production project. No SQL writes, bucket creation, migration, or policy changes were made.
+
+- Both projects currently expose the core `fleets`, `fleet_members`, `drivers`, and `vehicles` structures with matching core membership/vehicle/driver columns relevant to resolving a fleet and mapping the initial import. There are additional vehicle safety/compliance columns that must be inventoried per environment before writing adapters.
+- Existing membership policies expose fleet membership rows to the member themselves and to fleet owners/managers; the API must still resolve the caller with `auth.getUser(token)` and use the server-verified membership. Do not trust a fleet ID from request JSON.
+- Both projects have private `incident-photos` and `vehicle-registrations` buckets with restricted MIME/size settings.
+- Test has a private `delivery-proof-private` bucket and scoped policies for delivery proof files. Production does not currently have that bucket or those policies. This is concrete evidence that storage configuration differs between environments.
+- Neither project has an enterprise migration bucket or migration job/staging tables. No upload endpoint should be enabled until these are created through a reviewed migration and validated in an isolated local stack.
+- Supabase now requires explicit opt-in for new public-schema Data API exposure; future migration tables must receive only the required grants and RLS. RLS must be enabled on every exposed table. See the current Supabase guidance and changelog before rollout.
+
+This inventory reinforces the rule: do not apply a migration to Production, and do not assume Test storage policies can be promoted verbatim. First design and test a dedicated private migration bucket and tenant-scoped policies, then separately reconcile both hosted environments.
