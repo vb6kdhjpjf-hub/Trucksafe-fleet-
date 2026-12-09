@@ -32,6 +32,7 @@ test("rejects invalid batch descriptors and unsafe policy overrides", () => {
 test("rejects archive traversal, absolute paths, symlinks and duplicate paths", () => {
   const base = { expandedBytes: 100, compressedBytes: 100 };
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "../escape.csv" }]).code, "unsafe_archive_path");
+  assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "..／escape.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "C:\\temp\\escape.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "/root.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "docs/link", isSymlink: true }]).code, "unsafe_archive_entry");
