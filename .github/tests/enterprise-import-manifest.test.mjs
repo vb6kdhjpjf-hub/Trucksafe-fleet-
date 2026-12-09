@@ -110,3 +110,19 @@ test("bounds caller-supplied chunk limits and rejects forged duplicate datasets"
     "invalid_manifest_dataset"
   );
 });
+
+test("rejects credential-like field variants and safely bounds cyclic objects", () => {
+  const credentials = assessEnterpriseImportRecord("drivers", {
+    integration: { oauthAccessToken: "x", clientSecret: "y" }
+  });
+  assert.equal(credentials.code, "forbidden_credential_fields");
+  assert.deepEqual(credentials.fields.sort(), ["integration.clientSecret", "integration.oauthAccessToken"]);
+
+  const cyclic = { full_name: "Dana" };
+  cyclic.profile = cyclic;
+  assert.equal(assessEnterpriseImportRecord("drivers", cyclic).ok, true);
+
+  const huge = {};
+  for (let index = 0; index < 10_001; index += 1) huge["field_" + index] = index;
+  assert.equal(assessEnterpriseImportRecord("drivers", huge).code, "record_too_complex");
+});
