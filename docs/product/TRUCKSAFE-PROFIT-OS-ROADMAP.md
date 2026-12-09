@@ -247,3 +247,53 @@ Deliver a clickable, testable **Owner Profit Dashboard + Fuel MVP** in an isolat
 6. Export and tenant-isolation tests.
 
 Only after this milestone passes user testing and security review should we expand to live provider integrations or production data.
+
+
+## 11. Non-negotiable UX standard — powerful underneath, simple on the surface
+
+The product must feel calm, fast and obvious. Complexity belongs in the data model and automation, not in the user's face.
+
+### Navigation and screen budget
+- Main navigation target: **5 primary destinations maximum** for the owner. Proposed: **בית**, **עבודה**, **צי**, **כסף**, **תובנות**. Settings, integrations, help and advanced administration live under a contextual account/settings area, not as peer destinations.
+- A driver sees a separate minimal experience: **המשימה שלי**, **בדיקה/דיווח**, **עזרה**. Do not expose owner finance or fleet administration to drivers.
+- Every screen has one primary purpose and one visually dominant next action.
+- Prefer one well-designed screen with progressive disclosure over several shallow screens. Advanced detail appears only when relevant or requested.
+- Avoid duplicate routes, duplicate data entry, unnecessary confirmation steps and decorative dashboard cards.
+- The common action should be reachable in one or two taps from the user's home screen.
+- Use sensible defaults, remembered filters, prefilled known data, bulk actions and automation. Never ask for information already reliably known.
+- Desktop, tablet and mobile must share the same product logic but adapt layout and density to the device. Driver flows are mobile-first and usable with one hand.
+
+### Owner home screen: answer, don't overwhelm
+At first glance show only:
+1. **Business pulse:** estimated net result / cash position for a clearly defined period, with data freshness and confidence.
+2. **Needs attention:** up to three highest-priority exceptions, ranked by urgency and potential financial/safety impact.
+3. **Today's work:** essential operational status and next commitments.
+4. **One recommended action:** a concrete action, why it matters, estimated impact, and a direct way to act.
+
+Do not show 20 KPIs at once. Additional analysis is one tap away. If data is incomplete, say so clearly; never invent a profit number.
+
+### One workflow, not a collection of modules
+Design around the user's natural workflow:
+- Receive or create job → estimate profitability → schedule/assign → execute trip → confirm delivery → reconcile costs → invoice/collect → learn from actual margin.
+- A fuel transaction should automatically connect to the correct vehicle/card and period where possible; ask the user to resolve only exceptions.
+- A defect report should create the appropriate maintenance task, not require the driver to navigate a separate maintenance module.
+- A completed delivery should update job status and prepare the next financial step without duplicate typing.
+
+### Interaction and accessibility standards
+- Plain Hebrew first for the Israeli launch, with proper RTL, consistent terminology, dates, currency and units. Architecture must allow later localization.
+- Clear typography, strong contrast, large touch targets, keyboard support and accessible labels.
+- Loading, empty, offline, error, success and stale-data states must be designed—not left to browser defaults.
+- Every destructive or financially consequential action has an appropriate confirmation and audit record; routine reversible actions should remain quick.
+- Notifications must be deduplicated, prioritised and actionable. No alert spam.
+- Use consistent colour meaning: red = urgent/problem, amber = attention, green = healthy; never rely on colour alone.
+
+### Usability gates — release criteria, not aspirations
+Test with real owner-drivers, small-fleet owners and dispatchers before release. Measure:
+- A first-time owner can understand the home screen and find the next action without training.
+- Add a vehicle/driver, create a job, record a fill-up and find job profitability with minimal steps.
+- The most common owner tasks should generally take no more than 2–3 intentional interactions after opening the relevant screen, excluding genuine data entry and safety confirmations.
+- Driver can view the assigned job, report a problem and submit delivery proof without navigating owner tools.
+- Test on a small phone as well as desktop; test poor connectivity and interrupted sessions.
+- Track task completion, time-on-task, error rate, abandoned workflows and support questions. Remove or redesign features that add complexity without measurable user value.
+
+**Design principle:** The system should do the hard thinking in the background and present the owner with a small number of trustworthy decisions. “More features” is never a reason to add another screen or button.
