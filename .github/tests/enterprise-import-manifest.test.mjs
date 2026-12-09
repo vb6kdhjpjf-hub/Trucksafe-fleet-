@@ -69,3 +69,25 @@ test("never imports authentication credentials and flags safety/financial review
   const invoice = assessEnterpriseImportRecord("invoices", { external_invoice_id: "INV-1", total: 500 });
   assert.equal(invoice.review.requiresFinancialReview, true);
 });
+
+test("recursively rejects credentials hidden in nested objects and arrays", () => {
+  const nested = assessEnterpriseImportRecord("drivers", {
+    full_name: "Dana",
+    integrations: [{ provider: "legacy", credentials: { apiKey: "do-not-import" } }]
+  });
+  assert.equal(nested.code, "forbidden_credential_fields");
+  assert.deepEqual(nested.fields, ["integrations.0.credentials.apiKey"]);
+
+  const auth = assessEnterpriseImportRecord("customers", {
+    contacts: [{ metadata: { refresh_token: "do-not-import" } }]
+  });
+  assert.equal(auth.code, "forbidden_credential_fields");
+  assert.deepEqual(auth.fields, ["contacts.0.metadata.refresh_token"]);
+});
+
+test("normalizes credential key spelling and casing", () => {
+  assert.equal(
+    assessEnterpriseImportRecord("drivers", { profile: { PRIVATE_KEY: "do-not-import" } }).code,
+    "forbidden_credential_fields"
+  );
+});
