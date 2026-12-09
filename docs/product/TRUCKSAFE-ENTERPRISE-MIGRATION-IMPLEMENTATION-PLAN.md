@@ -199,3 +199,22 @@ Before any real customer migration:
 6. Implement vehicles/drivers in staging end-to-end, then expand dataset coverage.
 7. Add reconciliation, owner approval, cutover and rollback tests.
 8. Connect the owner-facing one-action migration centre only after backend acceptance tests pass.
+
+
+## 13. Implemented planning primitives (branch-only, not production upload)
+
+The product branch now contains:
+- `lib/enterprise-import-manifest.mjs`: dataset registry, tenant-scoped manifest planning, bounded deterministic chunk planning and recursive credential-like field rejection.
+- `lib/enterprise-import-job-state.mjs`: pure state-transition and revision policy checks. This is not a database compare-and-swap implementation.
+- `lib/enterprise-import-intake.mjs`: bounded upload-descriptor checks and archive-entry path/size/expansion validation.
+- Corresponding Node test files are included in `test:enterprise-import`.
+
+Important boundaries:
+- Intake validation receives metadata only. It does not receive, store, scan, parse or extract uploaded bytes.
+- MIME/extension checks are preliminary metadata checks. A real server must inspect file signatures and scan content before parsing.
+- Archive-entry validation is a policy helper. It does not itself parse ZIP central directories, inspect symlink metadata from an archive library, or extract files.
+- No signed upload URL, private storage bucket, malware scanner, queue, worker, staging database, server authorization endpoint, cutover or rollback execution is implemented yet.
+- The helpers do not authorize a tenant. A future server route must resolve authenticated membership and derive the fleet ID server-side before calling them.
+- The tests have not been confirmed as executed by CI. Do not treat branch code as production-ready.
+
+Next coding gate: inspect the actual application server client pattern and existing RLS/storage policies, then implement only the authenticated job-creation/read API and isolated database design after the canonical schema baseline is established. No Production migration while Test/Production histories diverge.
