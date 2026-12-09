@@ -189,6 +189,12 @@ The value metric should be transparent: active vehicles and enabled modules, not
 - Cashflow forecasting from authorised, sufficiently complete data.
 - Explainable recommendations with approval controls and measured outcomes.
 
+## 6A. Enterprise fleet migration — one-action onboarding
+
+Companies with 200+ trucks must be able to transfer their existing operating data without re-entering it manually. The target experience is a single primary “Start fleet migration” action after one-time secure source access, automated discovery/mapping, a consolidated validation review and owner approval. It must cover supported fleet, people, compliance, customer, job, trip, delivery, fuel, cost, maintenance, finance and document datasets; provide staging, asynchronous chunked processing, progress, pause/resume, idempotency, reconciliation, delta sync, controlled cutover and tested rollback. See [Enterprise Fleet Migration Blueprint](TRUCKSAFE-ENTERPRISE-MIGRATION.md) for the full specification.
+
+The current CSV screen is only a read-only preview for drivers and vehicles. It is not yet an enterprise migration tool. Do not promise one-click migration for a source system until its adapter and dataset coverage are implemented, load-tested and contractually permitted.
+
 ## 7. Data and security requirements
 
 - Strict row-level tenant isolation and server-side authorization on every read/write path.
