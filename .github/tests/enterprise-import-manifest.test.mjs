@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assessEnterpriseImportRecord, createEnterpriseImportManifest, listEnterpriseImportDatasets, planEnterpriseImportChunks } from "../../lib/enterprise-import-manifest.mjs";
+
+const fleetId = "00000000-0000-4000-8000-000000000001";
+const sourceSha256 = "a".repeat(64);
+const mappingFingerprint = "b".repeat(64);
+const base = {
+  fleetId, sourceSystem: "Legacy TMS", sourceSha256, mappingFingerprint,
+  createdAt: "2026-12-09T10:00:00.000Z",
+  datasets: [{ key: "vehicles", rowCount: 200 }, { key: "drivers", rowCount: 200 }]
+};
+
+test("catalog exposes supported enterprise datasets and review requirements", () => {
+  const list = listEnterpriseImportDatasets();
+  assert.ok(list.some(item => item.key === "trips" && item.maxRows >= 5_000_000));
+  assert.ok(list.some(item => item.key === "invoices" && item.requiresFinancialReview));
+  assert.ok(list.some(item => item.key === "vehicles" && item.requiresSafetyReview));
+});
+
+test("creates immutable tenant-scoped manifest with stable idempotency key", () => {
+  const result = createEnterpriseImportManifest(base);
+  assert.equal(result.ok, true);
+  assert.equal(result.manifest.fleetId, fleetId);
+  assert.equal(result.manifest.idempotencyKey, fleetId + ":" + sourceSha256 + ":" + mappingFingerprint);
+  assert.equal(Object.isFrozen(result.manifest), true);
+  assert.equal(Object.isFrozen(result.manifest.datasets), true);
+});
+
+test("rejects malformed tenant, source, hashes and timestamp", () => {
+  assert.equal(createEnterpriseImportManifest({ ...base, fleetId: "bad" }).code, "invalid_fleet_id");
+  assert.equal(createEnterpriseImportManifest({ ...base, sourceSystem: " " }).code, "invalid_source_system");
+  assert.equal(createEnterpriseImportManifest({ ...base, sourceSha256: "nope" }).code, "invalid_source_checksum");
+  assert.equal(createEnterpriseImportManifest({ ...base, mappingFingerprint: "x" }).code, "invalid_mapping_fingerprint");
+  assert.equal(createEnterpriseImportManifest({ ...base, createdAt: "not a date" }).code, "invalid_created_at");
+});
+
+test("rejects unknown, duplicate, excessive or malformed dataset entries", () => {
+  assert.equal(createEnterpriseImportManifest({ ...base, datasets: [{ key: "users", rowCount: 1 }] }).code, "unsupported_dataset");
+  assert.equal(createEnterpriseImportManifest({ ...base, datasets: [{ key: "vehicles", rowCount: 1 }, { key: "vehicles", rowCount: 2 }] }).code, "duplicate_dataset");
+  assert.equal(createEnterpriseImportManifest({ ...base, datasets: [{ key: "vehicles", rowCount: 100001 }] }).code, "dataset_row_limit");
+  assert.equal(createEnterpriseImportManifest({ ...base, datasets: [{ key: "vehicles", rowCount: -1 }] }).code, "dataset_row_limit");
+  assert.equal(createEnterpriseImportManifest({ ...base, datasets: [{ key: "vehicles", rowCount: 1, fileCount: -1 }] }).code, "invalid_file_counts");
+});
+
+test("plans deterministic bounded chunks for large fleet migration", () => {
+  const manifest = createEnterpriseImportManifest({ ...base, datasets: [{ key: "vehicles", rowCount: 20001 }] }).manifest;
+  const result = planEnterpriseImportChunks(manifest, { chunkSize: 5000 });
+  assert.equal(result.ok, true);
+  assert.equal(result.totalChunks, 5);
+  assert.equal(result.totalRows, 20001);
+  assert.deepEqual(result.chunks.map(chunk => chunk.limit), [5000, 5000, 5000, 5000, 1]);
+  assert.equal(new Set(result.chunks.map(chunk => chunk.idempotencyKey)).size, 5);
+});
+
+test("rejects unsafe chunk plans and malformed manifests", () => {
+  const manifest = createEnterpriseImportManifest(base).manifest;
+  assert.equal(planEnterpriseImportChunks(manifest, { chunkSize: 0 }).code, "invalid_chunk_size");
+  assert.equal(planEnterpriseImportChunks(manifest, { chunkSize: 1, maxChunks: 1 }).code, "chunk_plan_too_large");
+  assert.equal(planEnterpriseImportChunks({ version: 2, datasets: [] }).code, "invalid_manifest");
+});
+
+test("never imports authentication credentials and flags safety/financial review", () => {
+  assert.equal(assessEnterpriseImportRecord("drivers", { full_name: "Dana", password: "secret" }).code, "forbidden_credential_fields");
+  const vehicle = assessEnterpriseImportRecord("vehicles", { registration_number: "123", gross_weight_kg: 40000 });
+  assert.equal(vehicle.ok, true);
+  assert.equal(vehicle.review.requiresSafetyReview, true);
+  assert.deepEqual(vehicle.review.safetyFields, ["gross_weight_kg"]);
+  const invoice = assessEnterpriseImportRecord("invoices", { external_invoice_id: "INV-1", total: 500 });
+  assert.equal(invoice.review.requiresFinancialReview, true);
+});
