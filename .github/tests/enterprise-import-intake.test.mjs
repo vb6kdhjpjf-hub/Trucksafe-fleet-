@@ -46,7 +46,7 @@ test("bounds archive expansion, entry count and malformed byte metadata", () => 
   assert.equal(validateEnterpriseArchiveEntries([{ path: "a", expandedBytes: 1, compressedBytes: 1 }, { path: "b", expandedBytes: 1, compressedBytes: 1 }], { maxArchiveEntries: 1 }).code, "archive_entry_count_limit");
 });
 
-test("accepts a safe archive manifest", () => {
+test("rejects invalid archive policy overrides instead of bypassing limits", () => {\n  assert.equal(validateEnterpriseArchiveEntries([], { maxExpandedBytes: Number.NaN }).code, "invalid_archive_limits");\n  assert.equal(validateEnterpriseArchiveEntries([], { maxArchiveEntries: 0 }).code, "invalid_archive_limits");\n  assert.equal(validateEnterpriseArchiveEntries([], { maxExpansionRatio: Infinity }).code, "invalid_archive_limits");\n  assert.equal(validateEnterpriseArchiveEntries([], { maxExpansionRatio: 0 }).code, "invalid_archive_limits");\n});\n\ntest("normalizes Unicode filenames before extension validation", () => {\n  const result = validateEnterpriseUploadBatch([{ ...csv, name: "vehicles．csv" }]);\n  assert.equal(result.ok, true);\n  assert.equal(result.files[0].extension, ".csv");\n});\n\ntest("accepts a safe archive manifest", () => {
   const result = validateEnterpriseArchiveEntries([
     { path: "vehicles/vehicles.csv", expandedBytes: 1000, compressedBytes: 500 },
     { path: "drivers/drivers.csv", expandedBytes: 1000, compressedBytes: 500 }
