@@ -126,3 +126,19 @@ test("rejects credential-like field variants and safely bounds cyclic objects", 
   for (let index = 0; index < 10_001; index += 1) huge["field_" + index] = index;
   assert.equal(assessEnterpriseImportRecord("drivers", huge).code, "record_too_complex");
 });
+
+test("rejects invalid source metadata and attachment counts for datasets without attachment support", () => {
+  assert.equal(createEnterpriseImportManifest({ ...base, sourceSystem: "legacy\\nsource" }).code, "invalid_source_system");
+  assert.equal(createEnterpriseImportManifest({
+    ...base,
+    datasets: [{ key: "vehicles", rowCount: 10, attachmentCount: 1 }]
+  }).code, "attachments_not_supported");
+  assert.equal(createEnterpriseImportManifest({
+    ...base,
+    datasets: [{ key: "documents", rowCount: 10, attachmentCount: 5_000_001 }]
+  }).code, "invalid_file_counts");
+  assert.equal(createEnterpriseImportManifest({
+    ...base,
+    datasets: [{ key: "documents", rowCount: 10, sourceDatasetId: 123 }]
+  }).code, "invalid_source_dataset_id");
+});
