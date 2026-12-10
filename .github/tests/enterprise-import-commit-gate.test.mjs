@@ -42,6 +42,19 @@ test("blocks an approval without a trustworthy timestamp",()=>{
 });
 
 
+test("rejects calendar-invalid and out-of-range approval timestamps",()=>{
+ for (const approvedAt of [
+  "2026-02-30T10:00:00Z",
+  "2026-13-01T10:00:00Z",
+  "2026-12-10T24:00:00Z",
+  "2026-12-10T10:60:00Z",
+  "2026-12-10T10:00:00+14:30"
+ ]) {
+  const x=valid(); x.approvals.approvedAt=approvedAt;
+  const r=evaluateEnterpriseImportCommitGate(x);
+  assert.ok(r.blockers.some(b=>b.code==="invalid_approval_timestamp"), approvedAt);
+ }
+});
 test("blocks malformed approval identity and non-ISO timestamps",()=>{
  const x=valid(); x.job.ownerUserId="owner"; x.approvals.approvedBy="owner"; x.approvals.approvedAt="December 10, 2026";
  const r=evaluateEnterpriseImportCommitGate(x); const codes=r.blockers.map(b=>b.code);
