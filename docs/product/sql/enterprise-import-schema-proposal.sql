@@ -62,7 +62,7 @@ create table if not exists public.enterprise_import_datasets (
 create table if not exists public.enterprise_import_files (
   id uuid primary key default gen_random_uuid(),
   fleet_id uuid not null references public.fleets(id) on delete restrict,
-  job_id uuid not null references public.enterprise_import_jobs(id) on delete cascade,
+  job_id uuid not null,
   dataset_id uuid,
   intent_nonce_hash text not null unique,
   object_key text not null unique,
@@ -87,7 +87,7 @@ create table if not exists public.enterprise_import_files (
 create table if not exists public.enterprise_import_staging (
   id bigint generated always as identity primary key,
   fleet_id uuid not null references public.fleets(id) on delete restrict,
-  job_id uuid not null references public.enterprise_import_jobs(id) on delete cascade,
+  job_id uuid not null,
   dataset_id uuid not null,
   source_record_id text not null,
   source_record_hash text not null,
