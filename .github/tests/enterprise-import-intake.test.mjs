@@ -63,6 +63,23 @@ test("rejects malformed directory entries and file-directory collisions", () => 
   ]).code, "duplicate_archive_path");
 });
 
+test("rejects file-as-parent conflicts regardless of archive entry order", () => {
+  const file = { expandedBytes: 10, compressedBytes: 10 };
+  const directory = { expandedBytes: 0, compressedBytes: 0, isDirectory: true };
+  assert.equal(validateEnterpriseArchiveEntries([
+    { ...file, path: "vehicles" },
+    { ...file, path: "vehicles/vehicles.csv" }
+  ]).code, "archive_path_conflict");
+  assert.equal(validateEnterpriseArchiveEntries([
+    { ...file, path: "vehicles/vehicles.csv" },
+    { ...file, path: "vehicles" }
+  ]).code, "archive_path_conflict");
+  assert.equal(validateEnterpriseArchiveEntries([
+    { ...file, path: "vehicles" },
+    { ...directory, path: "vehicles/imports/" }
+  ]).code, "archive_path_conflict");
+});
+
 test("bounds archive expansion, entry count and malformed byte metadata", () => {
   assert.equal(validateEnterpriseArchiveEntries([{ path: "large.csv", expandedBytes: 1000, compressedBytes: 1 }]).code, "archive_expansion_ratio_limit");
   assert.equal(validateEnterpriseArchiveEntries([{ path: "large.csv", expandedBytes: 1000, compressedBytes: 1000 }], { maxExpandedBytes: 500 }).code, "archive_expanded_size_limit");
