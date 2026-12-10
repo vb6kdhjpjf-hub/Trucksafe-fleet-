@@ -87,9 +87,21 @@ test("bounds archive expansion, entry count and malformed byte metadata", () => 
   assert.equal(validateEnterpriseArchiveEntries([{ path: "a", expandedBytes: 1, compressedBytes: 1 }, { path: "b", expandedBytes: 1, compressedBytes: 1 }], { maxArchiveEntries: 1 }).code, "archive_entry_count_limit");
 });
 
+test("bounds total compressed archive bytes", () => {
+  assert.equal(validateEnterpriseArchiveEntries([
+    { path: "a.csv", expandedBytes: 100, compressedBytes: 60 },
+    { path: "b.csv", expandedBytes: 100, compressedBytes: 60 }
+  ], { maxCompressedBytes: 100 }).code, "archive_compressed_size_limit");
+  assert.equal(validateEnterpriseArchiveEntries([
+    { path: "a.csv", expandedBytes: 100, compressedBytes: 60 },
+    { path: "b.csv", expandedBytes: 100, compressedBytes: 40 }
+  ], { maxCompressedBytes: 100 }).ok, true);
+});
+
 test("rejects invalid archive policy overrides instead of bypassing limits", () => {
   assert.equal(validateEnterpriseArchiveEntries([], { maxExpandedBytes: Number.NaN }).code, "invalid_archive_limits");
   assert.equal(validateEnterpriseArchiveEntries([], { maxArchiveEntries: 0 }).code, "invalid_archive_limits");
+  assert.equal(validateEnterpriseArchiveEntries([], { maxCompressedBytes: 0 }).code, "invalid_archive_limits");
   assert.equal(validateEnterpriseArchiveEntries([], { maxExpansionRatio: Infinity }).code, "invalid_archive_limits");
   assert.equal(validateEnterpriseArchiveEntries([], { maxExpansionRatio: 0 }).code, "invalid_archive_limits");
 });
