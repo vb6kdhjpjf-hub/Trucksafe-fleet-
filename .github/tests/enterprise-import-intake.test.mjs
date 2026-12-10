@@ -34,6 +34,7 @@ test("rejects archive traversal, absolute paths, symlinks and duplicate paths", 
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "../escape.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "..／escape.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "C:\\temp\\escape.csv" }]).code, "unsafe_archive_path");
+  assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "folder/report.csv:payload" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "/root.csv" }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "folder/trailing. " }]).code, "unsafe_archive_path");
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "folder/" + "a".repeat(256) }]).code, "unsafe_archive_path");
