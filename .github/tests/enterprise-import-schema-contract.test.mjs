@@ -8,7 +8,8 @@ const tables = ["enterprise_import_jobs","enterprise_import_datasets","enterpris
 test("proposed import tables enable RLS and owner-read policies", () => {
   for (const table of tables) {
     assert.ok(sql.includes("alter table public." + table + " enable row level security"), table + " RLS");
-    const policyName = table === "enterprise_import_audit_events" ? "enterprise_import_audit_owner_read" : table + "_owner_read";\n    assert.ok(sql.includes("create policy " + policyName), table + " owner policy");
+    const policyName = table === "enterprise_import_audit_events" ? "enterprise_import_audit_owner_read" : table + "_owner_read";
+    assert.ok(sql.includes("create policy " + policyName), table + " owner policy");
   }
   assert.match(sql, /grant select[\s\S]*?to authenticated/i);
   assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
