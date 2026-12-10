@@ -26,3 +26,9 @@ test("blocks missing financial approval and reconciliation integrity",()=>{
 test("never returns a commit plan when job is not ready",()=>{
  const x=valid(); x.job.state="validating"; const r=evaluateEnterpriseImportCommitGate(x); assert.equal(r.ok,false); assert.equal(r.commitPlan,undefined);
 });
+
+test("blocks an approval without a trustworthy timestamp",()=>{
+ const x=valid(); delete x.approvals.approvedAt;
+ const r=evaluateEnterpriseImportCommitGate(x);
+ assert.ok(r.blockers.some(b=>b.code==="invalid_approval_timestamp"));
+});
