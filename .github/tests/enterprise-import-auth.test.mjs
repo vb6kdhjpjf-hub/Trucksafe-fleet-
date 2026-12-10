@@ -50,6 +50,37 @@ test("validates the bearer token with Auth and creates a request-scoped RLS clie
   assert.equal(received[2].global.headers.Authorization, "Bearer signed.jwt.token");
 });
 
+test("prefers the Supabase publishable key when configured", async () => {
+  let receivedKey;
+  const result = await authenticateEnterpriseImportRequest(new Request("https://app.test/api", {
+    headers: { authorization: "Bearer signed.jwt.token" }
+  }), {
+    env: { ...env, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
+    createSupabaseClient: (_url, key) => {
+      receivedKey = key;
+      return { auth: { getUser: async () => ({ data: { user: { id: userId } }, error: null }) } };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(receivedKey, "sb_publishable_test");
+});
+
+test("fails closed when Auth or client initialization throws", async () => {
+  const request = new Request("https://app.test/api", {
+    headers: { authorization: "Bearer signed.jwt.token" }
+  });
+  const clientFailure = await authenticateEnterpriseImportRequest(request, {
+    env, createSupabaseClient: () => { throw new Error("private details"); }
+  });
+  const authFailure = await authenticateEnterpriseImportRequest(request, {
+    env, createSupabaseClient: () => ({ auth: { getUser: async () => { throw new Error("private details"); } } })
+  });
+  assert.equal(clientFailure.code, "auth_service_unavailable");
+  assert.equal(clientFailure.status, 503);
+  assert.equal(authFailure.code, "auth_service_unavailable");
+  assert.equal(authFailure.status, 503);
+});
+
 test("rejects an invalid or unverified Auth identity", async () => {
   const result = await authenticateEnterpriseImportRequest(new Request("https://app.test/api", {
     headers: { authorization: "Bearer invalid.jwt" }
@@ -95,6 +126,13 @@ test("does not reveal or authorize a fleet without a matching membership", async
   const result = await authorizeEnterpriseImportFleetOwner(client, userId, fleetId);
   assert.equal(result.code, "fleet_not_found");
   assert.equal(result.status, 404);
+});
+
+test("fails closed when membership lookup throws", async () => {
+  const broken = { from() { throw new Error("private database details"); } };
+  const result = await authorizeEnterpriseImportFleetOwner(broken, userId, fleetId);
+  assert.equal(result.code, "membership_lookup_failed");
+  assert.equal(result.status, 503);
 });
 
 test("fails closed on malformed fleet selectors and membership lookup errors", async () => {
