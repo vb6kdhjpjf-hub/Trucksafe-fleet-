@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluateEnterpriseImportCommitGate } from "../../lib/enterprise-import-commit-gate.mjs";
+
+const valid = () => ({
+  job: { fleetId:"00000000-0000-4000-8000-000000000001", jobId:"00000000-0000-4000-8000-000000000002", revision:7, state:"ready", sourceChecksum:"a".repeat(64), mappingFingerprint:"b".repeat(64), ownerUserId:"00000000-0000-4000-8000-000000000003" },
+  datasets:[{key:"vehicles",state:"reconciled",discovered:2,accepted:2,rejected:0,duplicates:0,reviewRequired:0,applied:2,safetyReviewRequired:true,safetyReviewApproved:true}],
+  files:[{id:"f1",state:"clean",checksumVerified:true}],
+  approvals:{ownerApproved:true,approvedRevision:7,approvedBy:"00000000-0000-4000-8000-000000000003",approvedAt:"2026-12-10T00:00:00Z"},
+  reconciliation:{sourceAndTargetTotalsMatch:true,relationshipIntegrityVerified:true,criticalExceptions:0},
+  deltaSync:{completed:true,conflicts:0}
+});
+
+test("allows a fully verified and owner-approved import to enter transactional commit",()=>{
+ const r=evaluateEnterpriseImportCommitGate(valid()); assert.equal(r.ok,true); assert.equal(r.code,"commit_gate_passed"); assert.equal(r.commitPlan.expectedRevision,7);
+});
+test("blocks unresolved rows, dirty files, stale approvals and delta conflicts",()=>{
+ const x=valid(); x.datasets[0].reviewRequired=1; x.datasets[0].accepted=1; x.datasets[0].applied=1; x.files[0].state="quarantined"; x.approvals.approvedRevision=6; x.deltaSync.conflicts=2;
+ const r=evaluateEnterpriseImportCommitGate(x); assert.equal(r.ok,false);
+ const codes=r.blockers.map(b=>b.code); assert.ok(codes.includes("review_items_unresolved")); assert.ok(codes.includes("file_not_clean")); assert.ok(codes.includes("approval_revision_mismatch")); assert.ok(codes.includes("delta_sync_conflicts"));
+});
+test("blocks missing financial approval and reconciliation integrity",()=>{
+ const x=valid(); x.datasets[0].financialReviewRequired=true; x.datasets[0].financialReviewApproved=false; x.reconciliation.relationshipIntegrityVerified=false;
+ const r=evaluateEnterpriseImportCommitGate(x); const codes=r.blockers.map(b=>b.code); assert.ok(codes.includes("financial_review_pending")); assert.ok(codes.includes("relationships_not_verified"));
+});
+test("never returns a commit plan when job is not ready",()=>{
+ const x=valid(); x.job.state="validating"; const r=evaluateEnterpriseImportCommitGate(x); assert.equal(r.ok,false); assert.equal(r.commitPlan,undefined);
+});
