@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const sql = readFileSync(new URL("../../docs/product/sql/enterprise-import-schema-proposal.sql", import.meta.url), "utf8");
+const tables = ["enterprise_import_jobs","enterprise_import_datasets","enterprise_import_files","enterprise_import_staging","enterprise_import_audit_events"];
+
+test("proposed import tables enable RLS and owner-read policies", () => {
+  for (const table of tables) {
+    assert.ok(sql.includes("alter table public." + table + " enable row level security"), table + " RLS");
+    assert.ok(sql.includes("create policy " + table + "_owner_read"), table + " owner policy");
+  }
+  assert.match(sql, /grant select[\s\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
+});
+
+test("all child records enforce tenant-consistent job foreign keys", () => {
+  assert.match(sql, /unique \(id, fleet_id\)/i);
+  for (const table of ["enterprise_import_datasets","enterprise_import_files","enterprise_import_staging","enterprise_import_audit_events"]) {
+    const start = sql.indexOf("create table if not exists public." + table);
+    const end = sql.indexOf("\n);", start);
+    assert.ok(start >= 0 && end > start, "table definition found: " + table);
+    const block = sql.slice(start, end);
+    assert.match(block, /foreign key \(job_id, fleet_id\) references public\.enterprise_import_jobs\(id, fleet_id\)/i, table);
+    assert.doesNotMatch(block, /job_id uuid not null references public\.enterprise_import_jobs\(id\)/i, table + " must not retain unscoped FK");
+  }
+});
+
+test("dataset-bound files constrain dataset, fleet and job while permitting job-level files", () => {
+  const start = sql.indexOf("create table if not exists public.enterprise_import_files");
+  const end = sql.indexOf("\n);", start);
+  const block = sql.slice(start, end);
+  assert.match(block, /dataset_id uuid,/i);
+  assert.match(block, /foreign key \(dataset_id, fleet_id, job_id\)[\s\S]*?references public\.enterprise_import_datasets\(id, fleet_id, job_id\)/i);
+});
