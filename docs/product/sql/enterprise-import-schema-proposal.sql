@@ -25,6 +25,7 @@ create table if not exists public.enterprise_import_jobs (
   approval_revision bigint,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  unique (id, fleet_id),
   constraint enterprise_import_jobs_approval_consistency check (
     (approved_by is null and approved_at is null and approval_revision is null)
     or (approved_by is not null and approved_at is not null and approval_revision is not null)
@@ -34,7 +35,7 @@ create table if not exists public.enterprise_import_jobs (
 create table if not exists public.enterprise_import_datasets (
   id uuid primary key default gen_random_uuid(),
   fleet_id uuid not null references public.fleets(id) on delete restrict,
-  job_id uuid not null references public.enterprise_import_jobs(id) on delete cascade,
+  job_id uuid not null,
   dataset_key text not null check (dataset_key in (
     'drivers','vehicles','customers','jobs','trips','delivery_documents',
     'fuel_transactions','expenses','maintenance_records','invoices','payments','documents'
@@ -53,6 +54,7 @@ create table if not exists public.enterprise_import_datasets (
   safe_error_code text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  foreign key (job_id, fleet_id) references public.enterprise_import_jobs(id, fleet_id) on delete cascade,
   unique (fleet_id, job_id, dataset_key),
   unique (id, fleet_id, job_id)
 );
@@ -77,6 +79,7 @@ create table if not exists public.enterprise_import_files (
   scan_completed_at timestamptz,
   created_by uuid not null references auth.users(id) on delete restrict,
   created_at timestamptz not null default now(),
+  foreign key (job_id, fleet_id) references public.enterprise_import_jobs(id, fleet_id) on delete cascade,
   foreign key (dataset_id, fleet_id, job_id)
     references public.enterprise_import_datasets(id, fleet_id, job_id) on delete restrict
 );
@@ -96,6 +99,7 @@ create table if not exists public.enterprise_import_staging (
   applied_at timestamptz,
   destination_record_id text,
   unique (fleet_id, job_id, dataset_id, source_record_id),
+  foreign key (job_id, fleet_id) references public.enterprise_import_jobs(id, fleet_id) on delete cascade,
   foreign key (dataset_id, fleet_id, job_id)
     references public.enterprise_import_datasets(id, fleet_id, job_id) on delete restrict
 );
@@ -103,14 +107,15 @@ create table if not exists public.enterprise_import_staging (
 create table if not exists public.enterprise_import_audit_events (
   id bigint generated always as identity primary key,
   fleet_id uuid not null references public.fleets(id) on delete restrict,
-  job_id uuid not null references public.enterprise_import_jobs(id) on delete cascade,
+  job_id uuid not null,
   actor_id uuid references auth.users(id) on delete restrict,
   actor_kind text not null check (actor_kind in ('user','worker','system')),
   event_type text not null,
   revision bigint,
   details jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object'),
   request_id text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (job_id, fleet_id) references public.enterprise_import_jobs(id, fleet_id) on delete cascade
 );
 
 create index if not exists enterprise_import_jobs_fleet_created_idx
