@@ -4,26 +4,26 @@ import { enterpriseImportJobIdentity, evaluateEnterpriseImportJobTransition } fr
 
 const baseJob = Object.freeze({
   id: "job-1", fleet_id: "00000000-0000-4000-8000-000000000001",
-  status: "ready", revision: 4
+  state: "ready", revision: 4
 });
 
 test("allows ready-to-committing, increments revision, and leaves input untouched", () => {
   const result = evaluateEnterpriseImportJobTransition(baseJob, "committing", { expectedRevision: 4, now: "2026-12-10T12:00:00.000Z" });
-  assert.equal(result.ok, true); assert.equal(result.job.status, "committing"); assert.equal(result.job.revision, 5);
-  assert.equal(result.job.updated_at, "2026-12-10T12:00:00.000Z"); assert.equal(baseJob.status, "ready"); assert.equal(baseJob.revision, 4);
+  assert.equal(result.ok, true); assert.equal(result.job.state, "committing"); assert.equal(result.job.revision, 5);
+  assert.equal(result.job.updated_at, "2026-12-10T12:00:00.000Z"); assert.equal(baseJob.state, "ready"); assert.equal(baseJob.revision, 4);
 });
 test("rejects stale revisions and invalid revisions", () => {
   assert.deepEqual(evaluateEnterpriseImportJobTransition(baseJob, "committing", { expectedRevision: 3 }), { ok: false, code: "stale_revision" });
   assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,revision:0},"committing",{expectedRevision:0}).code,"invalid_revision");
 });
 test("enforces the SQL schema's exact lifecycle and prevents skipped transitions", () => {
-  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,status:"draft"},"validating",{expectedRevision:4}).code,"invalid_transition");
-  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,status:"reconciling"},"completed",{expectedRevision:4}).ok,true);
-  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,status:"committing"},"completed",{expectedRevision:4}).code,"invalid_transition");
-  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,status:"ready"},"expired",{expectedRevision:4}).code,"unknown_status");
+  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,state:"draft"},"validating",{expectedRevision:4}).code,"invalid_transition");
+  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,state:"reconciling"},"completed",{expectedRevision:4}).ok,true);
+  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,state:"committing"},"completed",{expectedRevision:4}).code,"invalid_transition");
+  assert.equal(evaluateEnterpriseImportJobTransition({...baseJob,state:"ready"},"expired",{expectedRevision:4}).code,"unknown_status");
 });
 test("does not reopen terminal states", () => {
-  assert.deepEqual(evaluateEnterpriseImportJobTransition({...baseJob,status:"completed"},"committing",{expectedRevision:4}),{ok:false,code:"terminal_state"});
+  assert.deepEqual(evaluateEnterpriseImportJobTransition({...baseJob,state:"completed"},"committing",{expectedRevision:4}),{ok:false,code:"terminal_state"});
 });
 test("requires expected revision and valid clock", () => {
   assert.equal(evaluateEnterpriseImportJobTransition(baseJob,"committing").code,"expected_revision_required");
