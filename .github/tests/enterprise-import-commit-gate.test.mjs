@@ -12,7 +12,7 @@ const valid = () => ({
 });
 
 test("allows a fully verified and owner-approved import to enter transactional commit",()=>{
- const r=evaluateEnterpriseImportCommitGate(valid()); assert.equal(r.ok,true); assert.equal(r.code,"commit_gate_passed"); assert.equal(r.commitPlan.expectedRevision,7);
+ const r=evaluateEnterpriseImportCommitGate(valid()); assert.equal(r.ok,true,JSON.stringify(r.blockers)); assert.equal(r.code,"commit_gate_passed"); assert.equal(r.commitPlan.expectedRevision,7);
 });
 test("blocks unresolved rows, dirty files, stale approvals and delta conflicts",()=>{
  const x=valid(); x.datasets[0].reviewRequired=1; x.datasets[0].accepted=1; x.datasets[0].applied=1; x.files[0].state="quarantined"; x.approvals.approvedRevision=6; x.deltaSync.conflicts=2;
