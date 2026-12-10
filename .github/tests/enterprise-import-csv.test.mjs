@@ -33,6 +33,15 @@ test("enforces byte, row, column and field limits", () => {
   assert.equal(parseEnterpriseCsv("a,b\n1,2", { maxColumns: 1 }).error, "too_many_columns");
   assert.equal(parseEnterpriseCsv("a\n1234", { maxFieldLength: 3 }).error, "field_too_long");
 });
+test("rejects invalid parser options and unsafe limit overrides", () => {
+  assert.equal(parseEnterpriseCsv("a\\n1", null).error, "invalid_options");
+  assert.equal(parseEnterpriseCsv("a\\n1", []).error, "invalid_options");
+  assert.equal(parseEnterpriseCsv("a\\n1", { maxBytes: 0 }).error, "invalid_limits");
+  assert.equal(parseEnterpriseCsv("a\\n1", { maxRows: -1 }).error, "invalid_limits");
+  assert.equal(parseEnterpriseCsv("a\\n1", { maxColumns: 1.5 }).error, "invalid_limits");
+  assert.equal(parseEnterpriseCsv("a\\n1", { maxFieldLength: Number.NaN }).error, "invalid_limits");
+});
+
 test("keeps formula-looking cells as inert text", () => {
   const r = parseEnterpriseCsv('name,note\nDana,"=HYPERLINK(""https://example.invalid"")"');
   assert.equal(r.rows[0].values[1], '=HYPERLINK("https://example.invalid")');
