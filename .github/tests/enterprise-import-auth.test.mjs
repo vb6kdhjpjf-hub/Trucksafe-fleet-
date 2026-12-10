@@ -19,8 +19,12 @@ test("rejects missing and malformed bearer credentials before client creation", 
   const malformed = await authenticateEnterpriseImportRequest(new Request("https://app.test/api", {
     headers: { authorization: "Basic abc" }
   }), { env, createSupabaseClient });
+  const oversized = await authenticateEnterpriseImportRequest(new Request("https://app.test/api", {
+    headers: { authorization: "Bearer " + "x".repeat(8193) }
+  }), { env, createSupabaseClient });
   assert.equal(missing.code, "unauthenticated");
   assert.equal(malformed.code, "unauthenticated");
+  assert.equal(oversized.code, "unauthenticated");
   assert.equal(created, false);
 });
 
