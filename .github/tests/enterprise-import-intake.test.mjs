@@ -43,6 +43,26 @@ test("rejects archive traversal, absolute paths, symlinks and duplicate paths", 
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "Vehicles.csv" }, { ...base, path: "vehicles.csv" }]).code, "duplicate_archive_path");
 });
 
+test("accepts explicit safe directory entries in ordinary ZIP archives", () => {
+  const result = validateEnterpriseArchiveEntries([
+    { path: "vehicles/", isDirectory: true, expandedBytes: 0, compressedBytes: 0 },
+    { path: "vehicles/vehicles.csv", expandedBytes: 100, compressedBytes: 100 }
+  ]);
+  assert.equal(result.ok, true);
+  assert.equal(result.entryCount, 2);
+  assert.equal(result.expandedBytes, 100);
+});
+
+test("rejects malformed directory entries and file-directory collisions", () => {
+  assert.equal(validateEnterpriseArchiveEntries([{ path: "vehicles/", expandedBytes: 0, compressedBytes: 0 }]).code, "unsafe_archive_path");
+  assert.equal(validateEnterpriseArchiveEntries([{ path: "vehicles", isDirectory: true, expandedBytes: 0, compressedBytes: 0 }]).code, "invalid_archive_entry");
+  assert.equal(validateEnterpriseArchiveEntries([{ path: "vehicles/", isDirectory: true, expandedBytes: 1, compressedBytes: 0 }]).code, "invalid_archive_size");
+  assert.equal(validateEnterpriseArchiveEntries([
+    { path: "vehicles", expandedBytes: 1, compressedBytes: 1 },
+    { path: "vehicles/", isDirectory: true, expandedBytes: 0, compressedBytes: 0 }
+  ]).code, "duplicate_archive_path");
+});
+
 test("bounds archive expansion, entry count and malformed byte metadata", () => {
   assert.equal(validateEnterpriseArchiveEntries([{ path: "large.csv", expandedBytes: 1000, compressedBytes: 1 }]).code, "archive_expansion_ratio_limit");
   assert.equal(validateEnterpriseArchiveEntries([{ path: "large.csv", expandedBytes: 1000, compressedBytes: 1000 }], { maxExpandedBytes: 500 }).code, "archive_expanded_size_limit");
