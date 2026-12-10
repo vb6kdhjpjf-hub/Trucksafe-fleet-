@@ -32,3 +32,15 @@ test("blocks an approval without a trustworthy timestamp",()=>{
  const r=evaluateEnterpriseImportCommitGate(x);
  assert.ok(r.blockers.some(b=>b.code==="invalid_approval_timestamp"));
 });
+
+
+test("blocks malformed approval identity and non-ISO timestamps",()=>{
+ const x=valid(); x.job.ownerUserId="owner"; x.approvals.approvedBy="owner"; x.approvals.approvedAt="December 10, 2026";
+ const r=evaluateEnterpriseImportCommitGate(x); const codes=r.blockers.map(b=>b.code);
+ assert.ok(codes.includes("invalid_owner_user_id")); assert.ok(codes.includes("invalid_approval_actor")); assert.ok(codes.includes("invalid_approval_timestamp"));
+});
+
+test("blocks delta-sync records with missing or malformed conflict counts",()=>{
+ const x=valid(); delete x.deltaSync.conflicts;
+ const r=evaluateEnterpriseImportCommitGate(x); assert.ok(r.blockers.some(b=>b.code==="delta_sync_not_verified"));
+});
