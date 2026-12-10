@@ -190,6 +190,11 @@ create policy enterprise_import_audit_owner_read on public.enterprise_import_aud
       and fm.role = 'owner'
   ));
 
+-- Explicitly remove any inherited/default table privileges before granting read-only access.
+revoke all privileges on public.enterprise_import_jobs, public.enterprise_import_datasets,
+  public.enterprise_import_files, public.enterprise_import_staging,
+  public.enterprise_import_audit_events from public, anon, authenticated;
+
 -- Explicitly grant read only; no browser-originated mutations are allowed by this proposal.
 grant select on public.enterprise_import_jobs,
   public.enterprise_import_datasets,
