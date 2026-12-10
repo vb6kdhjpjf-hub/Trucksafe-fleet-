@@ -19,6 +19,14 @@ test("blocks unresolved rows, dirty files, stale approvals and delta conflicts",
  const r=evaluateEnterpriseImportCommitGate(x); assert.equal(r.ok,false);
  const codes=r.blockers.map(b=>b.code); assert.ok(codes.includes("review_items_unresolved")); assert.ok(codes.includes("file_not_clean")); assert.ok(codes.includes("approval_revision_mismatch")); assert.ok(codes.includes("delta_sync_conflicts"));
 });
+test("blocks missing, malformed, or oversized file references",()=>{
+ for (const file of [{state:"clean",checksumVerified:true},{id:" ",state:"clean",checksumVerified:true},{id:"x".repeat(257),state:"clean",checksumVerified:true},null,[]]) {
+  const x=valid(); x.files=[file];
+  const r=evaluateEnterpriseImportCommitGate(x);
+  assert.equal(r.ok,false);
+  assert.ok(r.blockers.some(b=>b.code==="invalid_file_reference"));
+ }
+});
 test("blocks missing financial approval and reconciliation integrity",()=>{
  const x=valid(); x.datasets[0].financialReviewRequired=true; x.datasets[0].financialReviewApproved=false; x.reconciliation.relationshipIntegrityVerified=false;
  const r=evaluateEnterpriseImportCommitGate(x); const codes=r.blockers.map(b=>b.code); assert.ok(codes.includes("financial_review_pending")); assert.ok(codes.includes("relationships_not_verified"));
