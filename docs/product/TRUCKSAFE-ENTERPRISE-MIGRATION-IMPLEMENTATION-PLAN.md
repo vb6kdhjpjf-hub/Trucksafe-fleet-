@@ -254,3 +254,12 @@ The role restriction is intentional. The verified live fleet_members.role constr
 The helper uses the public/anon key only as the Data API key and does not use a service-role key. It does not create an endpoint, write a migration job, or bypass RLS. Unit tests cover missing/malformed bearer credentials, failed Auth validation, missing configuration, owner-only authorization, non-owner denial, missing membership and lookup failure.
 
 Before any route relies on this helper, run the new tests in CI and add an isolated two-tenant integration test against a disposable schema. Do not add a production endpoint until migration job persistence, audit storage and RLS policies exist.
+
+
+## 17. Schema proposal drafted (not applied)
+
+Added docs/product/sql/enterprise-import-schema-proposal.sql as a review artifact only. It proposes tenant-scoped jobs, datasets, file-intents, staging/provenance and append-only audit event structures, conservative state/metric constraints, uniqueness/indexing, RLS owner-read policies, and read-only authenticated grants. It intentionally grants no browser-originated mutation privileges; controlled job creation/state transitions must be implemented as reviewed, narrowly scoped RPCs or server-worker operations.
+
+A read-only catalog query against the Test project confirmed fleets.id is UUID and fleet_members contains UUID fleet_id, UUID user_id, and text role, matching the key references used in the draft. This is not a complete baseline check: it does not verify all referenced constraints, role semantics in Production, extension availability, RLS interactions, or SQL execution. The proposal has not been applied or executed against either hosted project and is not yet approved as a migration.
+
+Next gate: review the SQL against canonical baseline snapshots from both environments, validate in a disposable local PostgreSQL/Supabase stack, run two-tenant RLS/grant negative tests, and only then create a formal migration candidate.
