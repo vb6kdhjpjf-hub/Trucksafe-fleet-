@@ -43,6 +43,13 @@ test("rejects archive traversal, absolute paths, symlinks and duplicate paths", 
   assert.equal(validateEnterpriseArchiveEntries([{ ...base, path: "Vehicles.csv" }, { ...base, path: "vehicles.csv" }]).code, "duplicate_archive_path");
 });
 
+test("rejects empty archives and archives containing only directories", () => {
+  assert.equal(validateEnterpriseArchiveEntries([]).code, "empty_archive");
+  assert.equal(validateEnterpriseArchiveEntries([
+    { path: "vehicles/", isDirectory: true, expandedBytes: 0, compressedBytes: 0 }
+  ]).code, "empty_archive");
+});
+
 test("accepts explicit safe directory entries in ordinary ZIP archives", () => {
   const result = validateEnterpriseArchiveEntries([
     { path: "vehicles/", isDirectory: true, expandedBytes: 0, compressedBytes: 0 },
