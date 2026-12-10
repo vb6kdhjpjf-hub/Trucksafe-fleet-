@@ -27,6 +27,14 @@ test("blocks missing, malformed, or oversized file references",()=>{
   assert.ok(r.blockers.some(b=>b.code==="invalid_file_reference"));
  }
 });
+test("rejects duplicate file references and identifiers with surrounding whitespace",()=>{
+ const duplicate=valid(); duplicate.files=[{id:"upload-1",state:"clean",checksumVerified:true},{id:"upload-1",state:"clean",checksumVerified:true}];
+ const duplicateResult=evaluateEnterpriseImportCommitGate(duplicate);
+ assert.ok(duplicateResult.blockers.some(b=>b.code==="duplicate_file_reference"));
+ const padded=valid(); padded.files=[{id:" upload-1 ",state:"clean",checksumVerified:true}];
+ const paddedResult=evaluateEnterpriseImportCommitGate(padded);
+ assert.ok(paddedResult.blockers.some(b=>b.code==="invalid_file_reference"));
+});
 test("blocks missing financial approval and reconciliation integrity",()=>{
  const x=valid(); x.datasets[0].financialReviewRequired=true; x.datasets[0].financialReviewApproved=false; x.reconciliation.relationshipIntegrityVerified=false;
  const r=evaluateEnterpriseImportCommitGate(x); const codes=r.blockers.map(b=>b.code); assert.ok(codes.includes("financial_review_pending")); assert.ok(codes.includes("relationships_not_verified"));
