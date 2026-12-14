@@ -615,6 +615,8 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
       const payload = route.request().postDataJSON();
       assert.equal(String(payload?.email || "").toLowerCase(), email.toLowerCase(),
         "The recovery request must use the entered account email.");
+      assert.ok(JSON.stringify(payload).includes("XXXX.DUMMY.TOKEN.XXXX"),
+        "The password-recovery request must include the fresh Turnstile test token.");
       recoveryRequests += 1;
       await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     });
