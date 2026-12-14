@@ -13,9 +13,9 @@ test("reference import tables enable RLS and owner-read policies for safe metada
     assert.ok(sql.includes("create policy " + policyName), table + " owner policy");
   }
   assert.doesNotMatch(sql, /create policy enterprise_import_staging_/i, "staging is intentionally not client-readable");
-  assert.match(sql, /grant select[\\s\\S]*?to authenticated/i);
-  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\\s\\S]*?to authenticated/i);
-  assert.doesNotMatch(sql, /enterprise_import_staging,[\\s\\S]*?to authenticated/i, "no client SELECT grant for staging");
+  assert.match(sql, /grant select[\s\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /enterprise_import_staging,[\s\S]*?to authenticated/i, "no client SELECT grant for staging");
 });
 
 test("all child records enforce tenant-consistent job foreign keys", () => {
@@ -46,10 +46,10 @@ test("Test rollout migration is fail-closed for staging and client writes", () =
     assert.match(deployedMigration, new RegExp("alter table public\\." + table + " enable row level security", "i"));
   }
   assert.doesNotMatch(deployedMigration, /create policy enterprise_import_staging_/i);
-  assert.match(deployedMigration, /revoke all privileges[\\s\\S]*?from public,anon,authenticated/i);
-  assert.match(deployedMigration, /grant select on public\\.enterprise_import_jobs,[\\s\\S]*?enterprise_import_audit_events to authenticated/i);
-  assert.doesNotMatch(deployedMigration, /grant select[\\s\\S]*?enterprise_import_staging[\\s\\S]*?to authenticated/i);
-  assert.doesNotMatch(deployedMigration, /grant (?:insert|update|delete|all)[\\s\\S]*?to authenticated/i);
+  assert.match(deployedMigration, /revoke all privileges[\s\S]*?from public,anon,authenticated/i);
+  assert.match(deployedMigration, /grant select on public\\.enterprise_import_jobs,[\s\S]*?enterprise_import_audit_events to authenticated/i);
+  assert.doesNotMatch(deployedMigration, /grant select[\s\S]*?enterprise_import_staging[\s\S]*?to authenticated/i);
+  assert.doesNotMatch(deployedMigration, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
 });
 
 test("Test rollout includes explicit indexes for its foreign-key relationships", () => {
