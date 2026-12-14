@@ -6,14 +6,16 @@ const sql = readFileSync(new URL("../../docs/product/sql/enterprise-import-schem
 const tables = ["enterprise_import_jobs","enterprise_import_datasets","enterprise_import_files","enterprise_import_staging","enterprise_import_audit_events"];
 const clientReadableTables = ["enterprise_import_jobs","enterprise_import_datasets","enterprise_import_files","enterprise_import_audit_events"];
 
-test("proposed import tables enable RLS and owner-read policies", () => {
-  for (const table of tables) {
-    assert.ok(sql.includes("alter table public." + table + " enable row level security"), table + " RLS");
+test("reference import tables enable RLS and owner-read policies for safe metadata", () => {
+  for (const table of tables) assert.ok(sql.includes("alter table public." + table + " enable row level security"), table + " RLS");
+  for (const table of clientReadableTables) {
     const policyName = table === "enterprise_import_audit_events" ? "enterprise_import_audit_owner_read" : table + "_owner_read";
     assert.ok(sql.includes("create policy " + policyName), table + " owner policy");
   }
-  assert.match(sql, /grant select[\s\S]*?to authenticated/i);
-  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /create policy enterprise_import_staging_/i, "staging is intentionally not client-readable");
+  assert.match(sql, /grant select[\\s\\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\\s\\S]*?to authenticated/i);
+  assert.doesNotMatch(sql, /enterprise_import_staging,[\\s\\S]*?to authenticated/i, "no client SELECT grant for staging");
 });
 
 test("all child records enforce tenant-consistent job foreign keys", () => {
