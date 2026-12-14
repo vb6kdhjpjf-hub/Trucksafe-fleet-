@@ -5,7 +5,8 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { Truck, ArrowRight, Fuel, Plus, RefreshCw } from "lucide-react";
 
-const localDateTime=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};\nconst blank=()=>({vehicle_id:"",driver_id:"",occurred_at:localDateTime(),odometer_km:"",liters:"",price_per_liter:"",fuel_type:"diesel",station_name:"",notes:""});
+const localDateTime=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};
+const blank=()=>({vehicle_id:"",driver_id:"",occurred_at:localDateTime(),odometer_km:"",liters:"",price_per_liter:"",fuel_type:"diesel",station_name:"",notes:""});
 const managers=["owner","fleet_manager"];
 const money=n=>Number(n||0).toLocaleString("he-IL",{style:"currency",currency:"ILS"});
 export default function FuelPage(){
