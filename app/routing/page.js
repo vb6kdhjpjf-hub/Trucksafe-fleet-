@@ -37,6 +37,7 @@ export default function TruckRoutingPage() {
   const authUserIdRef = useRef(null);
   const [form, setForm] = useState(initial);
   const [vehicles, setVehicles] = useState([]);
+  const [fleetRole, setFleetRole] = useState("");
   const [vehicleComplianceWarning, setVehicleComplianceWarning] = useState("");
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -56,7 +57,7 @@ export default function TruckRoutingPage() {
     let alive = true;
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
-      setForm(initial); setVehicles([]); setVehicleComplianceWarning(""); setSelectedVehicleId("");
+      setForm(initial); setVehicles([]); setFleetRole(""); setVehicleComplianceWarning(""); setSelectedVehicleId("");
       setResult(null); setMessage(""); setMapMessage(""); setProviderReady(false);
       setPtvChecking(false); setPtvCheckResult(null); setPtvRouteChecking(false); setPtvRouteResult(null);
       setBusy(false); setLocating(false);
@@ -91,6 +92,13 @@ export default function TruckRoutingPage() {
           : workspaceError.code === "NO_FLEET" || workspaceError.code === "AUTH_REQUIRED"
             ? "נדרשת חברות מאומתת בצי כדי להשתמש בניווט."
             : "לא ניתן לאמת את סביבת הצי. נסה להתחבר מחדש.");
+        setLoading(false);
+        return;
+      }
+      const role = workspace.membership.role;
+      setFleetRole(role);
+      if (!["owner", "fleet_manager"].includes(role)) {
+        setMessage("ניווט משאיות זמין לבעל הצי או למנהל צי בלבד. פנה למנהל הצי לקבלת הרשאה.");
         setLoading(false);
         return;
       }
@@ -354,6 +362,7 @@ export default function TruckRoutingPage() {
   }
 
   if (loading) return <main dir="rtl" style={{ padding: 24 }}>טוען...</main>;
+  if (fleetRole && !["owner", "fleet_manager"].includes(fleetRole)) return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}><section style={{ maxWidth: 720, margin: "40px auto", background: "white", border: "1px solid #dce3ee", borderRadius: 14, padding: 24 }}><h1>אין הרשאה לניווט משאיות</h1><p>{message || "המסך זמין לבעל הצי או למנהל צי בלבד."}</p><button onClick={() => router.replace("/")} style={{ padding: "10px 16px", borderRadius: 8 }}>חזרה לסביבת הצי</button></section></main>;
 
   const selectedVehicle = vehicles.find(vehicle => vehicle.id === selectedVehicleId) || null;
   const selectedProfile = selectedVehicle ? getSavedTruckRoutingProfile(selectedVehicle) : null;

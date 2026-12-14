@@ -6,6 +6,8 @@ begin;
 \ir ../../supabase/migrations/20261130180000_prevent_vehicle_cross_workflow_conflicts.sql
 \ir ../../supabase/migrations/20261201110000_guard_vehicle_with_planned_daily_work.sql
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
+\ir ../../supabase/migrations/20261207091847_serialize_delivery_note_adjustments.sql
+\ir ../../supabase/migrations/20261207091907_persist_delivery_gps_fix_metadata.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -610,6 +612,7 @@ on conflict(fleet_id,user_id) do update set role='driver';
 do $delivery_document_test$
 declare
  f record; result jsonb; note_id uuid; note_number text; snapshot jsonb; adjustment_id uuid; rejected boolean; msg text;
+ missing_meta_shipment_id uuid; missing_meta_stop_id uuid; missing_meta_stop_line_id uuid; missing_meta_result jsonb;
 begin
  select * into f from pg_temp.shipment_test_fixture;
  perform set_config('request.jwt.claim.sub',f.driver_user_id::text,true);
@@ -648,9 +651,43 @@ begin
  end;
  if not rejected then raise exception 'A partial GPS coordinate pair was accepted'; end if;
  insert into pg_temp.shipment_test_results values('delivery proof rejects incomplete GPS coordinate pairs','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000004'::uuid,null,null,'{}'::text[],null,null,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS fix metadata cannot be supplied without coordinates%';
+ end;
+ if not rejected then raise exception 'GPS metadata without coordinates was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS fix metadata cannot be submitted without coordinates','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000005'::uuid,null,null,'{}'::text[],32.8,35.5,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,null,0);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS horizontal accuracy must be a finite positive value%';
+ end;
+ if not rejected then raise exception 'Zero GPS horizontal accuracy was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS horizontal accuracy must be positive','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000006'::uuid,null,null,'{}'::text[],32.8,35.5,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,253402300800000,5.25);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%GPS fix timestamp is outside the supported timestamp range%';
+ end;
+ if not rejected then raise exception 'Out-of-range GPS fix timestamp was accepted'; end if;
+ insert into pg_temp.shipment_test_results values('GPS fix timestamp is bounded to a representable server timestamp','PASS');
+
  result:=public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
-  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1);
+  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
  note_id:=(result->>'note_id')::uuid; note_number:=result->>'note_number';
  if note_number<>'TN-0000001' or result->>'proof_status'<>'authorized_exception' then
   raise exception 'Delivery note numbering or authorized exception state is incorrect';
@@ -659,20 +696,68 @@ begin
  if snapshot->'issuer'->>'name'<>'חברת בדיקה בע״מ'
   or snapshot->'proof'->>'gps_latitude'<>'32.812346'
   or snapshot->'proof'->>'gps_longitude'<>'35.512346'
+  or (snapshot->'proof'->>'gps_accuracy_m')::numeric<>5.25
+  or snapshot->'proof'->>'gps_evidence_status'<>'reported_unverified'
+  or snapshot->'proof'->>'gps_evidence_reason'<>'not_independently_verified'
+  or snapshot->'proof'->>'gps_fix_at' is null
+  or snapshot->'proof'->>'gps_received_at' is null
+  or abs(extract(epoch from ((snapshot->'proof'->>'gps_received_at')::timestamptz-clock_timestamp())))>60
   or snapshot->'pallet_exchange'->>'outstanding'<>'2'
   or jsonb_array_length(snapshot->'cargo_lines')<>3
   or snapshot->>'legal_notice'<>'Delivery note; not a tax invoice.' then
-  raise exception 'Delivery note snapshot is missing issuer, cargo, pallet exchange or legal disclaimer';
+  raise exception 'Delivery note snapshot assertion failed; note_number=%, issuer=%, gps_lat=%, gps_lon=%, accuracy=%, status=%, reason=%, fix_at=%, received_at=%, outstanding=%, cargo_count=%, legal_notice=%', note_number, snapshot->'issuer'->>'name', snapshot->'proof'->>'gps_latitude', snapshot->'proof'->>'gps_longitude', snapshot->'proof'->>'gps_accuracy_m', snapshot->'proof'->>'gps_evidence_status', snapshot->'proof'->>'gps_evidence_reason', snapshot->'proof'->>'gps_fix_at', snapshot->'proof'->>'gps_received_at', snapshot->'pallet_exchange'->>'outstanding', jsonb_array_length(snapshot->'cargo_lines'), snapshot->>'legal_notice';
  end if;
  insert into pg_temp.shipment_test_results values('immutable numbered delivery note snapshots include cargo and pallet exchange','PASS');
 
  result:=public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
-  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1);
+  'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,5.25);
  if result->>'note_id'<>note_id::text or result->>'note_number'<>note_number then
   raise exception 'Idempotent delivery note retry created a different document';
  end if;
  insert into pg_temp.shipment_test_results values('delivery document issuance is idempotent for repeated event keys','PASS');
+
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000002'::uuid,null,null,'{}'::text[],32.8123456,35.5123456,null,
+   'חתימת מקבל לא זמינה; אושר על ידי מנהל',10,8,1,1796601600000,6.5);
+ exception when others then get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Idempotency key was already used with different delivery data%';
+ end;
+ if not rejected then raise exception 'Reusing a delivery event key with changed GPS evidence was not rejected'; end if;
+ insert into pg_temp.shipment_test_results values('same delivery event key rejects changed GPS evidence','PASS');
+
+ -- Legacy/partial device metadata remains optional but is explicitly unverified.
+ missing_meta_shipment_id:=public.create_shipment(
+  f.fleet_id,'Synthetic GPS metadata customer','CI-GPS-MISSING','CI-GPS-MISSING',now()+interval '1 day',
+  null,null,'Missing GPS metadata fixture',
+  '[{"description":"Synthetic cargo","unit":"package","planned_quantity":1}]'::jsonb,
+  '[{"address":"Synthetic GPS metadata stop","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":1}]}]'::jsonb
+ );
+ select st.id into missing_meta_stop_id from public.shipment_stops st
+ where st.fleet_id=f.fleet_id and st.shipment_id=missing_meta_shipment_id;
+ select sl.id into missing_meta_stop_line_id from public.shipment_stop_lines sl
+ where sl.fleet_id=f.fleet_id and sl.shipment_id=missing_meta_shipment_id and sl.stop_id=missing_meta_stop_id;
+ perform public.record_shipment_stop_result(
+  f.fleet_id,missing_meta_shipment_id,missing_meta_stop_id,'13000000-0000-4000-8000-000000000007'::uuid,
+  jsonb_build_array(jsonb_build_object('stop_line_id',missing_meta_stop_line_id,'delivered_quantity',1,
+   'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0)),null
+ );
+ missing_meta_result:=public.complete_delivery_document(
+  f.fleet_id,missing_meta_shipment_id,missing_meta_stop_id,'13000000-0000-4000-8000-000000000008'::uuid,
+  null,null,'{}'::text[],32.8,35.5,null,'GPS metadata omitted in compatibility call',0,0,0
+ );
+ select document_snapshot into snapshot from public.delivery_notes
+ where id=(missing_meta_result->>'note_id')::uuid;
+ if snapshot->'proof'->>'gps_evidence_status'<>'reported_unverified'
+  or snapshot->'proof'->>'gps_evidence_reason'<>'missing_fix_metadata'
+  or snapshot->'proof'->>'gps_fix_at' is not null
+  or snapshot->'proof'->>'gps_accuracy_m' is not null
+  or snapshot->'proof'->>'gps_received_at' is null then
+  raise exception 'Missing device GPS metadata was not preserved as reported_unverified';
+ end if;
+ insert into pg_temp.shipment_test_results values('coordinates with missing device metadata remain explicitly reported_unverified','PASS');
 
  rejected:=false;
  begin
@@ -717,11 +802,16 @@ begin
 
  adjustment_id:=public.add_delivery_note_adjustment(f.fleet_id,note_id,
   '13000000-0000-4000-8000-000000000004'::uuid,'cancellation','ביטול עקב טעות בהזמנה','{}'::jsonb);
+ if public.add_delivery_note_adjustment(f.fleet_id,note_id,
+  '13000000-0000-4000-8000-000000000004'::uuid,'cancellation','ביטול עקב טעות בהזמנה','{}'::jsonb)<>adjustment_id then
+  raise exception 'Idempotent cancellation retry after terminal state returned a different record';
+ end if;
+ insert into pg_temp.shipment_test_results values('cancellation retry remains idempotent after terminal state','PASS');
  rejected:=false;
  begin
   perform public.add_delivery_note_adjustment(f.fleet_id,note_id,
    '13000000-0000-4000-8000-000000000005'::uuid,'cancellation','ניסיון ביטול כפול','{}'::jsonb);
- exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%already cancelled%'; end;
+ exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%A cancelled delivery note cannot receive further adjustments%'; end;
  if not rejected then raise exception 'A delivery note was cancelled more than once'; end if;
  insert into pg_temp.shipment_test_results values('cancellation is recorded once and the original document remains immutable','PASS');
 
@@ -731,7 +821,9 @@ begin
   or has_table_privilege('authenticated','public.delivery_note_adjustments','INSERT')
   or not has_table_privilege('authenticated','public.delivery_notes','SELECT')
   or not has_function_privilege('authenticated','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE')
-  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE') then
+  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric)','EXECUTE')
+  or not has_function_privilege('authenticated','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric,bigint,numeric)','EXECUTE')
+  or has_function_privilege('anon','public.complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,text,text,numeric,numeric,numeric,bigint,numeric)','EXECUTE') then
   raise exception 'Delivery document privileges are not safely scoped';
  end if;
  insert into pg_temp.shipment_test_results values('delivery records are read-only to browser clients and written only by scoped RPCs','PASS');

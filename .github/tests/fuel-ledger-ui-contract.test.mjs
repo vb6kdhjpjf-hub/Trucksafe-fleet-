@@ -1,0 +1,10 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFile} from "node:fs/promises";
+test("fuel page requires verified workspace and finance-manager role",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/resolveFleetWorkspace\(supabase,session\.user\.id\)/);assert.match(s,/\["owner","fleet_manager"\]/);assert.match(s,/if\(!fleet\|\|!canManage\|\|saving\)return/);});
+test("fuel UI scopes reads and inserts to active fleet and validates fields",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/\.eq\("fleet_id",id\)/);assert.match(s,/fleet_id:fleet\.id/);assert.match(s,/liters>2000/);assert.match(s,/price>100/);assert.match(s,/odometer_km:odo/);assert.doesNotMatch(s,/service_role|SUPABASE_SERVICE_ROLE/);});
+test("fuel UI does not expose receipt upload or mutation controls",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.doesNotMatch(s,/\.from\("fuel_entries"\)\.(update|delete)/);assert.doesNotMatch(s,/upload\(/);});
+
+test("dashboard exposes fuel link only to finance managers",async()=>{const s=await readFile(new URL("../../app/page.js",import.meta.url),"utf8");assert.match(s,/\[\s*"owner"\s*,\s*"fleet_manager"\s*\]\.includes\(fleet\.role\).*href="\/fuel"/);});
+
+test("datetime-local default is constructed in the browser local timezone",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/d\.setMinutes\(d\.getMinutes\(\)-d\.getTimezoneOffset\(\)\)/);assert.match(s,/occurred_at:localDateTime\(\)/);});
+
+test("save success is not reported as a failed write when refresh fails",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/הרישום נשמר, אך רענון הרשימה נכשל/);assert.match(s,/async function refresh\(\)/);});

@@ -1,13 +1,27 @@
 # TruckSafe Fleet V1 — Project Status and Roadmap
 
-Last reviewed: 2026-12-06
-Candidate branch: `test/current-candidate-auth-e2e`
+Last reviewed: 2026-12-07
+
+## Candidate update — 7 December 2026
+
+- Added a global competitor benchmark and commercial product strategy: `docs/product/global-competitive-benchmark-2026-12.md`.
+- D-1 delivery adjustment concurrency hardening passed a two-session PostgreSQL race test on disposable local Supabase in [run 47759293783](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47759293783).
+- Candidate GPS evidence work now captures device-reported fix time and accuracy, persists a server receipt time, and records every fix as `reported_unverified`. Forward migration: `20261207150000_persist_delivery_gps_fix_metadata.sql`. The SQL fixture and local migration replay include this migration; expected tracked migration count is 75.
+- No freshness/accuracy policy has been invented. Real iPhone permission/offline acceptance and a product-approved validation policy remain open.
+- Latest source update is undergoing fresh isolated CI and disposable local migration replay. Do not treat it as passed until both workflows complete successfully.
+- PR #29 remains Draft and unmerged. No hosted Test or Production schema changes, merge or deployment occurred. Truck routing remains disabled.
+
+
+Candidate review branch: `release/review-candidate-2026-12` (PR #29, Draft)
+Source candidate branch: `test/current-candidate-auth-e2e`
 Related earlier pull request: [#15](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/15) — open, Draft, not merged
 Production release: **not approved**
 
 This document is the working status record. It separates implemented software from capabilities that have not yet been proven safe or commercially authorized.
 
 ## Executive status
+
+**PR #29 review snapshot — 6 December 2026:** current head `18112a4f54c6ce172abd10e7cc3f92ae809f899c` passed all three jobs in [isolated validation run 47675821116](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47675821116): application validation/build, rollback-only Test database integration, and trusted-candidate signed Auth integration. PR [#29](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/29) remains open, mergeable, and Draft. The local migration replay [47668886401](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47668886401) validated the same application/migration candidate before the subsequent workflow-security-only changes; it replayed 73 migrations and verified the persisted Chromium trip lifecycle against disposable local Supabase. The latest head additionally tightens Test-secret exposure to the exact trusted candidate PR and adds a regression test for that gate. No hosted Test schema or Production changes, merge, or deployment occurred. This paragraph supersedes older run IDs and conflicting status statements below.
 
 TruckSafe has a substantial fleet-management application and an isolated validation baseline. The truck-routing path is deliberately gated: passing software tests or receiving a route from a mapping provider does not establish that a route is safe for a particular truck in Israel.
 
@@ -18,7 +32,7 @@ TruckSafe has a substantial fleet-management application and an isolated validat
 The candidate branch has now passed the latest complete validation and local replay workflows on commit `dccd024543b88e8e2c5854e7d0632782c3929828`:
 
 - [Isolated validation 47645874764](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874764): application validation/build, rollback-only database integration, and signed Test Auth/HTTP authorization all passed.
-- [Local migration replay 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787): schema-only baseline restore, all 72 tracked migrations, disposable local Supabase stack, production build, and real Chromium driver trip start/finish lifecycle passed with persisted state verification.
+- [Local migration replay 47645874787](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47645874787): schema-only baseline restore, all 73 tracked migrations, disposable local Supabase stack, production build, and real Chromium driver trip start/finish lifecycle passed with persisted state verification.
 - The mobile fleet-navigation regression was fixed by overriding the mobile header's prior Grid layout with a flex scroll container and keeping navigation items non-shrinking.
 
 A documentation-only follow-up commit has triggered fresh CI runs [47646754192](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754192) and [47646754253](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47646754253); at the time of this update, validation/build and rollback-only database jobs have passed, while signed Auth/HTTP and local Chromium replay jobs are still running. Do not treat those reruns as complete until GitHub reports success.

@@ -378,3 +378,19 @@ button, a { -webkit-tap-highlight-color: transparent; }
     padding-inline: 12px;
   }
 }
+
+
+/* Grouped navigation shell — first isolated UX slice */
+.drivers-header-actions{display:flex;align-items:center;gap:12px;min-width:0}
+.fleet-nav-groups{display:flex;align-items:center;gap:6px;min-width:0}
+.fleet-nav-group{position:relative}
+.fleet-nav-group>summary{list-style:none;cursor:pointer;user-select:none;border:1px solid transparent;border-radius:9px;padding:10px 12px;color:#526078;font-size:12px;font-weight:600;white-space:nowrap}
+.fleet-nav-group>summary::-webkit-details-marker{display:none}
+.fleet-nav-group>summary:after{content:"⌄";margin-right:7px;color:#8793a5}
+.fleet-nav-group[open]>summary{background:#edf3ff;border-color:#dce7ff;color:#315fbd}
+.fleet-nav-menu{position:absolute;z-index:30;top:calc(100% + 7px);right:0;min-width:190px;display:grid;gap:3px;padding:7px;background:#fff;border:1px solid #e4eaf2;border-radius:12px;box-shadow:0 12px 30px #17233818}
+.fleet-nav-menu a,.fleet-nav-coming{display:block;padding:9px 10px;border-radius:7px;text-decoration:none;color:#526078;font-size:12px;white-space:nowrap}
+.fleet-nav-menu a:hover,.fleet-nav-menu a:focus-visible{background:#f1f5fc;color:#2857bb;outline:none}
+.fleet-nav-coming{color:#9aa4b3;white-space:normal}
+@media(max-width:900px){.fleet-header{height:auto;min-height:76px;flex-wrap:wrap;gap:8px;padding-top:10px;padding-bottom:10px}.drivers-header-actions{width:100%;justify-content:space-between;flex-wrap:wrap}.fleet-nav-groups{flex:1;flex-wrap:wrap;gap:3px}.fleet-nav-group>summary{padding:8px 9px}}
+@media(max-width:520px){.fleet-nav-groups{width:100%;justify-content:space-between}.fleet-nav-group>summary{font-size:11px;padding:8px 6px}.fleet-nav-menu{min-width:165px}.drivers-header-actions{gap:7px}.logout-btn{padding:8px 10px}}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText } from "lucide-react";
+import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel } from "lucide-react";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
@@ -636,6 +636,8 @@ export default function Home() {
 
   async function signOut(){await supabase.auth.signOut();setMessage("התנתקת מהמערכת.");}
 
+  const canManageFleetVehicles = ["owner","fleet_manager"].includes(fleet?.role);
+
   if(!isSupabaseConfigured)return <main className="auth-wrap"><section className="auth-card"><Truck size={36}/><h1>TruckSafe Fleet</h1><p>החיבור למסד הנתונים עדיין לא הוגדר. יש לבדוק את משתני הסביבה ב-Vercel.</p></section></main>;
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען את סביבת TruckSafe...</section></main>;
 
@@ -681,7 +683,27 @@ export default function Home() {
   </section></main>;
 
   return <main className="fleet-home" dir="rtl">
-    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions"><a className="nav-link" href="/shipments"><FileText size={16}/> משלוחים ותעודות</a><a className="nav-link" href="/imports"><FileText size={16}/> קליטת נתונים</a><a className="nav-link" href="/daily-work"><Scale size={16}/> תוכניות עבודה</a><a className="nav-link" href="/drivers"><Users size={16}/> ניהול נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={16}/> משימות ונסיעות</a><a className="nav-link" href="/map"><Navigation size={16}/> מפת נהגים</a><a className="nav-link" href="/routing"><Route size={16}/> ניווט משאיות</a><a className="nav-link" href="/special-equipment">ציוד מיוחד ומנופים</a><a className="nav-link" href="/road-restrictions"><AlertTriangle size={16}/> מגבלות דרך</a><a className="nav-link" href="/daily-report"><ClipboardList size={16}/> דוח יומי</a><a className="nav-link" href="/history"><ClipboardList size={16}/> היסטוריית נסיעות</a><a className="nav-link" href="/reports"><BarChart3 size={16}/> דוחות נסיעות</a><a className="nav-link" href="/maintenance"><Wrench size={16}/> תחזוקת רכבים</a><a className="nav-link" href="/incidents"><AlertTriangle size={16}/> אירועי בטיחות</a><button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div></header>
+    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div><div className="drivers-header-actions">
+      {fleet.role!=="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט ראשי">
+        <details className="fleet-nav-group"><summary>בית</summary><div className="fleet-nav-menu"><a href="/">לוח הבקרה</a></div></details>
+        <details className="fleet-nav-group"><summary>עבודה</summary><div className="fleet-nav-menu">
+          <a href="/daily-work">תוכניות עבודה</a><a href="/tasks">משימות ונסיעות</a><a href="/shipments">משלוחים ותעודות</a><a href="/map">מפת נהגים</a><a href="/incidents">אירועי בטיחות</a>
+          {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
+        </div></details>
+        <details className="fleet-nav-group"><summary>צי</summary><div className="fleet-nav-menu">
+          <a href="/drivers">ניהול נהגים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
+          {["owner","fleet_manager"].includes(fleet.role)&&<a href="/imports">קליטת נתונים</a>}
+        </div></details>
+        <details className="fleet-nav-group"><summary>כסף</summary><div className="fleet-nav-menu">{["owner","fleet_manager"].includes(fleet.role)&&<a href="/fuel"><Fuel size={16}/> דלק והוצאות</a>}<span className="fleet-nav-coming">ניהול הוצאות ורווחיות — בהכנה</span></div></details>
+        <details className="fleet-nav-group"><summary>תובנות</summary><div className="fleet-nav-menu"><a href="/daily-report">דוח יומי</a><a href="/history">היסטוריית נסיעות</a><a href="/reports">דוחות נסיעות</a></div></details>
+      </nav>}
+      {fleet.role==="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט נהג">
+        <details className="fleet-nav-group"><summary>המשימה שלי</summary><div className="fleet-nav-menu"><a href="/daily-work">תוכנית העבודה שלי</a><a href="/tasks">המשימות והנסיעות שלי</a><a href="/shipments">המשלוחים שלי</a><a href="/map">המפה</a><a href="/history">היסטוריית נסיעות</a></div></details>
+        <details className="fleet-nav-group"><summary>בדיקה ודיווח</summary><div className="fleet-nav-menu"><a href="/incidents">דיווחי בטיחות</a></div></details>
+        <details className="fleet-nav-group"><summary>עזרה</summary><div className="fleet-nav-menu"><span className="fleet-nav-coming">מוקד עזרה — בהכנה</span></div></details>
+      </nav>}
+      <button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button>
+    </div></header>
     <section className="fleet-content"><div className="fleet-welcome"><div><small>סביבת ניהול פעילה</small><h2>{fleet.name}</h2><p>שלום {session.user.user_metadata?.full_name||session.user.email}</p></div><span className="role-pill">{fleet.role==="owner"?"בעלים":fleet.role}</span></div>
       {message&&<div className="auth-message">{message}</div>}
       <div className="fleet-stats"><article><Truck/><strong>{vehicles.length}</strong><span>כלי רכב בצי</span></article><article><Users/><strong>{drivers.length}</strong><span>נהגים רשומים</span></article><article><ClipboardList/><strong>{activeTasks}</strong><span>משימות פתוחות</span></article><article><Navigation/><strong>{activeTrips}</strong><span>נסיעות פעילות</span></article><article><AlertTriangle/><strong>{openIncidents}</strong><span>אירועי בטיחות פתוחים</span></article></div>
@@ -692,8 +714,8 @@ export default function Home() {
       <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>מיקומי נהגים בזמן אמת</h3><p>המיקום האחרון שנשמר בכל נסיעה פעילה</p></div><span className="role-pill">{liveLocations.length} מיקומים</span></div>
       {liveLocations.length===0?<div className="fleet-empty"><Navigation size={26}/><p>עדיין אין נקודות GPS בנסיעות הפעילות.</p><span>כדי לראות נהג כאן, יש להתחיל מעקב GPS במסך משימות ונסיעות.</span></div>:<div className="vehicle-list">{liveLocations.map(loc=><div className="vehicle-row" key={loc.id}><Navigation size={20}/><div><b>{loc.driver} · {loc.vehicle}</b><small>עודכן: {new Date(loc.recorded_at).toLocaleString("he-IL")} · {loc.speed_kmh==null?"מהירות לא זמינה":Math.round(Number(loc.speed_kmh))+" קמ״ש"}</small><small style={{color:!loc.recorded_at||Date.now()-new Date(loc.recorded_at).getTime()>10*60*1000?"#b42318":Date.now()-new Date(loc.recorded_at).getTime()>2*60*1000?"#a15c00":"#16803c",fontWeight:600}}>{!loc.recorded_at?"זמן עדכון לא ידוע":Date.now()-new Date(loc.recorded_at).getTime()>10*60*1000?"המיקום לא עודכן מעל 10 דקות":Date.now()-new Date(loc.recorded_at).getTime()>2*60*1000?"המיקום מתעכב — מעל 2 דקות":"מיקום מעודכן"}</small><small>{Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)}</small></div><a className="nav-link" target="_blank" rel="noreferrer" href={"https://www.google.com/maps?q="+loc.latitude+","+loc.longitude}>פתיחה במפה</a></div>)}</div>}
       </section>
-      <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>כלי הרכב שלי</h3><p>נתונים שנשמרים במסד הנתונים של הצי</p></div><button className="primary-btn" onClick={()=>setShowVehicle(!showVehicle)}><Plus size={16}/> הוספת רכב</button></div>
-      {showVehicle&&<form className="vehicle-form" onSubmit={addVehicle}>
+      <section className="fleet-panel"><div className="fleet-panel-head"><div><h3>כלי הרכב שלי</h3><p>נתונים שנשמרים במסד הנתונים של הצי</p></div>{canManageFleetVehicles&&<button className="primary-btn" onClick={()=>setShowVehicle(!showVehicle)}><Plus size={16}/> הוספת רכב</button>}</div>
+      {showVehicle&&canManageFleetVehicles&&<form className="vehicle-form" onSubmit={addVehicle}>
         <label>מספר רישוי<input required value={registration} onChange={e=>setRegistration(e.target.value)} placeholder="12-345-67"/></label>
         <label>סוג רכב<select value={vehicleType} onChange={e=>setVehicleType(e.target.value)}><option>משאית</option><option>גורר</option><option>נגרר</option><option>מסחרית</option><option>רכב אחר</option></select></label>
         <label>סיווג מרכב<select value={bodyType} onChange={e=>setBodyType(e.target.value)}><option value="rigid_truck">משאית קשיחה</option><option value="tractor_unit">ראש גורר</option><option value="semi_trailer">סמי־טריילר</option><option value="full_trailer">משאית עם גרור</option><option value="articulated_crane">משאית מנוף זרוע מפרקית</option><option value="telescopic_crane">משאית מנוף טלסקופי</option><option value="loader_crane">משאית מנוף העמסה</option><option value="heavy_lift_crane">משאית מנוף כבד</option><option value="mobile_crane">עגורן נייד</option><option value="aerial_platform">משאית סל / במת הרמה</option><option value="recovery_crane">רכב חילוץ עם מנוף</option><option value="concrete_mixer">מערבל בטון</option><option value="concrete_pump">משאבת בטון</option><option value="tipper">משאית רכינה</option><option value="tanker">מכלית</option><option value="refrigerated">משאית קירור</option><option value="car_carrier">מובילית</option><option value="low_loader">מוביל חריג / low-loader</option><option value="other_special">רכב כבד מיוחד – אחר</option></select></label>

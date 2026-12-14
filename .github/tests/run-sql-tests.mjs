@@ -126,7 +126,9 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
     const [localPart, domain] = row.email.split("@");
     if (!localPart || !domain) throw new Error("Invalid email in SQL fixture definition.");
     const email = `${localPart}-${randomUUID()}@${domain}`;
-    const password = randomBytes(36).toString("base64url");
+    // Supabase Test Auth may enforce mixed-case and numeric password requirements.
+    // Keep the credential disposable/random while satisfying all common policies.
+    const password = `${randomBytes(36).toString("base64url")}aA1!`;
     const { data } = await createDisposableAuthUser(admin, {
       email,
       password,

@@ -56,6 +56,29 @@ test("never maps user IDs, fleet IDs, verification flags or document paths", () 
   assert.deepEqual(result.missingRequiredFields, ["registration_number"]);
 });
 
+test("rejects malformed parsed rows and mapping containers without throwing", () => {
+  assert.equal(validateEnterpriseImportRows({ ok: true, headers: ["name"], rows: [{ rowNumber: 1 }] }, "drivers", { full_name: 0 }).error, "invalid_parsed_file");
+  assert.equal(validateEnterpriseImportRows({ ok: true, headers: ["name"], rows: [{ rowNumber: 0, values: ["Dana"] }] }, "drivers", { full_name: 0 }).error, "invalid_parsed_file");
+  assert.equal(validateEnterpriseImportRows({ ok: true, headers: ["name"], rows: [{ rowNumber: 1, values: [null] }] }, "drivers", { full_name: 0 }).error, "invalid_parsed_file");
+  assert.equal(validateEnterpriseImportRows({ ok: true, headers: ["name"], rows: [] }, "drivers", { fields: [] }).error, "invalid_mapping");
+  assert.equal(validateEnterpriseImportRows({ ok: true, headers: [], rows: [] }, "drivers", { full_name: 0 }).error, "invalid_parsed_file");
+});
+
+test("rejects duplicate or blank parsed headers and non-monotonic row numbers", () => {
+  const duplicateHeaders = { ok: true, headers: ["Name", " name "], rows: [] };
+  const blankHeader = { ok: true, headers: ["   "], rows: [] };
+  const repeatedRows = { ok: true, headers: ["name"], rows: [
+    { rowNumber: 2, values: ["Dana"], error: null },
+    { rowNumber: 2, values: ["Ari"], error: null }
+  ] };
+  const malformedError = { ok: true, headers: ["name"], rows: [
+    { rowNumber: 2, values: ["Dana"], error: { code: "bad" } }
+  ] };
+  for (const parsed of [duplicateHeaders, blankHeader, repeatedRows, malformedError]) {
+    assert.equal(validateEnterpriseImportRows(parsed, "drivers", { full_name: 0 }).error, "invalid_parsed_file");
+  }
+});
+
 test("rejects reused source columns and unsupported targets", () => {
   const parsed = parseEnterpriseCsv("name,phone\nDana,0501");
   assert.equal(validateEnterpriseImportRows(parsed, "drivers", { full_name: 0, phone: 0 }).error, "mapping_source_reused");

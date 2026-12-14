@@ -56,7 +56,7 @@ test("visible demo events reject inconsistent trust labels, timestamps, confiden
   const now = 1_800_000_000_000;
   const base = getDemoRoadEvents(now)[0];
   const invalidEvents = [
-    { ...base, verification_state: "unverified" },
+    { ...base, state: "verified", verification_state: "unverified" },
     { ...base, state: "corroborating", verification_state: "authoritative" },
     { ...base, observed_at: new Date(now + 60_000).toISOString() },
     { ...base, expires_at: new Date(now - 1).toISOString() },
@@ -68,6 +68,13 @@ test("visible demo events reject inconsistent trust labels, timestamps, confiden
   for (const event of invalidEvents) {
     assert.equal(getVisibleDemoRoadEvents([event], now).length, 0);
   }
+});
+
+test("synthetic demo fixtures never carry verified or authoritative semantics", () => {
+  const events = getDemoRoadEvents(1_800_000_000_000);
+  assert.ok(events.every(event => event.state !== "verified"));
+  assert.ok(events.every(event => !["authoritative", "corroborated"].includes(event.verification_state)));
+  assert.ok(events.every(event => event.verification_state === "unverified"));
 });
 
 test("demo confidence follows the canonical integer percentage scale", () => {
