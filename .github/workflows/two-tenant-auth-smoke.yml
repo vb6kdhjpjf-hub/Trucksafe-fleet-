@@ -1,0 +1,44 @@
+name: Two-tenant signed JWT smoke test
+
+on:
+  push:
+    branches:
+      - test/two-tenant-auth-smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: truckSafe-two-tenant-auth-smoke
+  cancel-in-progress: false
+
+jobs:
+  signed-jwt-rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check dedicated Test credentials
+        id: secrets
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Dedicated Test Auth secrets are not configured; signed-JWT test cannot run."
+            exit 1
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run two-tenant signed-JWT RLS test
+        run: node .github/tests/two-tenant-signed-jwt-smoke.mjs
+      - name: Retry cleanup of exact marked Test fixtures
+        if: always() && steps.secrets.outputs.available == 'true'
+        run: node .github/tests/two-tenant-signed-jwt-smoke.mjs --cleanup-only
