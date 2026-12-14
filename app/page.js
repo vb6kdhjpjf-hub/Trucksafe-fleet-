@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText } from "lucide-react";
+import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel } from "lucide-react";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
@@ -694,7 +694,7 @@ export default function Home() {
           <a href="/drivers">ניהול נהגים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
           {["owner","fleet_manager"].includes(fleet.role)&&<a href="/imports">קליטת נתונים</a>}
         </div></details>
-        <details className="fleet-nav-group"><summary>כסף</summary><div className="fleet-nav-menu"><span className="fleet-nav-coming">ניהול הוצאות ורווחיות — בהכנה</span></div></details>
+        <details className="fleet-nav-group"><summary>כסף</summary><div className="fleet-nav-menu">{["owner","fleet_manager"].includes(fleet.role)&&<a href="/fuel"><Fuel size={16}/> דלק והוצאות</a>}<span className="fleet-nav-coming">ניהול הוצאות ורווחיות — בהכנה</span></div></details>
         <details className="fleet-nav-group"><summary>תובנות</summary><div className="fleet-nav-menu"><a href="/daily-report">דוח יומי</a><a href="/history">היסטוריית נסיעות</a><a href="/reports">דוחות נסיעות</a></div></details>
       </nav>}
       {fleet.role==="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט נהג">
