@@ -15,7 +15,7 @@ test("reference import tables enable RLS and owner-read policies for safe metada
   assert.doesNotMatch(sql, /create policy enterprise_import_staging_/i, "staging is intentionally not client-readable");
   assert.match(sql, /grant select[\s\S]*?to authenticated/i);
   assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
-  const authenticatedGrants = [...sql.matchAll(/grant\\s+([^;]+?)\\s+to\\s+authenticated\\s*;/gi)].map((m) => m[1]);
+  const authenticatedGrants = [...sql.matchAll(/grant\s+([^;]+?)\s+to\s+authenticated\s*;/gi)].map((m) => m[1]);
   assert.ok(authenticatedGrants.length > 0, "authenticated grants are explicit");
   assert.doesNotMatch(authenticatedGrants.join(";"), /enterprise_import_staging/i, "no client grant for staging");
 });
