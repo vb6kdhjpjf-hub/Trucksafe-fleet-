@@ -696,9 +696,38 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     await loginPage.getByLabel("כתובת אימייל").waitFor({ state: "visible", timeout: 20000 });
     await loginPage.getByLabel("כתובת אימייל").fill(email);
     await loginPage.getByLabel("סיסמה", { exact: true }).fill(newPassword);
+    const loginDiagnostics = [];
+    loginPage.on("pageerror", error => loginDiagnostics.push("pageerror: " + error.message));
+    loginPage.on("console", message => {
+      if (message.type() === "error") loginDiagnostics.push("console: " + message.text());
+    });
+    loginPage.on("requestfailed", request => {
+      loginDiagnostics.push("requestfailed: " + request.method() + " " +
+        request.url().slice(0, 180) + " :: " + (request.failure()?.errorText || "unknown"));
+    });
+    loginPage.on("response", response => {
+      if (response.status() >= 400) loginDiagnostics.push("http " + response.status() + ": " + response.url().slice(0, 180));
+    });
     await loginPage.getByRole("button", { name: "התחברות" }).click();
-    await loginPage.getByRole("heading", { name: "לא נמצא ארגון בחשבון" })
-      .waitFor({ state: "visible", timeout: 20000 });
+    try {
+      await loginPage.getByRole("heading", { name: "לא נמצא ארגון בחשבון" })
+        .waitFor({ state: "visible", timeout: 20000 });
+    } catch (error) {
+      const snapshot = await loginPage.evaluate(() => ({
+        url: location.href,
+        title: document.title,
+        readyState: document.readyState,
+        body: (document.body?.innerText || "").slice(0, 1800),
+        headings: Array.from(document.querySelectorAll("h1,h2,h3")).map(node => node.innerText).slice(0, 20),
+        authForms: Array.from(document.forms).map(form => form.className),
+        authInputCount: document.querySelectorAll('input[type="email"],input[type="password"]').length,
+        authStorageKeys: Object.keys(localStorage).filter(key => key.includes("auth-token"))
+      }));
+      throw new Error("Clean-context sign-in did not reach the expected no-fleet workspace state. " +
+        "Browser snapshot: " + JSON.stringify(snapshot) +
+        " | Diagnostics: " + loginDiagnostics.slice(-30).join(" || ") +
+        " | Wait error: " + error.message);
+    }
     await loginContext.close();
     process.stdout.write("Password recovery browser E2E passed: UI request/current-origin redirect, invalid token rejection, valid recovery, password update, and clean-context sign-in.\\n");
   } finally {
