@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel } from "lucide-react";
+import TurnstileCaptcha from "../components/TurnstileCaptcha";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
@@ -25,6 +26,8 @@ export default function Home() {
   const [name,setName]=useState("");
   const [fleetName,setFleetName]=useState("");
   const [message,setMessage]=useState("");
+  const [captchaToken,setCaptchaToken]=useState("");
+  const captchaRef=useRef(null);
   const [vehicles,setVehicles]=useState([]);
   const [registrationSchemaReady,setRegistrationSchemaReady]=useState(false);
   const [registrationUploadBusy,setRegistrationUploadBusy]=useState("");
@@ -291,15 +294,22 @@ export default function Home() {
     return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
   },[]);
 
+  function resetCaptcha(){
+    setCaptchaToken("");
+    try { captchaRef.current?.reset(); } catch {}
+  }
+
   async function authenticate(e){
     e.preventDefault();
+    if(!captchaToken){setMessage("יש להשלים תחילה את אימות האבטחה.");return;}
+    const verifiedCaptchaToken=captchaToken;
     setBusy(true);
     setMessage("");
     try {
       const cleanEmail=email.trim().toLowerCase();
       const result=mode==="signup"
-        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/"}})
-        : await supabase.auth.signInWithPassword({email:cleanEmail,password});
+        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/",captchaToken:verifiedCaptchaToken}})
+        : await supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}});
       if(result.error){
         const msg=result.error.message||"Unknown authentication error";
         const lower=msg.toLowerCase();
@@ -325,20 +335,23 @@ export default function Home() {
     } catch(error) {
       setMessage("לא הצלחנו להשלים את ההתחברות. בדוק את החיבור לאינטרנט ונסה שוב. פירוט: "+(error?.message||"שגיאה לא ידועה"));
     } finally {
+      resetCaptcha();
       setBusy(false);
     }
   }
 
   async function sendPasswordReset(){
     if(!email.trim()){setMessage("יש להזין תחילה את כתובת המייל.");return;}
+    if(!captchaToken){setMessage("יש להשלים תחילה את אימות האבטחה.");return;}
+    const verifiedCaptchaToken=captchaToken;
     setBusy(true);setMessage("");
     try {
-      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1"});
+      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1",captchaToken:verifiedCaptchaToken});
       if(error)setMessage("לא הצלחנו לשלוח קישור לאיפוס סיסמה: "+error.message);
       else setMessage("אם קיימת כתובת כזו במערכת, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.");
     } catch(error) {
       setMessage("שליחת קישור האיפוס נכשלה: "+(error?.message||"שגיאה לא ידועה"));
-    } finally {setBusy(false);}
+    } finally {resetCaptcha();setBusy(false);}
   }
 
   async function saveNewPassword(e){
@@ -660,7 +673,8 @@ export default function Home() {
       <label>סיסמה<input type="password" minLength={6} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="לפחות 6 תווים"/></label>
       <button type="submit" className="primary-btn" disabled={busy}>{busy?"נא להמתין...":mode==="login"?"התחברות":"יצירת חשבון"}</button>
     </form>
-    <button className="auth-switch" onClick={()=>{setMode(mode==="login"?"signup":"login");setMessage("");}}>{mode==="login"?"אין לך חשבון? יצירת חשבון":"כבר יש לך חשבון? התחברות"}</button>
+    <TurnstileCaptcha ref={captchaRef} onToken={setCaptchaToken}/>
+    <button className="auth-switch" onClick={()=>{resetCaptcha();setMode(mode==="login"?"signup":"login");setMessage("");}} >{mode==="login"?"אין לך חשבון? יצירת חשבון":"כבר יש לך חשבון? התחברות"}</button>
     {mode==="login"&&<button type="button" className="auth-switch" disabled={busy} onClick={sendPasswordReset}>שכחתי סיסמה – שליחת קישור לאיפוס</button>}
     {message&&<div className="auth-message">{message}</div>}
     <small className="secure-note"><ShieldCheck size={14}/> החיבור מאובטח באמצעות Supabase</small>
