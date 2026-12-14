@@ -6,3 +6,5 @@ test("fuel UI does not expose receipt upload or mutation controls",async()=>{con
 test("dashboard exposes fuel link only to finance managers",async()=>{const s=await readFile(new URL("../../app/page.js",import.meta.url),"utf8");assert.match(s,/\[\s*"owner"\s*,\s*"fleet_manager"\s*\]\.includes\(fleet\.role\).*href="\/fuel"/);});
 
 test("datetime-local default is constructed in the browser local timezone",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/d\.setMinutes\(d\.getMinutes\(\)-d\.getTimezoneOffset\(\)\)/);assert.match(s,/occurred_at:localDateTime\(\)/);});
+
+test("save success is not reported as a failed write when refresh fails",async()=>{const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");assert.match(s,/הרישום נשמר, אך רענון הרשימה נכשל/);assert.match(s,/async function refresh\(\)/);});
