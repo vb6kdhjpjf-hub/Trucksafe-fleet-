@@ -20,6 +20,6 @@ test("sign-in, sign-up, and password reset pass the fresh CAPTCHA token to Supab
   assert.match(page, /signInWithPassword\([\s\S]*?captchaToken:verifiedCaptchaToken/);
   assert.match(page, /resetPasswordForEmail\([\s\S]*?captchaToken:verifiedCaptchaToken/);
   assert.match(page, /if\(!captchaToken\)\{setMessage/);
-  assert.match(page, /<TurnstileCaptcha ref=\{captchaRef\} onToken=\{setCaptchaToken\} \/>/);
+  assert.match(page, /<TurnstileCaptcha ref=\{captchaRef\} onToken=\{setCaptchaToken\}\s*\/>/);
   assert.match(page, /finally\s*\{\s*resetCaptcha\(\);/);
 });
