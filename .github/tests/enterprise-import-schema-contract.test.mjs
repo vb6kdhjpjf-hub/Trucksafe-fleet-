@@ -35,3 +35,32 @@ test("dataset-bound files constrain dataset, fleet and job while permitting job-
   assert.match(block, /dataset_id uuid,/i);
   assert.match(block, /foreign key \(dataset_id, fleet_id, job_id\)[\s\S]*?references public\.enterprise_import_datasets\(id, fleet_id, job_id\)/i);
 });
+
+const deployedMigration = readFileSync(new URL("../../supabase/migrations/20261214061200_enterprise_import_foundation_test_only.sql", import.meta.url), "utf8");
+const fkIndexMigration = readFileSync(new URL("../../supabase/migrations/20261214061400_enterprise_import_fk_indexes_test_only.sql", import.meta.url), "utf8");
+
+test("Test rollout migration is fail-closed for staging and client writes", () => {
+  for (const table of tables) {
+    assert.match(deployedMigration, new RegExp("alter table public\\." + table + " enable row level security", "i"));
+  }
+  assert.doesNotMatch(deployedMigration, /create policy enterprise_import_staging_/i);
+  assert.match(deployedMigration, /revoke all privileges[\\s\\S]*?from public,anon,authenticated/i);
+  assert.match(deployedMigration, /grant select on public\\.enterprise_import_jobs,[\\s\\S]*?enterprise_import_audit_events to authenticated/i);
+  assert.doesNotMatch(deployedMigration, /grant select[\\s\\S]*?enterprise_import_staging[\\s\\S]*?to authenticated/i);
+  assert.doesNotMatch(deployedMigration, /grant (?:insert|update|delete|all)[\\s\\S]*?to authenticated/i);
+});
+
+test("Test rollout includes explicit indexes for its foreign-key relationships", () => {
+  for (const index of [
+    "enterprise_import_jobs_created_by_idx",
+    "enterprise_import_jobs_approved_by_idx",
+    "enterprise_import_datasets_job_fk_idx",
+    "enterprise_import_files_job_fk_idx",
+    "enterprise_import_files_dataset_fk_idx",
+    "enterprise_import_files_created_by_idx",
+    "enterprise_import_staging_job_fk_idx",
+    "enterprise_import_staging_dataset_fk_idx",
+    "enterprise_import_audit_job_fk_idx",
+    "enterprise_import_audit_actor_idx"
+  ]) assert.ok(fkIndexMigration.includes("create index " + index), index);
+});
