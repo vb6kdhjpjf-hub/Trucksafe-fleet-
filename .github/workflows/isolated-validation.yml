@@ -163,7 +163,8 @@ jobs:
       SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
       SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
       SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
-      SUPABASE_TEST_TURNSTILE_SITE_KEY: ${{ secrets.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -198,7 +199,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
           SUPABASE_TEST_SERVICE_ROLE_KEY: ""
           HERE_API_KEY: ""
           PTV_API_KEY: ""
