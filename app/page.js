@@ -18,6 +18,12 @@ export default function Home() {
   const authUserIdRef=useRef(null);
   const [busy,setBusy]=useState(false);
   const [mode,setMode]=useState("login");
+  const [captchaToken,setCaptchaToken]=useState("");
+  const [captchaError,setCaptchaError]=useState("");
+  const captchaContainerRef=useRef(null);
+  const captchaWidgetIdRef=useRef(null);
+  const turnstileSiteKey=process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY||"";
+  const captchaRequired=process.env.NEXT_PUBLIC_TURNSTILE_REQUIRED==="true";
   const [email,setEmail]=useState("");
   const [password,setPassword]=useState("");
   const [newPassword,setNewPassword]=useState("");
@@ -175,6 +181,56 @@ export default function Home() {
     setLiveLocations(points.filter(Boolean));
   }
 
+
+  useEffect(()=>{
+    if(session||recoveryMode)return;
+    if(!turnstileSiteKey){
+      if(captchaRequired)setCaptchaError("אימות האבטחה אינו מוגדר בסביבת הבדיקה. לא ניתן להתחבר כרגע.");
+      return;
+    }
+    let active=true;
+    const renderWidget=()=>{
+      if(!active||!window.turnstile||!captchaContainerRef.current)return;
+      if(captchaWidgetIdRef.current!==null){
+        window.turnstile.remove(captchaWidgetIdRef.current);
+        captchaWidgetIdRef.current=null;
+      }
+      captchaWidgetIdRef.current=window.turnstile.render(captchaContainerRef.current,{
+        sitekey:turnstileSiteKey,
+        theme:"auto",
+        callback:(token)=>{if(active){setCaptchaToken(token);setCaptchaError("");}},
+        "expired-callback":()=>{if(active){setCaptchaToken("");setCaptchaError("פג תוקף בדיקת האבטחה. יש להשלים אותה שוב.");}},
+        "error-callback":()=>{if(active){setCaptchaToken("");setCaptchaError("בדיקת האבטחה נכשלה. רענן את האתגר ונסה שוב.");}}
+      });
+    };
+    let script=document.querySelector("script[data-trucksafe-turnstile]");
+    const onLoad=()=>renderWidget();
+    const onError=()=>{if(active)setCaptchaError("לא ניתן לטעון את בדיקת האבטחה. בדוק את החיבור ונסה שוב.");};
+    if(window.turnstile)renderWidget();
+    else {
+      if(!script){
+        script=document.createElement("script");
+        script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async=true;
+        script.defer=true;
+        script.dataset.trucksafeTurnstile="true";
+        script.addEventListener("load",onLoad,{once:true});
+        script.addEventListener("error",onError,{once:true});
+        document.head.appendChild(script);
+      } else {
+        script.addEventListener("load",onLoad,{once:true});
+        script.addEventListener("error",onError,{once:true});
+      }
+    }
+    return ()=>{
+      active=false;
+      if(captchaWidgetIdRef.current!==null&&window.turnstile){
+        window.turnstile.remove(captchaWidgetIdRef.current);
+        captchaWidgetIdRef.current=null;
+      }
+    };
+  },[session,recoveryMode,mode,turnstileSiteKey,captchaRequired]);
+
   useEffect(()=>{
     if(!session||!fleet?.id) return;
     refreshLiveLocations();
@@ -291,15 +347,28 @@ export default function Home() {
     return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
   },[]);
 
+
+  function resetCaptcha(){
+    setCaptchaToken("");
+    if(captchaWidgetIdRef.current!==null&&window.turnstile){
+      window.turnstile.reset(captchaWidgetIdRef.current);
+    }
+  }
+
   async function authenticate(e){
     e.preventDefault();
+    if(captchaRequired&&(!turnstileSiteKey||!captchaToken)){
+      setMessage("יש להשלים את בדיקת האבטחה לפני ההתחברות.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
       const cleanEmail=email.trim().toLowerCase();
+      const captchaOptions=captchaToken?{captchaToken}:{};
       const result=mode==="signup"
-        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/"}})
-        : await supabase.auth.signInWithPassword({email:cleanEmail,password});
+        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/",...captchaOptions}})
+        : await supabase.auth.signInWithPassword({email:cleanEmail,password,options:captchaOptions});
       if(result.error){
         const msg=result.error.message||"Unknown authentication error";
         const lower=msg.toLowerCase();
@@ -325,20 +394,23 @@ export default function Home() {
     } catch(error) {
       setMessage("לא הצלחנו להשלים את ההתחברות. בדוק את החיבור לאינטרנט ונסה שוב. פירוט: "+(error?.message||"שגיאה לא ידועה"));
     } finally {
+      resetCaptcha();
       setBusy(false);
     }
   }
 
   async function sendPasswordReset(){
     if(!email.trim()){setMessage("יש להזין תחילה את כתובת המייל.");return;}
+    if(captchaRequired&&(!turnstileSiteKey||!captchaToken)){setMessage("יש להשלים את בדיקת האבטחה לפני שליחת קישור האיפוס.");return;}
     setBusy(true);setMessage("");
     try {
-      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1"});
+      const captchaOptions=captchaToken?{captchaToken}:{};
+      const {error}=await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(),{redirectTo:window.location.origin+"/?reset=1",...captchaOptions});
       if(error)setMessage("לא הצלחנו לשלוח קישור לאיפוס סיסמה: "+error.message);
       else setMessage("אם קיימת כתובת כזו במערכת, נשלח אליה קישור לאיפוס סיסמה. בדוק גם בתיקיית הספאם.");
     } catch(error) {
       setMessage("שליחת קישור האיפוס נכשלה: "+(error?.message||"שגיאה לא ידועה"));
-    } finally {setBusy(false);}
+    } finally {resetCaptcha();setBusy(false);}
   }
 
   async function saveNewPassword(e){
@@ -658,10 +730,12 @@ export default function Home() {
       {mode==="signup"&&<label>שם מלא<input required value={name} onChange={e=>setName(e.target.value)} placeholder="השם שלך"/></label>}
       <label>כתובת אימייל<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label>
       <label>סיסמה<input type="password" minLength={6} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="לפחות 6 תווים"/></label>
-      <button type="submit" className="primary-btn" disabled={busy}>{busy?"נא להמתין...":mode==="login"?"התחברות":"יצירת חשבון"}</button>
+      {turnstileSiteKey&&<div ref={captchaContainerRef} className="turnstile-widget" aria-label="בדיקת אבטחה"/>}
+      {captchaError&&<div className="auth-message" role="alert">{captchaError}</div>}
+      <button type="submit" className="primary-btn" disabled={busy||(captchaRequired&&!captchaToken)}>{busy?"נא להמתין...":mode==="login"?"התחברות":"יצירת חשבון"}</button>
     </form>
     <button className="auth-switch" onClick={()=>{setMode(mode==="login"?"signup":"login");setMessage("");}}>{mode==="login"?"אין לך חשבון? יצירת חשבון":"כבר יש לך חשבון? התחברות"}</button>
-    {mode==="login"&&<button type="button" className="auth-switch" disabled={busy} onClick={sendPasswordReset}>שכחתי סיסמה – שליחת קישור לאיפוס</button>}
+    {mode==="login"&&<button type="button" className="auth-switch" disabled={busy||(captchaRequired&&!captchaToken)} onClick={sendPasswordReset}>שכחתי סיסמה – שליחת קישור לאיפוס</button>}
     {message&&<div className="auth-message">{message}</div>}
     <small className="secure-note"><ShieldCheck size={14}/> החיבור מאובטח באמצעות Supabase</small>
   </section></main>;
