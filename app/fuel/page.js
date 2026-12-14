@@ -10,7 +10,8 @@ const managers=["owner","fleet_manager"];
 const money=n=>Number(n||0).toLocaleString("he-IL",{style:"currency",currency:"ILS"});
 export default function FuelPage(){
  const router=useRouter(); const [fleet,setFleet]=useState(null),[vehicles,setVehicles]=useState([]),[drivers,setDrivers]=useState([]),[rows,setRows]=useState([]),[form,setForm]=useState(blank),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[show,setShow]=useState(false),[message,setMessage]=useState("");
- const authUserIdRef=useRef(null);\n const canManage=managers.includes(fleet?.role);
+ const authUserIdRef=useRef(null);
+ const canManage=managers.includes(fleet?.role);
  const load=useCallback(async(id)=>{
   const [v,d,f]=await Promise.all([
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number"),
