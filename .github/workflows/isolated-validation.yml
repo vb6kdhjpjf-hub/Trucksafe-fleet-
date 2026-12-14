@@ -9,6 +9,7 @@ on:
       - fix/physical-clearance-routing-gate
       - chore/reproducible-supabase-local-env
       - release/review-candidate-2026-12
+      - product/profit-os-blueprint-2026-12
   pull_request:
     branches:
       - main
@@ -143,7 +144,8 @@ jobs:
         github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
         github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
         github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
-        github.ref == 'refs/heads/release/review-candidate-2026-12')) ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
@@ -161,6 +163,7 @@ jobs:
       SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
       SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
       SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: ${{ secrets.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -169,7 +172,7 @@ jobs:
         shell: bash
         run: |
           set +x
-          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
             echo "available=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
           else
