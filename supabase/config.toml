@@ -1,0 +1,7 @@
+# Local-only identifier; this is not a hosted Supabase project reference.
+project_id = "trucksafe-fleet-local"
+
+[db]
+port = 55432
+shadow_port = 55430
+major_version = 17
