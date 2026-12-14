@@ -1,0 +1,11 @@
+-- Test-only FK covering indexes for enterprise import foundation.
+create index enterprise_import_jobs_created_by_idx on public.enterprise_import_jobs(created_by);
+create index enterprise_import_jobs_approved_by_idx on public.enterprise_import_jobs(approved_by);
+create index enterprise_import_datasets_job_fk_idx on public.enterprise_import_datasets(job_id,fleet_id);
+create index enterprise_import_files_job_fk_idx on public.enterprise_import_files(job_id,fleet_id);
+create index enterprise_import_files_dataset_fk_idx on public.enterprise_import_files(dataset_id,fleet_id,job_id);
+create index enterprise_import_files_created_by_idx on public.enterprise_import_files(created_by);
+create index enterprise_import_staging_job_fk_idx on public.enterprise_import_staging(job_id,fleet_id);
+create index enterprise_import_staging_dataset_fk_idx on public.enterprise_import_staging(dataset_id,fleet_id,job_id);
+create index enterprise_import_audit_job_fk_idx on public.enterprise_import_audit_events(job_id,fleet_id);
+create index enterprise_import_audit_actor_idx on public.enterprise_import_audit_events(actor_id);
