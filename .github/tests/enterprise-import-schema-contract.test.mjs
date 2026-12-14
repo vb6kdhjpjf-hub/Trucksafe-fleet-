@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const sql = readFileSync(new URL("../../docs/product/sql/enterprise-import-schema-proposal.sql", import.meta.url), "utf8");
 const tables = ["enterprise_import_jobs","enterprise_import_datasets","enterprise_import_files","enterprise_import_staging","enterprise_import_audit_events"];
+const clientReadableTables = ["enterprise_import_jobs","enterprise_import_datasets","enterprise_import_files","enterprise_import_audit_events"];
 
 test("proposed import tables enable RLS and owner-read policies", () => {
   for (const table of tables) {
