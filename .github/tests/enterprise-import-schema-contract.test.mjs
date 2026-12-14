@@ -49,7 +49,7 @@ test("Test rollout migration is fail-closed for staging and client writes", () =
   }
   assert.doesNotMatch(deployedMigration, /create policy enterprise_import_staging_/i);
   assert.match(deployedMigration, /revoke all privileges[\s\S]*?from public,anon,authenticated/i);
-  assert.match(deployedMigration, /grant select on public\\.enterprise_import_jobs,[\s\S]*?enterprise_import_audit_events to authenticated/i);
+  assert.match(deployedMigration, /grant select on public\.enterprise_import_jobs,[\s\S]*?enterprise_import_audit_events to authenticated/i);
   assert.doesNotMatch(deployedMigration, /grant select[\s\S]*?enterprise_import_staging[\s\S]*?to authenticated/i);
   assert.doesNotMatch(deployedMigration, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
 });
