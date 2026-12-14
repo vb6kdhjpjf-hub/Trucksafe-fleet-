@@ -198,6 +198,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
           SUPABASE_TEST_SERVICE_ROLE_KEY: ""
           HERE_API_KEY: ""
           PTV_API_KEY: ""
