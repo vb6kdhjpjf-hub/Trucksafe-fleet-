@@ -281,11 +281,21 @@ async function createFixtureUser(admin, email, password) {
   return data.user;
 }
 
+async function waitForTestTurnstileToken(page, role) {
+  await page.waitForFunction(() => {
+    const field = document.querySelector('[name="cf-turnstile-response"]');
+    return field && field.value === "XXXX.DUMMY.TOKEN.XXXX";
+  }, null, { timeout: 20000 }).catch(() => {
+    throw new Error(role + " browser did not receive the expected Cloudflare Turnstile test token.");
+  });
+}
+
 async function signInFixtureUser(url, anonKey, user, password) {
   const client = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
-  const { data, error } = await client.auth.signInWithPassword({ email: user.email, password });
+  // Cloudflare's documented always-pass Turnstile test token; this runner targets only the isolated Test Auth project.
+  const { data, error } = await client.auth.signInWithPassword({ email: user.email, password, options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" } });
   if (error || !data?.session?.access_token) {
     throw new Error("Disposable Test user could not obtain a signed Supabase Auth session.");
   }
@@ -612,6 +622,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     const emailInput = requestPage.getByLabel("כתובת אימייל");
     await emailInput.waitFor({ state: "visible", timeout: 20000 });
     await emailInput.fill(email);
+    await waitForTestTurnstileToken(requestPage, "Password recovery");
     await requestPage.getByRole("button", { name: /שכחתי סיסמה/ }).click();
     await requestPage.getByText(/נשלח אליה קישור לאיפוס סיסמה/).waitFor({ state: "visible", timeout: 10000 });
     assert.equal(recoveryRequests, 1, "The UI must issue exactly one password-recovery request.");
@@ -696,6 +707,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     await loginPage.getByLabel("כתובת אימייל").waitFor({ state: "visible", timeout: 20000 });
     await loginPage.getByLabel("כתובת אימייל").fill(email);
     await loginPage.getByLabel("סיסמה", { exact: true }).fill(newPassword);
+    await waitForTestTurnstileToken(loginPage, "Recovered-password sign-in");
     const loginDiagnostics = [];
     loginPage.on("pageerror", error => loginDiagnostics.push("pageerror: " + error.message));
     loginPage.on("console", message => {
@@ -789,6 +801,7 @@ async function assertBrowserWorkspaceAccess({
       });
       await emailInput.fill(fixture.user.email);
       await passwordInput.fill(fixture.password);
+      await waitForTestTurnstileToken(page, role);
       await page.locator('form.auth-form button[type="submit"]').click();
       return { context, page };
     }
