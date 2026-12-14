@@ -1,5 +1,5 @@
 -- TruckSafe Enterprise Import schema proposal.
--- REVIEW ONLY: not a hosted migration. Requires baseline reconciliation and security review.
+-- Reference design. The hardened Test-only rollout is recorded in docs/security-and-data/ENTERPRISE-IMPORT-TEST-ROLLOUT-2026-12-14.md.
 -- No direct authenticated INSERT/UPDATE/DELETE grants are intentionally provided.
 -- Controlled writes must be implemented through reviewed RPCs / server workers.
 
@@ -170,16 +170,6 @@ create policy enterprise_import_files_owner_read on public.enterprise_import_fil
       and fm.role = 'owner'
   ));
 
-drop policy if exists enterprise_import_staging_owner_read on public.enterprise_import_staging;
-create policy enterprise_import_staging_owner_read on public.enterprise_import_staging
-  for select to authenticated
-  using (exists (
-    select 1 from public.fleet_members fm
-    where fm.fleet_id = enterprise_import_staging.fleet_id
-      and fm.user_id = (select auth.uid())
-      and fm.role = 'owner'
-  ));
-
 drop policy if exists enterprise_import_audit_owner_read on public.enterprise_import_audit_events;
 create policy enterprise_import_audit_owner_read on public.enterprise_import_audit_events
   for select to authenticated
@@ -199,7 +189,8 @@ revoke all privileges on public.enterprise_import_jobs, public.enterprise_import
 grant select on public.enterprise_import_jobs,
   public.enterprise_import_datasets,
   public.enterprise_import_files,
-  public.enterprise_import_staging,
   public.enterprise_import_audit_events to authenticated;
+
+-- Staging contains imported potentially sensitive row payloads: no authenticated grant or policy.
 
 commit;
