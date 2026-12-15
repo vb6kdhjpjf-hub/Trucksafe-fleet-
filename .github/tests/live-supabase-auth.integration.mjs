@@ -805,6 +805,27 @@ async function assertBrowserWorkspaceAccess({
       await passwordInput.fill(fixture.password);
       await waitForTestTurnstileToken(page, role);
       await page.locator('form.auth-form button[type="submit"]').click();
+      // Supabase Auth is asynchronous; do not navigate away while the token
+      // exchange and fleet/workspace resolution are still in flight.
+      try {
+        await page.waitForFunction(() => {
+          const fleetHome = document.querySelector(".fleet-home");
+          const emptyWorkspace = Array.from(document.querySelectorAll("h2"))
+            .some(heading => ["לא נמצא ארגון בחשבון", "לא ניצור ארגון כפול"]
+              .includes((heading.textContent || "").trim()));
+          return Boolean(fleetHome || emptyWorkspace);
+        }, { timeout: 30000 });
+      } catch (error) {
+        const snapshot = await page.evaluate(() => ({
+          url: location.href,
+          body: (document.body?.innerText || "").slice(0, 1800),
+          authFormVisible: Boolean(document.querySelector("form.auth-form")),
+          fleetHomeVisible: Boolean(document.querySelector(".fleet-home"))
+        }));
+        throw new Error(role + " login did not reach an authenticated/workspace state: " +
+          JSON.stringify(snapshot) + " | Browser diagnostics: " +
+          browserDiagnostics.slice(-25).join(" || ") + " | " + error.message);
+      }
       return { context, page };
     }
 
