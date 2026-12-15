@@ -819,8 +819,22 @@ async function assertBrowserWorkspaceAccess({
     await ownerPage.goto(new URL("/shipments", ownerPage.url()).toString(), { waitUntil: "domcontentloaded" });
     await ownerPage.getByRole("heading", { name: "משלוחים ותעודות משלוח", level: 2 })
       .waitFor({ state: "visible", timeout: 30000 });
-    await ownerPage.getByText(shipmentCustomerName, { exact: true })
-      .waitFor({ state: "visible", timeout: 30000 });
+    try {
+      await ownerPage.getByText(shipmentCustomerName, { exact: true })
+        .waitFor({ state: "visible", timeout: 15000 });
+    } catch (error) {
+      const shipmentScreenDiagnostics = await ownerPage.evaluate(() => ({
+        url: location.href,
+        body: (document.body?.innerText || "").slice(0, 5000),
+        shipmentCards: Array.from(document.querySelectorAll(".shipment-card")).map(card => card.innerText.slice(0, 1200)),
+        headings: Array.from(document.querySelectorAll("h1,h2,h3")).map(node => node.innerText).slice(0, 30)
+      }));
+      throw new Error("Owner shipment-list visibility failed for synthetic fixture. Screen: " +
+        JSON.stringify(shipmentScreenDiagnostics) +
+        " | Browser diagnostics: " + browserDiagnostics.slice(-30).join(" || ") +
+        " | Requests: " + requestUrls.slice(-40).join(" || ") +
+        " | Original wait: " + error.message);
+    }
     await ownerPage.getByText(shipmentItemName, { exact: true }).first()
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.locator(".shipment-stop-title b")
