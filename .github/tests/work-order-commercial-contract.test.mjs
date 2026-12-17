@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261217060000_add_customer_work_order_spine.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261217054156_add_customer_work_order_spine.sql", import.meta.url), "utf8");
 
 function body(name) {
   const start = migration.toLowerCase().indexOf("create or replace function public." + name.toLowerCase());
