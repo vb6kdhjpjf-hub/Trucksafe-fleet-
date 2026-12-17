@@ -10,6 +10,7 @@ create table public.vehicle_maintenance_financials (
  maintenance_record_id uuid not null,
  cost_kind text not null check(cost_kind in ('planned_service','actual_service','direct_repair','historical_unclassified')),
  amount numeric(14,2) not null,
+ constraint vehicle_maintenance_financials_fleet_id_id_key unique(fleet_id,id),
  currency_code text not null default 'ILS' check(currency_code='ILS'),
  basis_odometer_km numeric(14,3),
  target_odometer_km numeric(14,3),
@@ -90,12 +91,12 @@ before insert or update of cost on public.maintenance_records
 for each row execute function private.clear_legacy_maintenance_cost();
 
 alter table public.maintenance_records
- add constraint maintenance_records_legacy_cost_must_be_null check(cost is null);
-
-alter table public.maintenance_records
  alter column cost drop not null;
 
 update public.maintenance_records set cost=null where cost is not null;
+
+alter table public.maintenance_records
+ add constraint maintenance_records_legacy_cost_must_be_null check(cost is null);
 
 alter table public.vehicle_maintenance_financials enable row level security;
 alter table public.vehicle_maintenance_financials force row level security;
