@@ -517,7 +517,7 @@ export default function DailyWorkPage() {
             <div className="daily-stop-list">{stops.map(stop => {
               const linkedAssignments = runStopAssignments.filter(link => link.daily_work_stop_id === stop.id);
               const candidates = availableShipmentStops(plan, stop);
-              const hasCompletedShipmentDelivery = linkedAssignments.some(link => shipmentStops.find(item => item.id === link.shipment_stop_id)?.status === "completed");
+              const hasProgressedShipmentDelivery = linkedAssignments.some(link => ["in_progress","completed","partially_completed"].includes(shipmentStops.find(item => item.id === link.shipment_stop_id)?.status));
               const input = measurements[stop.id] || {};
               const expected = Number(plan.current_gross_weight_kg) + (stop.operation_kind === "load" ? 1 : -1) * Number(input.quantity_kg ?? stop.planned_quantity_kg);
               return <section className="daily-stop" key={stop.id}>
@@ -558,7 +558,7 @@ export default function DailyWorkPage() {
                   <div className="daily-measurement-hint">שינוי משקל צפוי לפי הכמות: {expected.toLocaleString("he-IL")} ק״ג. האישור יתקבל רק לפי השקילה בפועל ובדיקת השרת.</div>
                   <div className="task-actions">
                     <button className="primary-btn" disabled={busy} onClick={() => completeStop(plan, stop)}><CheckCircle2 size={15}/> אישור שקילה והשלמת תחנה</button>
-                    {canSkipStop && !hasCompletedShipmentDelivery && <button type="button" className="secondary-btn" disabled={busy} onClick={() => skipDailyWorkStop(plan, stop)}>דילוג על תחנה עם סיבה</button>}
+                    {canSkipStop && !hasProgressedShipmentDelivery && <button type="button" className="secondary-btn" disabled={busy} onClick={() => skipDailyWorkStop(plan, stop)}>דילוג על תחנה עם סיבה</button>}
                   </div>
                 </div>}
               </section>;
