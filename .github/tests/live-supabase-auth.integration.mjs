@@ -975,7 +975,7 @@ async function assertBrowserWorkspaceAccess({
 
     // Keyboard navigation should follow the visible form order, and native
     // required-field validation must block an empty submission.
-    const customerField = createForm.getByLabel("לקוח", { exact: true });
+    const customerField = createForm.locator("label").filter({ hasText: /^לקוח/ }).locator("select");
     const customerReferenceField = createForm.getByLabel("מספר הזמנת לקוח");
     await customerField.focus();
     await ownerPage.keyboard.press("Tab");
