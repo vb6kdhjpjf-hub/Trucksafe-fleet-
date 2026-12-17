@@ -26,8 +26,8 @@ declare
   fleet_b uuid := gen_random_uuid();
   customer_a uuid;
   customer_b uuid;
-  work_order_id uuid;
-  work_order_line_id uuid;
+  v_work_order_id uuid;
+  v_work_order_line_id uuid;
   draft_order_id uuid;
   second_order_id uuid;
   second_order_line_id uuid;
@@ -95,7 +95,7 @@ begin
   select id into shipment_line_cross_customer from public.shipment_lines where fleet_id=fleet_a and shipment_id=shipment_cross_customer;
   select id into shipment_line_no_code from public.shipment_lines where fleet_id=fleet_a and shipment_id=shipment_no_code;
 
-  work_order_id:=public.create_work_order(
+  v_work_order_id:=public.create_work_order(
     fleet_a,customer_a,'ORDER-2026-001',null,null,scheduled_at,scheduled_at+interval '4 hours',
     'הזמנת בדיקה',work_lines,key_main
   );
@@ -103,9 +103,9 @@ begin
     fleet_a,customer_a,'ORDER-2026-001',null,null,scheduled_at,scheduled_at+interval '4 hours',
     'הזמנת בדיקה',work_lines,key_main
   );
-  if replay_id is distinct from work_order_id then raise exception 'Idempotent work-order replay returned a different ID'; end if;
+  if replay_id is distinct from v_work_order_id then raise exception 'Idempotent work-order replay returned a different ID'; end if;
   select wol.id into work_order_line_id from public.work_order_lines wol
-  where wol.fleet_id=fleet_a and wol.work_order_id=work_order_id and wol.line_no=1;
+  where wol.fleet_id=fleet_a and wol.work_order_id=v_work_order_id and wol.line_no=1;
   if work_order_line_id is null then raise exception 'Work-order line was not created'; end if;
 
   rejected:=false;
@@ -140,22 +140,22 @@ begin
   end;
   if not rejected then raise exception 'Work-order quantity precision above three decimals was not rejected'; end if;
 
-  perform public.confirm_work_order(fleet_a,work_order_id);
+  perform public.confirm_work_order(fleet_a,v_work_order_id);
   allocation_a:=public.allocate_work_order_line_to_shipment_line(
-    fleet_a,work_order_id,work_order_line_id,shipment_a,shipment_line_a,4,null
+    fleet_a,v_work_order_id,v_work_order_line_id,shipment_a,shipment_line_a,4,null
   );
   allocation_b:=public.allocate_work_order_line_to_shipment_line(
-    fleet_a,work_order_id,work_order_line_id,shipment_b,shipment_line_b,6,null
+    fleet_a,v_work_order_id,v_work_order_line_id,shipment_b,shipment_line_b,6,null
   );
   if (select sum(a.allocated_quantity) from public.work_order_line_allocations a
-      where a.fleet_id=fleet_a and a.work_order_line_id=work_order_line_id and a.status='active')<>10 then
+      where a.fleet_id=fleet_a and a.work_order_line_id=v_work_order_line_id and a.status='active')<>10 then
     raise exception 'Split shipment allocations do not total the committed work-order quantity';
   end if;
 
   rejected:=false;
   begin
     perform public.allocate_work_order_line_to_shipment_line(
-      fleet_a,work_order_id,work_order_line_id,shipment_cross_customer,shipment_line_cross_customer,1,null
+      fleet_a,v_work_order_id,v_work_order_line_id,shipment_cross_customer,shipment_line_cross_customer,1,null
     );
   exception when others then
     get stacked diagnostics message=message_text;
@@ -166,7 +166,7 @@ begin
   rejected:=false;
   begin
     perform public.allocate_work_order_line_to_shipment_line(
-      fleet_a,work_order_id,work_order_line_id,shipment_b,shipment_line_b,0.001,null
+      fleet_a,v_work_order_id,v_work_order_line_id,shipment_b,shipment_line_b,0.001,null
     );
   exception when others then
     get stacked diagnostics message=message_text;
@@ -209,7 +209,7 @@ begin
 
   rejected:=false;
   begin
-    perform public.cancel_work_order(fleet_a,work_order_id,'ביטול לפני שחרור הקצאות');
+    perform public.cancel_work_order(fleet_a,v_work_order_id,'ביטול לפני שחרור הקצאות');
   exception when others then
     get stacked diagnostics message=message_text;
     rejected:=message ilike '%Release active shipment allocations%';
@@ -218,8 +218,8 @@ begin
 
   perform public.release_work_order_line_allocation(fleet_a,allocation_a,'תיקון חלוקת הכמויות');
   perform public.release_work_order_line_allocation(fleet_a,allocation_b,'תיקון חלוקת הכמויות');
-  perform public.cancel_work_order(fleet_a,work_order_id,'הזמנה בוטלה לאחר שחרור הקצאות');
-  if not exists(select 1 from public.work_orders where id=work_order_id and status='cancelled') then
+  perform public.cancel_work_order(fleet_a,v_work_order_id,'הזמנה בוטלה לאחר שחרור הקצאות');
+  if not exists(select 1 from public.work_orders where id=v_work_order_id and status='cancelled') then
     raise exception 'Work order cancellation did not persist';
   end if;
 
@@ -236,7 +236,7 @@ begin
   rejected:=false;
   begin
     update public.work_order_audit_events e set reason='ניסיון לשנות היסטוריה'
-    where e.fleet_id=fleet_a and e.work_order_id=work_order_id;
+    where e.fleet_id=fleet_a and e.work_order_id=v_work_order_id;
   exception when others then
     get stacked diagnostics message=message_text;
     rejected:=message ilike '%immutable%';
@@ -245,7 +245,7 @@ begin
 
   insert into pg_temp.work_order_fixture values(
     owner_a,dispatcher_a,driver_a,owner_b,fleet_a,fleet_b,customer_a,customer_b,
-    work_order_id,work_order_line_id,shipment_a,shipment_b,shipment_cross_customer,
+    v_work_order_id,v_work_order_line_id,shipment_a,shipment_b,shipment_cross_customer,
     shipment_line_a,shipment_line_b,shipment_line_cross_customer,allocation_a,allocation_b
   );
   insert into pg_temp.work_order_fixture_results values
