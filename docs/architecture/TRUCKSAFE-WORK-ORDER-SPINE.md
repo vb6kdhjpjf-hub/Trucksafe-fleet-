@@ -89,7 +89,7 @@ Candidates are limited to pending delivery stops whose customer, driver, vehicle
 ### `work_order_line_allocations` — implemented
 - Explicitly maps a work-order line to an existing customer shipment line and quantity.
 - A work order may be allocated across several shipments; a shipment line may receive allocations from several work orders only when the same customer, unit and remaining quantities validate.
-- RPC locks the work order, work-order line, shipment and shipment line before checking aggregate active allocations. This serializes competing allocations and prevents over-allocation under concurrent requests.
+- Allocation RPC locks the work order, work-order line, shipment and shipment line before checking aggregate active allocations. Release RPC follows the same work-order-first lock order before locking the allocation and shipment, avoiding release-vs-allocation deadlocks. This serializes competing changes and prevents over-allocation under concurrent requests.
 - Active allocations cannot exceed either the ordered quantity or shipment-line planned quantity.
 - Cross-customer, cross-fleet, mismatched-unit and mismatched item-code allocations fail at the database layer. Description-only matching requires a human review reason.
 - Pre-execution release requires a reason, is blocked after shipment execution or run assignment, and leaves the original allocation/audit history intact.
