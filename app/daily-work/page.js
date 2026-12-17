@@ -472,6 +472,7 @@ export default function DailyWorkPage() {
               <div><small>מקור שקילה אחרונה</small><b>{sourceLabels[plan.measurement_source] || "לא ידוע"}</b></div>
             </div>
             <div className="daily-progress"><span>התקדמות תחנות: {completed}/{stops.length}</span><div><i style={{ width: progress + "%" }}/></div></div>
+            {plan.status === "completed" && completed < stops.length && <div className="daily-trip-warning">הנסיעה הסתיימה, אך נותרו תחנות שלא הושלמו. יש לבדוק משלוחים שלא נמסרו ולשחרר אותם לתכנון מחדש.</div>}
             {canManage && plan.status === "planned" && <button className="primary-btn" disabled={busy || !stops.length} onClick={() => activatePlan(plan)}><Play size={15}/> הפעלת תוכנית</button>}
             {plan.status === "active" && activeTrip && <div className="daily-trip-state"><b>נסיעת החלוקה פעילה</b><span>התחילה: {activeTrip.started_at ? new Date(activeTrip.started_at).toLocaleString("he-IL") : "לא צוין"}</span><a className="nav-link" href="/tasks">מעקב GPS וסיום נסיעה</a></div>}
             {plan.status === "active" && !activeTrip && canStartPlanTrip && <button className="primary-btn" disabled={busy} onClick={() => openPlanPreTrip(plan)}><Play size={15}/> פתיחת נסיעה ובדיקת בטיחות</button>}
