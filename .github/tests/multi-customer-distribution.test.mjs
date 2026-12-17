@@ -46,7 +46,7 @@ test("detaching is limited to planned runs and leaves an immutable audit event",
   assert.match(body, /private\.has_fleet_role/i);
   assert.match(body, /length\(btrim\(p_reason\)\) not between 8 and 500/i);
   assert.match(body, /v_plan\.status not in \('planned','cancelled','completed'\)/i);
-  assert.match(body, /v_daily_stop\.status not in \('pending','skipped'\)/i);
+  assert.match(body, /v_shipment_stop\.status not in \('pending','skipped','delivery_exception'\)/i);
   assert.match(body, /shipment_stop_detached/i);
   assert.match(migration, /daily_work_stop_shipment_events_immutable/);
   assert.match(migration, /reject_daily_work_stop_shipment_event_mutation/);
