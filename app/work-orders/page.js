@@ -176,8 +176,9 @@ export default function WorkOrdersPage(){
         :{p_fleet_id:fleet.id,p_work_order_id:order.id,p_reason:reason};
       const {error:rpcError}=await supabase.rpc(action,args);
       if(rpcError)throw rpcError;
-      await load(fleet.id);
       setMessage(action==="confirm_work_order"?"ההזמנה אושרה וניתן לשייך אליה משלוחים.":"ההזמנה בוטלה.");
+      try{await load(fleet.id);}
+      catch(refreshError){setError("הפעולה נשמרה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
     }catch(e){setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
     finally{setSaving(false);}
   }
@@ -198,9 +199,10 @@ export default function WorkOrdersPage(){
         p_allocated_quantity:amount,p_review_reason:allocationForm.review_reason.trim()||null
       });
       if(rpcError)throw rpcError;
-      await load(fleet.id);
       setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
       setMessage("הכמות שויכה למשלוח בהצלחה.");
+      try{await load(fleet.id);}
+      catch(refreshError){setError("השיוך נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשייך שוב.");}
     }catch(e){setError("שיוך הכמות נכשל: "+(e?.message||"שגיאה"));}
     finally{setSaving(false);}
   }
@@ -216,7 +218,9 @@ export default function WorkOrdersPage(){
         p_fleet_id:fleet.id,p_allocation_id:allocation.id,p_reason:reason.trim()
       });
       if(rpcError)throw rpcError;
-      await load(fleet.id);setMessage("ההקצאה שוחררה ונשמרה בהיסטוריית הביקורת.");
+      setMessage("ההקצאה שוחררה ונשמרה בהיסטוריית הביקורת.");
+      try{await load(fleet.id);}
+      catch(refreshError){setError("השחרור נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשחרר שוב.");}
     }catch(e){setError("שחרור ההקצאה נכשל: "+(e?.message||"שגיאה"));}
     finally{setSaving(false);}
   }
