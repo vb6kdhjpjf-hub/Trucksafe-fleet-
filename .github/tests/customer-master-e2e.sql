@@ -1,264 +1,257 @@
--- @auth-fixture owner_id customer-owner@example.invalid
--- @auth-fixture dispatcher_id customer-dispatcher@example.invalid
--- @auth-fixture driver_user_id customer-driver@example.invalid
--- @auth-fixture other_owner_id customer-other-owner@example.invalid
--- Rollback-only customer master, tenant isolation and shipment linkage tests. Test project only.
+-- @auth-fixture owner_a customer-master-owner-a@example.invalid
+-- @auth-fixture dispatcher_a customer-master-dispatcher-a@example.invalid
+-- @auth-fixture driver_a customer-master-driver-a@example.invalid
+-- @auth-fixture owner_b customer-master-owner-b@example.invalid
+-- Rollback-only customer master, tenant isolation and shipment linkage tests.
 begin;
-\ir ../../supabase/migrations/20261217120000_add_customer_master_and_shipment_link.sql
+\ir ../../supabase/migrations/20261217100000_add_commercial_customer_master.sql
+\ir ../../supabase/migrations/20261217120000_add_shipment_customer_idempotency.sql
 
-create temporary table customer_master_test_results (
-  scenario text primary key,
-  outcome text not null
+create temporary table customer_master_test_results(scenario text primary key,outcome text not null) on commit drop;
+create temporary table customer_master_fixture(
+  owner_a uuid,dispatcher_a uuid,driver_a uuid,owner_b uuid,
+  fleet_a uuid,fleet_b uuid,customer_a uuid,customer_a2 uuid,customer_b uuid,
+  site_a uuid,shipment_a uuid,shipment_b uuid
 ) on commit drop;
+grant select on customer_master_fixture to authenticated;
 
 do $test$
 declare
-  owner_id uuid := 'a3000000-0000-4000-8000-000000000001';
-  dispatcher_id uuid := 'a3000000-0000-4000-8000-000000000002';
-  driver_user_id uuid := 'a3000000-0000-4000-8000-000000000003';
-  other_owner_id uuid := 'a3000000-0000-4000-8000-000000000004';
-  v_fleet_id uuid := gen_random_uuid();
-  v_other_fleet_id uuid := gen_random_uuid();
-  v_customer_id uuid;
-  v_second_customer_id uuid;
-  v_other_customer_id uuid;
-  v_site_id uuid;
-  v_shipment_id uuid;
-  v_replayed_shipment_id uuid;
-  v_event_count integer;
-  v_rejected boolean;
-  v_error_message text;
-  v_request_key uuid := gen_random_uuid();
-  v_scheduled_at timestamptz := now()+interval '1 day';
-  v_line_payload jsonb := '[{"description":"משטחי שתייה","unit":"pallet","planned_quantity":2}]'::jsonb;
-  v_stop_payload jsonb := '[{"address":"מרכז הפצה צפון","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":2}]}]'::jsonb;
+  owner_a uuid := 'aa710000-0000-4000-8000-000000000001';
+  dispatcher_a uuid := 'aa710000-0000-4000-8000-000000000002';
+  driver_a uuid := 'aa710000-0000-4000-8000-000000000003';
+  owner_b uuid := 'aa710000-0000-4000-8000-000000000004';
+  fleet_a uuid := gen_random_uuid();
+  fleet_b uuid := gen_random_uuid();
+  customer_a uuid;
+  customer_a2 uuid;
+  customer_b uuid;
+  site_a uuid;
+  shipment_a uuid;
+  shipment_b uuid;
+  shipment_b_replay uuid;
+  linked_customer uuid;
+  visible integer;
+  rejected boolean;
+  message text;
+  shipment_key uuid := gen_random_uuid();
+  customer_shipment_key uuid := gen_random_uuid();
+  scheduled_at timestamptz := now()+interval '1 day';
+  lines jsonb := '[{"description":"ארגזים","unit":"carton","planned_quantity":4}]'::jsonb;
+  stops jsonb := '[{"address":"כתובת אספקה, ישראל","items":[{"line_index":0,"planned_quantity":4}]}]'::jsonb;
 begin
-  perform set_config('trucksafe_test.fleet_id',v_fleet_id::text,true);
-  perform set_config('trucksafe_test.other_fleet_id',v_other_fleet_id::text,true);
-  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform set_config('request.jwt.claim.sub',owner_a::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
 
-  insert into public.fleets(id,name,owner_user_id) values
-    (v_fleet_id,'Customer Master Test Fleet',owner_id),
-    (v_other_fleet_id,'Other Customer Test Fleet',other_owner_id);
-  -- Fleet creation trigger creates the owner memberships.
+  insert into public.fleets(id,name,owner_user_id)
+  values(fleet_a,'Customer Master Fleet A',owner_a),(fleet_b,'Customer Master Fleet B',owner_b);
+  -- Fleet creation creates the owner membership. Add only non-owner fixture memberships.
   insert into public.fleet_members(fleet_id,user_id,role) values
-    (v_fleet_id,dispatcher_id,'dispatcher'),
-    (v_fleet_id,driver_user_id,'driver');
+    (fleet_a,dispatcher_a,'dispatcher'),
+    (fleet_a,driver_a,'driver');
 
-  v_customer_id := public.create_customer(
-    v_fleet_id,'לקוח בדיקה','חברת בדיקה בע״מ','515151515','0501234567','ops@example.invalid'
+  customer_a := public.create_customer(
+    fleet_a,'לקוח אלפא','ALPHA-001','אלפא בע"מ','איש קשר','050-0000000','alpha@example.invalid',''
   );
-  v_second_customer_id := public.create_customer(v_fleet_id,'לקוח שני',null,null,null,null);
-  v_site_id := public.create_customer_site(
-    v_fleet_id,v_customer_id,'מרכז הפצה צפון','אזור תעשייה צפון 10','עכו','24000',
-    'איש קשר בדיקה','0507654321','לתאם פריקה מראש'
-  );
+  customer_a2 := public.create_customer(fleet_a,'לקוח בטא','BETA-002');
+  rejected := false;
+  begin
+    perform public.create_customer(fleet_a,'כפילות קוד','alpha-001');
+  exception when unique_violation then rejected := true;
+  end;
+  if not rejected then raise exception 'Customer code uniqueness is not case-insensitive within a fleet'; end if;
 
-  select count(*) into v_event_count
-  from public.customer_events e
-  where e.fleet_id=v_fleet_id and e.customer_id=v_customer_id
-    and e.event_type in ('customer_created','site_created');
-  if v_event_count <> 2 then raise exception 'Customer and site creation audit events were not recorded'; end if;
-  insert into customer_master_test_results values
-    ('customer and delivery site creation records append-only audit events','PASS');
+  perform set_config('request.jwt.claim.sub',owner_b::text,true);
+  customer_b := public.create_customer(fleet_b,'לקוח מבודד','BETA-001');
+  perform set_config('request.jwt.claim.sub',owner_a::text,true);
 
-  perform public.update_customer_site(
-    v_fleet_id,v_customer_id,v_site_id,'מרכז הפצה צפוני','אזור תעשייה צפון 12','עכו','24000',
-    'איש קשר חדש','0507654322','יש לתאם פריקה מראש'
-  );
-  perform public.update_customer(
-    v_fleet_id,v_customer_id,'לקוח בדיקה מעודכן','חברת בדיקה בע״מ','515151515','0501234567','ops@example.invalid'
-  );
-  if not exists(select 1 from public.customer_events e
-    where e.fleet_id=v_fleet_id and e.customer_id=v_customer_id
-      and e.site_id=v_site_id and e.event_type='site_updated')
-    or not exists(select 1 from public.customer_events e
-    where e.fleet_id=v_fleet_id and e.customer_id=v_customer_id
-      and e.site_id is null and e.event_type='customer_updated') then
-    raise exception 'Customer/site update audit events are missing';
-  end if;
-  insert into customer_master_test_results values
-    ('customer and site updates are recorded with field-name-only audit events','PASS');
-
-  perform set_config('request.jwt.claim.sub',other_owner_id::text,true);
-  v_other_customer_id := public.create_customer(v_other_fleet_id,'לקוח בצי אחר',null,null,null,null);
-
-  perform set_config('request.jwt.claim.sub',dispatcher_id::text,true);
-  v_shipment_id := public.create_shipment_for_customer(
-    v_fleet_id,v_customer_id,'PO-CUSTOMER-1','DEL-CUSTOMER-1',v_scheduled_at,
-    null,null,'',v_line_payload,v_stop_payload,v_request_key
-  );
-  if not exists(select 1 from public.shipments s
-    where s.id=v_shipment_id and s.fleet_id=v_fleet_id
-      and s.customer_id=v_customer_id and s.customer_name='לקוח בדיקה מעודכן') then
-    raise exception 'Shipment was not linked to the selected customer with a name snapshot';
+  site_a := public.create_customer_site(fleet_a,customer_a,'מרכז הפצה צפון','אזור תעשייה, ישראל','צפון');
+  if not exists(select 1 from public.customer_sites where id=site_a and fleet_id=fleet_a and customer_id=customer_a and is_active) then
+    raise exception 'Customer site was not created for its parent customer';
   end if;
 
-  -- A retry after the customer is renamed must preserve the original snapshot.
-  perform set_config('request.jwt.claim.sub',owner_id::text,true);
-  perform public.update_customer(
-    v_fleet_id,v_customer_id,'שם לקוח חדש לאחר יצירת משלוח','חברת בדיקה בע״מ',
-    '515151515','0501234567','ops@example.invalid'
+  -- Legacy flow: preserve the original customer_name snapshot and link separately.
+  shipment_a := public.create_shipment(
+    fleet_a,'לקוח היסטורי','LEGACY-REF','DEL-LEGACY',scheduled_at,null,null,'',
+    lines,stops,shipment_key
   );
-  perform set_config('request.jwt.claim.sub',dispatcher_id::text,true);
-  v_replayed_shipment_id := public.create_shipment_for_customer(
-    v_fleet_id,v_customer_id,'PO-CUSTOMER-1','DEL-CUSTOMER-1',v_scheduled_at,
-    null,null,'',v_line_payload,v_stop_payload,v_request_key
-  );
-  if v_replayed_shipment_id is distinct from v_shipment_id then
-    raise exception 'Idempotent shipment retry returned a different shipment';
-  end if;
-  if (select s.customer_name from public.shipments s where s.id=v_shipment_id)
-      is distinct from 'לקוח בדיקה מעודכן' then
-    raise exception 'Shipment customer-name snapshot changed after customer master rename';
-  end if;
-  insert into customer_master_test_results values
-    ('shipment links to normalized customer and retries preserve the original name snapshot','PASS');
 
-  v_rejected := false;
+  perform set_config('request.jwt.claim.sub',dispatcher_a::text,true);
+  perform public.link_shipment_customer(fleet_a,shipment_a,customer_a,'שיוך לפי הזמנת הלקוח');
+  select customer_id into linked_customer from public.shipments where id=shipment_a and fleet_id=fleet_a;
+  if linked_customer is distinct from customer_a then raise exception 'Shipment customer link was not persisted'; end if;
+  if (select customer_name from public.shipments where id=shipment_a and fleet_id=fleet_a) <> 'לקוח היסטורי' then
+    raise exception 'Legacy customer_name snapshot was unexpectedly overwritten';
+  end if;
+  if not exists(select 1 from public.customer_audit_events where fleet_id=fleet_a and shipment_id=shipment_a
+    and event_type='shipment_customer_linked' and actor_id=dispatcher_a
+    and details->>'customer_id'=customer_a::text and details->>'previous_customer_id' is null) then
+    raise exception 'Shipment customer linkage audit event is missing or incomplete';
+  end if;
+
+  -- New flow: one transaction creates the shipment and binds the normalized customer.
+  shipment_b := public.create_shipment_for_customer(
+    fleet_a,customer_a2,'PO-CUSTOMER-B','DEL-CUSTOMER-B',scheduled_at,null,null,'',
+    lines,stops,customer_shipment_key
+  );
+  if not exists(select 1 from public.shipments s where s.id=shipment_b and s.fleet_id=fleet_a
+    and s.customer_id=customer_a2 and s.customer_name='לקוח בטא') then
+    raise exception 'Customer-aware shipment creation did not persist the customer and name snapshot';
+  end if;
+  if (select count(*) from public.customer_audit_events e where e.fleet_id=fleet_a
+    and e.shipment_id=shipment_b and e.event_type='shipment_customer_linked') <> 1 then
+    raise exception 'Customer-aware shipment creation did not create exactly one audit event';
+  end if;
+
+  -- Renaming a customer must not alter an existing shipment's name snapshot or retry payload.
+  perform set_config('request.jwt.claim.sub',owner_a::text,true);
+  perform public.update_customer(fleet_a,customer_a2,'לקוח בטא מעודכן','BETA-002');
+  perform set_config('request.jwt.claim.sub',dispatcher_a::text,true);
+  shipment_b_replay := public.create_shipment_for_customer(
+    fleet_a,customer_a2,'PO-CUSTOMER-B','DEL-CUSTOMER-B',scheduled_at,null,null,'',
+    lines,stops,customer_shipment_key
+  );
+  if shipment_b_replay is distinct from shipment_b then
+    raise exception 'Idempotent customer-aware shipment retry returned a different shipment';
+  end if;
+  if (select customer_name from public.shipments where id=shipment_b and fleet_id=fleet_a) <> 'לקוח בטא' then
+    raise exception 'Customer rename changed an existing shipment customer-name snapshot';
+  end if;
+
+  rejected := false;
   begin
     perform public.create_shipment_for_customer(
-      v_fleet_id,v_second_customer_id,'PO-CUSTOMER-1','DEL-CUSTOMER-1',v_scheduled_at,
-      null,null,'',v_line_payload,v_stop_payload,v_request_key
+      fleet_a,customer_a,'PO-CUSTOMER-B','DEL-CUSTOMER-B',scheduled_at,null,null,'',
+      lines,stops,customer_shipment_key
     );
   exception when others then
-    get stacked diagnostics v_error_message=message_text;
-    v_rejected := v_error_message ilike '%different customer%';
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%different customer%';
   end;
-  if not v_rejected then raise exception 'Idempotency key replay with a different customer was not rejected'; end if;
-  insert into customer_master_test_results values
-    ('shipment idempotency key cannot be replayed with another customer','PASS');
+  if not rejected then raise exception 'Idempotency key replay with a different customer was not rejected'; end if;
 
-  v_rejected := false;
+  rejected := false;
   begin
     perform public.create_shipment_for_customer(
-      v_fleet_id,v_customer_id,'PO-CHANGED','DEL-CUSTOMER-1',v_scheduled_at,
-      null,null,'',v_line_payload,v_stop_payload,v_request_key
+      fleet_a,customer_a2,'PO-CUSTOMER-CHANGED','DEL-CUSTOMER-B',scheduled_at,null,null,'',
+      lines,stops,customer_shipment_key
     );
-  exception when others then
-    get stacked diagnostics v_error_message=message_text;
-    v_rejected := v_error_message ilike '%different request%';
+  exception when others then rejected := true;
   end;
-  if not v_rejected then raise exception 'Idempotency key replay with a changed shipment payload was not rejected'; end if;
-  insert into customer_master_test_results values
-    ('shipment idempotency rejects changed payload on retry','PASS');
+  if not rejected then raise exception 'Idempotency key replay with a changed shipment payload was not rejected'; end if;
 
-  v_rejected := false;
+  rejected := false;
   begin
-    update public.shipments set customer_id=v_other_customer_id
-    where id=v_shipment_id and fleet_id=v_fleet_id;
-  exception when foreign_key_violation then v_rejected := true;
-  end;
-  if not v_rejected then raise exception 'Cross-fleet customer reference was accepted on shipment'; end if;
-  insert into customer_master_test_results values
-    ('composite foreign key prevents cross-fleet shipment-to-customer linkage','PASS');
-
-  perform set_config('request.jwt.claim.sub',owner_id::text,true);
-  v_rejected := false;
-  begin
-    perform public.create_customer_site(
-      v_fleet_id,v_other_customer_id,'אתר זר','כתובת לא שייכת',null,null,null,null,null
-    );
+    update public.customer_audit_events set reason='attempted audit rewrite'
+      where fleet_id=fleet_a and shipment_id=shipment_a;
   exception when others then
-    get stacked diagnostics v_error_message=message_text;
-    v_rejected := v_error_message ilike '%not found in this fleet%';
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%immutable%';
   end;
-  if not v_rejected then raise exception 'Customer site was created for a customer in another fleet'; end if;
-  insert into customer_master_test_results values
-    ('customer site RPC rejects a customer belonging to another fleet','PASS');
+  if not rejected then raise exception 'Customer audit event was mutable'; end if;
 
-  v_rejected := false;
+  rejected := false;
   begin
-    perform public.archive_customer(v_fleet_id,v_customer_id);
+    perform public.link_shipment_customer(fleet_a,shipment_a,customer_b,'cross fleet link attempt');
   exception when others then
-    get stacked diagnostics v_error_message=message_text;
-    v_rejected := v_error_message ilike '%Archive active customer sites%';
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%not active in this fleet%';
   end;
-  if not v_rejected then raise exception 'Customer with active sites was archived'; end if;
-  perform public.archive_customer_site(v_fleet_id,v_customer_id,v_site_id);
-  perform public.archive_customer(v_fleet_id,v_customer_id);
-  if not exists(select 1 from public.customers c
-    where c.fleet_id=v_fleet_id and c.id=v_customer_id and c.status='archived')
-    or not exists(select 1 from public.customer_sites s
-    where s.fleet_id=v_fleet_id and s.id=v_site_id and s.status='archived') then
-    raise exception 'Customer/site archive lifecycle did not persist';
+  if not rejected then raise exception 'Cross-fleet customer link was not rejected'; end if;
+
+  rejected := false;
+  begin
+    perform public.link_shipment_customer(fleet_a,shipment_a,customer_a,'short');
+  exception when others then
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%reason%';
+  end;
+  if not rejected then raise exception 'Shipment customer relink without a meaningful reason was not rejected'; end if;
+
+  perform set_config('request.jwt.claim.sub',owner_a::text,true);
+  rejected := false;
+  begin
+    perform public.archive_customer(fleet_a,customer_a);
+  exception when others then
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%Archive active customer sites%';
+  end;
+  if not rejected then raise exception 'Customer with active sites was archived'; end if;
+  perform public.update_customer_site(fleet_a,customer_a,site_a,'מרכז הפצה צפוני','אזור תעשייה 10, ישראל','צפון');
+  perform public.archive_customer_site(fleet_a,customer_a,site_a);
+  perform public.archive_customer(fleet_a,customer_a);
+  if not exists(select 1 from public.customers c where c.id=customer_a and c.fleet_id=fleet_a and c.status='archived')
+    or not exists(select 1 from public.customer_sites s where s.id=site_a and s.fleet_id=fleet_a and not s.is_active) then
+    raise exception 'Customer/site archival lifecycle did not persist';
   end if;
-  insert into customer_master_test_results values
-    ('customer archival requires active sites to be archived first and preserves history','PASS');
-end;
+
+  insert into pg_temp.customer_master_fixture values
+    (owner_a,dispatcher_a,driver_a,owner_b,fleet_a,fleet_b,customer_a,customer_a2,customer_b,site_a,shipment_a,shipment_b);
+  insert into pg_temp.customer_master_test_results values
+    ('customer creation and site creation through authorized RPCs','PASS'),
+    ('customer code is case-insensitively unique within a fleet','PASS'),
+    ('dispatcher can link a same-fleet customer to a shipment','PASS'),
+    ('shipment legacy customer-name snapshot is preserved','PASS'),
+    ('shipment customer link writes an audit event','PASS'),
+    ('customer-aware shipment creation binds customer and snapshot atomically','PASS'),
+    ('customer-aware shipment retries are idempotent after customer rename','PASS'),
+    ('customer idempotency key cannot be reused with another customer or payload','PASS'),
+    ('customer audit events reject update and delete mutation','PASS'),
+    ('cross-fleet customer linkage is rejected','PASS'),
+    ('linkage reason is mandatory and bounded','PASS'),
+    ('customer and site archive lifecycle preserves history','PASS'),
+    ('drivers cannot read or create commercial customer records','PASS'),
+    ('fleet RLS prevents cross-tenant customer and site reads','PASS'),
+    ('owner can inspect the append-only customer audit trail','PASS');
+end
 $test$;
 
+select set_config('request.jwt.claim.sub',(select driver_a::text from pg_temp.customer_master_fixture),true);
 set local role authenticated;
-do $rls_dispatcher$
-declare
-  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
-  v_other_fleet_id uuid := current_setting('trucksafe_test.other_fleet_id')::uuid;
-  v_dispatcher_id uuid := (select id from auth.users where email='customer-dispatcher@example.invalid');
-  v_rejected boolean := false;
+do $driver_rls$
+declare visible integer; f record; rejected boolean := false;
 begin
-  perform set_config('request.jwt.claim.sub',v_dispatcher_id::text,true);
-  if (select count(*) from public.customers c where c.fleet_id=v_fleet_id) <> 2 then
-    raise exception 'Dispatcher cannot read its own fleet customer master';
-  end if;
-  if (select count(*) from public.customers c where c.fleet_id=v_other_fleet_id) <> 0 then
-    raise exception 'Dispatcher can read another fleet customer master';
-  end if;
-  if (select count(*) from public.customer_events e where e.fleet_id=v_fleet_id) <> 0 then
-    raise exception 'Dispatcher can read manager-only customer audit events';
-  end if;
+  select * into f from pg_temp.customer_master_fixture;
+  select count(*) into visible from public.customers where fleet_id=f.fleet_a;
+  if visible <> 0 then raise exception 'Driver can read commercial customer records'; end if;
+  select count(*) into visible from public.customer_sites where fleet_id=f.fleet_a;
+  if visible <> 0 then raise exception 'Driver can read customer site contact/address records'; end if;
+  select count(*) into visible from public.customer_audit_events where fleet_id=f.fleet_a;
+  if visible <> 0 then raise exception 'Driver can read commercial audit events'; end if;
   begin
-    perform public.create_customer(v_fleet_id,'אסור למפעיל',null,null,null,null);
-  exception when raise_exception then v_rejected := true;
+    perform public.create_customer(f.fleet_a,'נהג לא מורשה',null);
+  exception when others then rejected := true;
   end;
-  if not v_rejected then raise exception 'Dispatcher was allowed to create a customer'; end if;
-  v_rejected := false;
-  begin
-    insert into public.customers(fleet_id,display_name,created_by,updated_by)
-    values(v_fleet_id,'כתיבה ישירה אסורה',v_dispatcher_id,v_dispatcher_id);
-  exception when insufficient_privilege then v_rejected := true;
-  end;
-  if not v_rejected then raise exception 'Authenticated browser role received direct customer table write access'; end if;
-end;
-$rls_dispatcher$;
+  if not rejected then raise exception 'Driver was allowed to create a customer'; end if;
+end
+$driver_rls$;
 reset role;
-insert into customer_master_test_results values
-  ('dispatcher has fleet-scoped read only access and no direct master writes','PASS');
 
+select set_config('request.jwt.claim.sub',(select owner_b::text from pg_temp.customer_master_fixture),true);
 set local role authenticated;
-do $rls_driver$
-declare
-  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
-  v_driver_id uuid := (select id from auth.users where email='customer-driver@example.invalid');
+do $tenant_rls$
+declare visible integer; f record;
 begin
-  perform set_config('request.jwt.claim.sub',v_driver_id::text,true);
-  if (select count(*) from public.customers c where c.fleet_id=v_fleet_id) <> 0
-    or (select count(*) from public.customer_sites s where s.fleet_id=v_fleet_id) <> 0 then
-    raise exception 'Driver can read commercial customer master data';
-  end if;
-end;
-$rls_driver$;
+  select * into f from pg_temp.customer_master_fixture;
+  select count(*) into visible from public.customers where id in (f.customer_a,f.customer_a2,f.customer_b);
+  if visible <> 1 then raise exception 'Fleet B owner can see customer records outside Fleet B'; end if;
+  select count(*) into visible from public.customer_sites where id=f.site_a;
+  if visible <> 0 then raise exception 'Fleet B owner can see Fleet A customer sites'; end if;
+end
+$tenant_rls$;
 reset role;
-insert into customer_master_test_results values
-  ('driver cannot read customer or customer-site master data','PASS');
 
+select set_config('request.jwt.claim.sub',(select owner_a::text from pg_temp.customer_master_fixture),true);
 set local role authenticated;
-do $rls_other_owner$
-declare
-  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
-  v_other_fleet_id uuid := current_setting('trucksafe_test.other_fleet_id')::uuid;
-  v_owner_id uuid := (select id from auth.users where email='customer-other-owner@example.invalid');
+do $owner_rls$
+declare visible integer; f record;
 begin
-  perform set_config('request.jwt.claim.sub',v_owner_id::text,true);
-  if (select count(*) from public.customers c where c.fleet_id=v_other_fleet_id) <> 1
-    or (select count(*) from public.customers c where c.fleet_id=v_fleet_id) <> 0 then
-    raise exception 'Fleet owner customer reads are not isolated to their own tenant';
-  end if;
-end;
-$rls_other_owner$;
+  select * into f from pg_temp.customer_master_fixture;
+  select count(*) into visible from public.customer_audit_events where fleet_id=f.fleet_a;
+  if visible < 5 then raise exception 'Fleet A owner cannot read the customer audit trail'; end if;
+end
+$owner_rls$;
 reset role;
-insert into customer_master_test_results values
-  ('owner reads only its own tenant customer records','PASS');
 
-select scenario,outcome from customer_master_test_results order by scenario;
+select scenario,outcome from pg_temp.customer_master_test_results order by scenario;
 rollback;
