@@ -1,6 +1,7 @@
 name: TruckSafe product branch tests
 # Stacked commercial branches use the same non-production test workflow.
 # Trip cost checks cover GPS gaps, cargo weights, direct attribution and retries.
+# CI also checks migration history and duplicate-index cleanup.
 
 on:
   push:
