@@ -60,7 +60,7 @@ test("direct shipment expenses are customer-scoped, reasoned and auditable",asyn
  assert.match(direct,/cost_directly_allocated/);
  assert.match(direct,/allocated_distance_km,allocation_method,details/);
  assert.match(direct,/Every delivery stop for each shipment must be linked to this run/);
- assert.match(direct,/completed time differs from physical stop time/);
+ assert.match(direct,/completion time differs from physical stop time/);
 });
 
 test("trip cost creation is idempotent and direct creation is atomic",async()=>{
