@@ -7,10 +7,13 @@ on:
       - feature/enterprise-business-core-design-2026-12
       - feature/multi-customer-route-foundation-2026-12
       - feature/work-order-commercial-spine-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
+      - feature/customer-pricing-profit-foundation-2026-12
   pull_request:
     branches:
       - release/review-candidate-2026-12
       - product/profit-os-blueprint-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
 
 permissions:
   contents: read
