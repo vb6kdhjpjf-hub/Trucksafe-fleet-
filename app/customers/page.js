@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
-import { ArrowRight, Building2, MapPin, Plus, RefreshCw, Truck, Users } from "lucide-react";
+import { ArrowRight, Building2, MapPin, Plus, RefreshCw, Truck, Users, ClipboardList, Tags } from "lucide-react";
 
 const emptyCustomer = () => ({display_name:"",customer_code:"",legal_name:"",contact_name:"",phone:"",email:"",notes:""});
 const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact_name:"",contact_phone:"",delivery_instructions:""});
@@ -140,6 +140,8 @@ export default function CustomersPage(){
       <div className="drivers-header-actions">
         <a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a>
         <a className="nav-link" href="/shipments"><Truck size={16}/> משלוחים</a>
+        <a className="nav-link" href="/work-orders"><ClipboardList size={16}/> הזמנות עבודה</a>
+        <a className="nav-link" href="/price-lists"><Tags size={16}/> מחירונים</a>
       </div>
     </header>
     <section className="fleet-content">

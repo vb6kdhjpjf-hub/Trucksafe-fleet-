@@ -75,24 +75,33 @@ The daily-work page now supports:
 
 Candidates are limited to pending delivery stops whose customer, driver, vehicle, scheduled Israel-local date and normalized address match the selected run stop. The database rechecks all of these conditions. The UI is a convenience; the database RPC remains authoritative.
 
-## 6. Work orders and quantity allocation (next commercial phase)
+## 6. Work orders and quantity allocation (Phase 1 implemented on Test)
 
-### `work_orders`
-- Exactly one `customer_id`; customer reference, external ERP/TMS identity, delivery window, priority, status and audit metadata.
-- Idempotency identity by fleet + source system + external order ID (plus request idempotency key for writes).
-- Explicit lifecycle: draft, confirmed, partially_fulfilled, fulfilled, cancelled.
+### `work_orders` — implemented
+- Exactly one `customer_id`; customer order reference, optional external ERP/TMS identity, requested delivery window, notes and audit metadata.
+- Idempotency identity by fleet + request key, actor and exact request payload. Optional external source/order identity is unique within a fleet.
+- Controlled lifecycle: draft → confirmed → cancelled. Cancellation is blocked while active shipment-line allocations remain. Fulfillment/POD state is not inferred from allocation in this phase.
 
-### `work_order_lines`
+### `work_order_lines` — implemented
 - Work-order line number, item/product code, description, unit and ordered quantity (`numeric(14,3)`).
 - Prefer item code + unit for matching. Description-only matching requires human review.
 
-### `work_order_line_allocations`
-- Explicitly maps a work-order line to a customer shipment line and quantity.
-- A work order may be fulfilled over several customer shipments and daily runs.
-- A shipment may contain several work orders only when they belong to the same customer and line-level allocations are explicit.
-- Lock source rows in a deterministic order; validate matching item/unit and remaining quantities.
-- Never allow aggregate allocation to exceed either ordered quantity or shipment-line planned quantity, including concurrent requests.
-- Cross-customer work-order/shipment allocations must fail at the database layer.
+### `work_order_line_allocations` — implemented
+- Explicitly maps a work-order line to an existing customer shipment line and quantity.
+- A work order may be allocated across several shipments; a shipment line may receive allocations from several work orders only when the same customer, unit and remaining quantities validate.
+- Allocation RPC locks the work order, work-order line, shipment and shipment line before checking aggregate active allocations. Release RPC follows the same work-order-first lock order before locking the allocation and shipment, avoiding release-vs-allocation deadlocks. This serializes competing changes and prevents over-allocation under concurrent requests.
+- Active allocations cannot exceed either the ordered quantity or shipment-line planned quantity.
+- Cross-customer, cross-fleet, mismatched-unit and mismatched item-code allocations fail at the database layer. Description-only matching requires a human review reason.
+- Pre-execution release requires a reason, is blocked after shipment execution or run assignment, and leaves the original allocation/audit history intact.
+
+### Implemented RPC surface
+- `create_work_order`: role-checked, exact-payload idempotent creation of a customer-scoped order and its lines.
+- `confirm_work_order`: confirms only a non-empty draft.
+- `cancel_work_order`: owner/fleet-manager only, requires a reason and refuses cancellation while active allocations remain.
+- `allocate_work_order_line_to_shipment_line`: dispatcher/manager/owner only; same customer/fleet, unit and item checks; bounded quantities and immutable audit.
+- `release_work_order_line_allocation`: requires a reason and allows release only before shipment execution/run assignment.
+
+All work-order tables have RLS enabled and forced. Browser clients have read-only grants for permitted commercial roles; all writes use narrowly scoped RPCs. Drivers cannot read work-order or allocation records. The idempotency binding table has no client access.
 
 ## 7. Required invariants
 
