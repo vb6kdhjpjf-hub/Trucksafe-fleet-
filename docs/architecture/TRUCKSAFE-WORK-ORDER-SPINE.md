@@ -128,7 +128,7 @@ Candidates are limited to pending delivery stops whose customer, driver, vehicle
 
 ## 10. Financial and enterprise boundary
 
-This phase captures order, run execution and delivery facts only. Do not invent prices, VAT, revenue recognition, costs or profit. Later financial layers must distinguish quote/contract value, earned revenue policy, invoicing, cash collection, currency/FX, tax basis and verified actual costs.
+This phase captures order, run execution and delivery facts only. Daily-stop kilogram measurements are aggregate physical-stop measurements; they are not automatically allocated across the customer shipments at that address. Do not infer per-customer weight or cost from cartons/units. Customer-level weight and cost allocation requires verified item weights or explicit line-level weight allocation in a later phase. Do not invent prices, VAT, revenue recognition, costs or profit. Later financial layers must distinguish quote/contract value, earned revenue policy, invoicing, cash collection, currency/FX, tax basis and verified actual costs.
 
 For large customers, integrate with existing ERP/TMS through external IDs, staged imports, reconciliation and controlled cutover. Do not require rip-and-replace.
 
