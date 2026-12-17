@@ -250,6 +250,7 @@ begin
   select s.* into v_shipment from public.shipments s
   where s.id=v_assignment.shipment_id and s.fleet_id=p_fleet_id
   for update;
+  if not found then raise exception 'Customer shipment was not found in this fleet'; end if;
   select st.* into v_shipment_stop from public.shipment_stops st
   where st.id=v_assignment.shipment_stop_id and st.shipment_id=v_assignment.shipment_id
     and st.fleet_id=p_fleet_id for update;
@@ -293,14 +294,34 @@ begin
     where s.fleet_id=new.fleet_id
       and s.assigned_vehicle_id=new.vehicle_id
       and s.status in ('planned','assigned','in_transit','partially_delivered','delivery_exception')
-      and not exists (
-        select 1
-        from public.daily_work_stop_shipment_stops a
-        join public.daily_work_stops dws
-          on dws.id=a.daily_work_stop_id and dws.fleet_id=a.fleet_id
-        where a.fleet_id=s.fleet_id and a.shipment_id=s.id
-          and dws.plan_id=new.id
-          and s.assigned_driver_id=new.driver_id
+      and (
+        s.assigned_driver_id is distinct from new.driver_id
+        or not exists (
+          select 1
+          from public.daily_work_stop_shipment_stops a
+          join public.daily_work_stops dws
+            on dws.id=a.daily_work_stop_id and dws.fleet_id=a.fleet_id
+          where a.fleet_id=s.fleet_id and a.shipment_id=s.id
+            and dws.plan_id=new.id
+        )
+        or exists (
+          select 1
+          from public.shipment_stops pending_stop
+          where pending_stop.fleet_id=s.fleet_id
+            and pending_stop.shipment_id=s.id
+            and pending_stop.stop_type='delivery'
+            and pending_stop.status='pending'
+            and not exists (
+              select 1
+              from public.daily_work_stop_shipment_stops a
+              join public.daily_work_stops dws
+                on dws.id=a.daily_work_stop_id and dws.fleet_id=a.fleet_id
+              where a.fleet_id=pending_stop.fleet_id
+                and a.shipment_id=pending_stop.shipment_id
+                and a.shipment_stop_id=pending_stop.id
+                and dws.plan_id=new.id
+            )
+        )
       )
   ) then
     raise exception 'Cannot activate daily work plan while an open shipment is not attached to this run';
@@ -342,6 +363,20 @@ security definer
 set search_path = ''
 as $function$
 begin
+  if new.id is not null and exists (
+    select 1
+    from public.daily_work_stop_shipment_stops a
+    join public.daily_work_stops dws
+      on dws.id=a.daily_work_stop_id and dws.fleet_id=a.fleet_id
+    join public.daily_work_plans p
+      on p.id=dws.plan_id and p.fleet_id=dws.fleet_id
+    where a.fleet_id=new.fleet_id and a.shipment_id=new.id
+      and (p.driver_id is distinct from new.assigned_driver_id
+        or p.vehicle_id is distinct from new.assigned_vehicle_id)
+  ) then
+    raise exception 'Shipment driver and vehicle must remain assigned to its distribution run';
+  end if;
+
   if new.assigned_vehicle_id is null
      or new.status not in ('planned','assigned','in_transit','partially_delivered','delivery_exception') then
     return new;
@@ -371,6 +406,12 @@ begin
   return new;
 end;
 $function$;
+
+drop trigger if exists z_shipments_reject_active_daily_plan on public.shipments;
+create trigger z_shipments_reject_active_daily_plan
+before insert or update of fleet_id,assigned_driver_id,assigned_vehicle_id,status
+on public.shipments
+for each row execute function private.reject_shipment_if_daily_plan_active();
 
 revoke all on function public.attach_daily_work_stop_shipment_stops(uuid,uuid,jsonb) from public,anon;
 revoke all on function public.detach_daily_work_stop_shipment_stop(uuid,uuid,uuid,text) from public,anon;
