@@ -24,7 +24,7 @@ const blankForm = () => ({
   stops: [blankStop()]
 });
 const sourceLabels = { weighbridge_ticket: "תעודת שקילה", certified_onboard_scale: "משקל מובנה מאושר" };
-const normalizeAddress = value => String(value || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("he-IL");
+const normalizeAddress = value => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("he-IL");
 
 export default function DailyWorkPage() {
   const router = useRouter();
