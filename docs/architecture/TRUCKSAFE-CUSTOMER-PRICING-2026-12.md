@@ -42,3 +42,5 @@ This phase establishes selling-price capture and VAT arithmetic. It does not yet
 ## Verification
 
 A rollback-only Test-project fixture exercises customer-list precedence, per-item fallback to the default base list, VAT totals, effective-dated price replacement, unchanged historical order snapshots, manager-approved overrides, and confirmed-order price immutability. The fixture rolls back all inserted rows.
+
+The pricing migration is intentionally additive: existing work orders and historical work-order lines are not backfilled or assigned inferred prices.
