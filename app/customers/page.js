@@ -176,7 +176,7 @@ export default function CustomersPage(){
                   <b>{customer.display_name}</b>
                   <small>{[customer.legal_name,customer.business_number?("מס׳ עסק "+customer.business_number):null,customer.phone,customer.email].filter(Boolean).join(" · ")||"לא הוזנו פרטי קשר נוספים"}</small>
                   <small>{customerSites.length} אתרי אספקה פעילים</small>
-                  {customerSites.map(site=><div key={site.id} className="customer-site-row"><MapPin size={14}/><span><b>{site.site_name}</b><small>{[site.address,site.city,site.contact_name,site.contact_phone].filter(Boolean).join(" · ")}</small>{site.delivery_instructions&&<small>{site.delivery_instructions}</small>}</span></div>)}
+                  {customerSites.map(site=><div key={site.id} style={{display:"flex",gap:10,alignItems:"flex-start",marginTop:10,paddingTop:8,borderTop:"1px solid var(--border, #e5e7eb)"}}><MapPin size={14}/><span style={{display:"grid",gap:3,minWidth:0}}><b>{site.site_name}</b><small>{[site.address,site.city,site.contact_name,site.contact_phone].filter(Boolean).join(" · ")}</small>{site.delivery_instructions&&<small>{site.delivery_instructions}</small>}</span></div>)}
                 </div>
                 {canManage&&<button type="button" className="secondary-btn" onClick={()=>{setSelectedCustomerId(customer.id);setShowSiteForm(value=>!value);setSiteForm(emptySite());}}>הוספת אתר</button>}
               </article>;
