@@ -44,3 +44,9 @@ This phase establishes selling-price capture and VAT arithmetic. It does not yet
 A rollback-only Test-project fixture exercises customer-list precedence, per-item fallback to the default base list, VAT totals, effective-dated price replacement, unchanged historical order snapshots, manager-approved overrides, and confirmed-order price immutability. The fixture rolls back all inserted rows.
 
 The pricing migration is intentionally additive: existing work orders and historical work-order lines are not backfilled or assigned inferred prices.
+
+## Currency and confirmation controls
+
+A fleet's active default base price list establishes the fleet pricing currency. Assigned active customer-specific lists must use that same currency; activating a new default base list is rejected if it would make an assigned customer list inconsistent. This prevents a single work order from summing line values in mixed currencies without an explicit FX policy.
+
+Work-order confirmation is rejected by a database trigger while any line remains unpriced. A line can be priced from the current customer/base list or through a manager-approved, reasoned override before confirmation.
