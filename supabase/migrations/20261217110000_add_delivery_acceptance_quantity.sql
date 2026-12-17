@@ -1,0 +1,2 @@
+-- Superseded by 20261217062255_add_delivery_acceptance_quantity.sql.
+-- Kept as a harmless compatibility marker; the canonical migration matches Test history.
