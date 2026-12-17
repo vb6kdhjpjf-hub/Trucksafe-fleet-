@@ -72,7 +72,7 @@ The daily-work page now supports:
 - opening a GPS trip after the pre-trip checklist and using the existing GPS tracking workflow;
 - retaining the existing weight measurement and stop-completion workflow.
 
-Candidates are limited to pending delivery stops whose customer, driver, vehicle and normalized address match the selected run stop. The UI is a convenience; the database RPC remains authoritative.
+Candidates are limited to pending delivery stops whose customer, driver, vehicle, scheduled Israel-local date and normalized address match the selected run stop. The database rechecks all of these conditions. The UI is a convenience; the database RPC remains authoritative.
 
 ## 6. Work orders and quantity allocation (next commercial phase)
 
@@ -97,7 +97,7 @@ Candidates are limited to pending delivery stops whose customer, driver, vehicle
 
 1. A customer shipment, shipment stop and delivery proof each resolve to exactly one customer.
 2. A daily run has exactly one vehicle and one driver; it can contain shipment stops for many customers.
-3. A physical run stop can group multiple customer shipment stops only at the same normalized address.
+3. A physical run stop can group multiple customer shipment stops only at the same normalized address and run date.
 4. A shipment stop belongs to at most one daily run at a time.
 5. Every attached shipment belongs to the same fleet and is assigned to the run's driver and vehicle.
 6. Every pending delivery stop of an open shipment attached to a run must be included before activation. A shipment is assigned to one run as a whole in this phase; if an order must be fulfilled across different days/runs, create separate customer shipments with explicit quantities and link them later through work-order line allocations.
