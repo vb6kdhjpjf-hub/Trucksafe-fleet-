@@ -103,7 +103,7 @@ export default function DailyWorkPage() {
     if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return; }
     const [stopResult, tripResult] = await Promise.all([
       supabase.from("daily_work_stops")
-        .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at")
+        .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at,skipped_by")
         .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no"),
       supabase.from("trips")
         .select("id,fleet_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at")
@@ -343,6 +343,34 @@ export default function DailyWorkPage() {
       notify("בדיקת הרכב נשמרה ונסיעת החלוקה נפתחה. מעקב GPS זמין במסך משימות ונסיעות.", "success");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן לפתוח את נסיעת החלוקה: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
+  async function skipDailyWorkStop(plan, stop) {
+    const assignedDriver = drivers.find(driver => driver.id === plan?.driver_id);
+    if (!canManage && assignedDriver?.user_id !== session?.user?.id) {
+      notify("רק מנהל מורשה או הנהג המשויך לקו יכולים לדלג על תחנה.", "error");
+      return;
+    }
+    const reason = window.prompt("סיבת דילוג על התחנה (לפחות 8 תווים):");
+    if (!reason || reason.trim().length < 8) return;
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await supabase.rpc("skip_daily_work_stop", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_stop_id: stop.id,
+        p_reason: reason.trim()
+      });
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      await loadData(session.user, generation);
+      if (generation === authGenerationRef.current) notify("התחנה סומנה כדילוג והסיבה נשמרה ביומן הביקורת.", "success");
+    } catch (error) {
+      if (generation === authGenerationRef.current) notify("לא ניתן לדלג על התחנה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
       if (generation === authGenerationRef.current) setBusy(false);
     }
