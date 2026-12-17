@@ -354,6 +354,16 @@ begin
 end;
 $function$;
 
+-- Ensure the daily-plan activation guard is installed even on Test schemas
+-- that provisioned the tables without replaying the earlier workflow migration.
+drop trigger if exists z_daily_work_plans_reject_other_work_active on public.daily_work_plans;
+create trigger z_daily_work_plans_reject_other_work_active
+before insert or update of fleet_id,vehicle_id,status
+on public.daily_work_plans
+for each row execute function private.reject_daily_plan_if_other_work_active();
+
+revoke all on function private.reject_daily_plan_if_other_work_active() from public,anon,authenticated;
+
 -- Let an attached shipment progress through its own stop/proof lifecycle while
 -- the daily plan reserves the truck. A new/unlinked shipment cannot bypass it.
 create or replace function private.reject_shipment_if_daily_plan_active()
