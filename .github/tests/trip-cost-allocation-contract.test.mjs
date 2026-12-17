@@ -35,7 +35,7 @@ test("GPS allocation uses completed stop intervals, remaining cargo weights and 
  assert.match(migration,/ld\.is_return or sw\.sequence_no>=ld\.destination_sequence/);
  assert.match(migration,/v_cost\.amount-r\.rounded_total/);
  assert.match(migration,/allocation_status='allocated'/);
- assert.match(migration,/SECURITY DEFINER/);
+ assert.match(migration,/security definer/);
  assert.match(migration,/set search_path=''/);
 });
 
