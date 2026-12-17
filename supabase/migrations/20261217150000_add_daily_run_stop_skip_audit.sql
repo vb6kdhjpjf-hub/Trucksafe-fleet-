@@ -85,6 +85,7 @@ declare
   v_actor uuid := auth.uid();
   v_plan public.daily_work_plans%rowtype;
   v_stop public.daily_work_stops%rowtype;
+  v_candidate_driver_id uuid;
   v_is_manager boolean;
 begin
   if v_actor is null then raise exception 'Authentication required'; end if;
@@ -102,16 +103,28 @@ begin
     p_fleet_id,array['owner','fleet_manager','dispatcher']::text[]
   );
 
+  select p.driver_id into v_candidate_driver_id
+  from public.daily_work_plans p
+  where p.id=p_plan_id and p.fleet_id=p_fleet_id;
+  if not found then raise exception 'Daily work plan not found in this fleet'; end if;
+
+  if not v_is_manager then
+    perform 1 from public.drivers d
+    where d.id=v_candidate_driver_id and d.fleet_id=p_fleet_id
+      and d.user_id=v_actor and d.status='active'
+    for share;
+    if not found then
+      raise exception 'Only the active assigned driver or an authorized fleet manager may skip this stop';
+    end if;
+  end if;
+
   select p.* into v_plan
   from public.daily_work_plans p
   where p.id=p_plan_id and p.fleet_id=p_fleet_id
   for update;
-  if not found or v_plan.status<>'active' then
-    raise exception 'Only a stop in an active daily run can be skipped';
-  end if;
-
-  if not v_is_manager and not private.is_active_assigned_fleet_driver(p_fleet_id,v_plan.driver_id) then
-    raise exception 'Only the active assigned driver or an authorized fleet manager may skip this stop';
+  if not found or v_plan.status<>'active'
+     or v_plan.driver_id is distinct from v_candidate_driver_id then
+    raise exception 'Only a stop in an active daily run with unchanged assignment can be skipped';
   end if;
 
   select s.* into v_stop
