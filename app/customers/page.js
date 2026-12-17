@@ -6,9 +6,9 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight, Building2, MapPin, Plus, RefreshCw, Truck, Users } from "lucide-react";
 
-const emptyCustomer = () => ({display_name:"",legal_name:"",business_number:"",phone:"",email:""});
+const emptyCustomer = () => ({display_name:"",customer_code:"",legal_name:"",contact_name:"",phone:"",email:"",notes:""});
 const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact_name:"",contact_phone:"",delivery_instructions:""});
-const managerRoles = ["owner","fleet_manager"];
+const managerRoles = ["owner","fleet_manager","dispatcher"];
 const viewRoles = ["owner","fleet_manager","dispatcher"];
 
 export default function CustomersPage(){
@@ -32,11 +32,11 @@ export default function CustomersPage(){
   const load = useCallback(async(fleetId)=>{
     const [customerResult,siteResult] = await Promise.all([
       supabase.from("customers")
-        .select("id,display_name,legal_name,business_number,phone,email,status,created_at")
+        .select("id,display_name,customer_code,legal_name,contact_name,phone,email,notes,status,created_at")
         .eq("fleet_id",fleetId).eq("status","active").order("display_name"),
       supabase.from("customer_sites")
-        .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,status,created_at")
-        .eq("fleet_id",fleetId).eq("status","active").order("site_name")
+        .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,is_active,created_at")
+        .eq("fleet_id",fleetId).eq("is_active",true).order("site_name")
     ]);
     if(customerResult.error || siteResult.error) throw new Error(customerResult.error?.message || siteResult.error?.message || "לא ניתן לטעון את מאגר הלקוחות");
     const nextCustomers = customerResult.data || [];
@@ -95,10 +95,12 @@ export default function CustomersPage(){
       const {data,error}=await supabase.rpc("create_customer",{
         p_fleet_id:fleet.id,
         p_display_name:customerForm.display_name.trim(),
+        p_customer_code:customerForm.customer_code.trim()||null,
         p_legal_name:customerForm.legal_name.trim()||null,
-        p_business_number:customerForm.business_number.trim()||null,
+        p_contact_name:customerForm.contact_name.trim()||null,
         p_phone:customerForm.phone.trim()||null,
-        p_email:customerForm.email.trim().toLowerCase()||null
+        p_email:customerForm.email.trim().toLowerCase()||null,
+        p_notes:customerForm.notes.trim()||null
       });
       if(error)throw error;
       await load(fleet.id);
@@ -151,17 +153,19 @@ export default function CustomersPage(){
         <div className="fleet-stats">
           <article><Users/><strong>{customers.length}</strong><span>לקוחות פעילים</span></article>
           <article><MapPin/><strong>{sites.length}</strong><span>אתרי אספקה פעילים</span></article>
-          <article><Building2/><strong>{customers.filter(customer=>customer.business_number).length}</strong><span>לקוחות עם מספר עסק</span></article>
-          <article><RefreshCw/><strong>{fleet?.role==="dispatcher"?"צפייה":"ניהול"}</strong><span>הרשאה לפי תפקיד</span></article>
+          <article><Building2/><strong>{customers.filter(customer=>customer.customer_code).length}</strong><span>לקוחות עם מספר עסק</span></article>
+          <article><RefreshCw/><strong>{fleet?.role==="dispatcher"?"תפעול":"ניהול"}</strong><span>הרשאה לפי תפקיד</span></article>
         </div>
         {showCustomerForm&&canManage&&<form className="form-card driver-form" onSubmit={createCustomer}>
           <h3>רישום לקוח חדש</h3>
           <div className="driver-form-grid">
             <label>שם לקוח / חברה<input required maxLength={160} value={customerForm.display_name} onChange={event=>setCustomerForm({...customerForm,display_name:event.target.value})}/></label>
             <label>שם משפטי<input maxLength={200} value={customerForm.legal_name} onChange={event=>setCustomerForm({...customerForm,legal_name:event.target.value})}/></label>
-            <label>ח.פ. / ע.מ. / מספר עסק<input maxLength={40} value={customerForm.business_number} onChange={event=>setCustomerForm({...customerForm,business_number:event.target.value})}/></label>
+            <label>קוד לקוח במערכת<input maxLength={80} value={customerForm.customer_code} onChange={event=>setCustomerForm({...customerForm,customer_code:event.target.value})}/></label>
+            <label>איש קשר<input maxLength={160} value={customerForm.contact_name} onChange={event=>setCustomerForm({...customerForm,contact_name:event.target.value})}/></label>
             <label>טלפון<input type="tel" maxLength={40} value={customerForm.phone} onChange={event=>setCustomerForm({...customerForm,phone:event.target.value})}/></label>
             <label>דוא״ל<input type="email" maxLength={254} value={customerForm.email} onChange={event=>setCustomerForm({...customerForm,email:event.target.value})}/></label>
+            <label className="shipment-wide">הערות<textarea rows="3" maxLength={2000} value={customerForm.notes} onChange={event=>setCustomerForm({...customerForm,notes:event.target.value})}/></label>
           </div>
           <div className="driver-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר…":"שמירת לקוח"}</button><button type="button" className="secondary-btn" disabled={saving} onClick={()=>setShowCustomerForm(false)}>ביטול</button></div>
         </form>}
@@ -174,7 +178,7 @@ export default function CustomersPage(){
                 <Building2 size={20}/>
                 <div style={{flex:1,minWidth:0}}>
                   <b>{customer.display_name}</b>
-                  <small>{[customer.legal_name,customer.business_number?("מס׳ עסק "+customer.business_number):null,customer.phone,customer.email].filter(Boolean).join(" · ")||"לא הוזנו פרטי קשר נוספים"}</small>
+                  <small>{[customer.legal_name,customer.customer_code?("קוד לקוח "+customer.customer_code):null,customer.contact_name,customer.phone,customer.email].filter(Boolean).join(" · ")||"לא הוזנו פרטי קשר נוספים"}</small>
                   <small>{customerSites.length} אתרי אספקה פעילים</small>
                   {customerSites.map(site=><div key={site.id} style={{display:"flex",gap:10,alignItems:"flex-start",marginTop:10,paddingTop:8,borderTop:"1px solid var(--border, #e5e7eb)"}}><MapPin size={14}/><span style={{display:"grid",gap:3,minWidth:0}}><b>{site.site_name}</b><small>{[site.address,site.city,site.contact_name,site.contact_phone].filter(Boolean).join(" · ")}</small>{site.delivery_instructions&&<small>{site.delivery_instructions}</small>}</span></div>)}
                 </div>
