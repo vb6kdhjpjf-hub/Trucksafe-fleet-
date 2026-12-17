@@ -159,9 +159,10 @@ export default function WorkOrdersPage(){
       const {data,error:rpcError}=await supabase.rpc("create_work_order",{...payload,p_idempotency_key:createAttemptRef.current.key});
       if(rpcError)throw rpcError;
       createAttemptRef.current=null;
-      await load(fleet.id);
       setSelectedId(data);setForm(emptyForm());setShowForm(false);
       setMessage("הזמנת העבודה נשמרה כטיוטה.");
+      try{await load(fleet.id);}
+      catch(refreshError){setError("ההזמנה נשמרה בהצלחה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אפשר ללחוץ על רענון; אין צורך ליצור את ההזמנה מחדש.");}
     }catch(e){setError("שמירת הזמנת העבודה נכשלה: "+(e?.message||"שגיאה")+". ניתן לנסות שוב עם אותם פרטים; מפתח הבקשה נשמר כדי למנוע כפילות.");}
     finally{setSaving(false);}
   }
