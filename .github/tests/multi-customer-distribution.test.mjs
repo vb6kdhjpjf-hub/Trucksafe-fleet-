@@ -32,7 +32,7 @@ test("run shipment assignment is tenant-safe, role-checked, address-matched and 
   assert.match(body, /customer_id is null/i);
   assert.match(body, /assigned_driver_id is distinct from v_plan\.driver_id/i);
   assert.match(body, /assigned_vehicle_id is distinct from v_plan\.vehicle_id/i);
-  assert.match(body, /v_shipment\.scheduled_at at time zone 'Asia\\/Jerusalem'/i);
+  assert.match(body, /v_shipment\.scheduled_at at time zone 'Asia\/Jerusalem'/i);
   assert.match(body, /regexp_replace/i);
   assert.match(body, /shipment_stop_attached/i);
   assert.match(migration, /alter table public\.daily_work_stop_shipment_stops force row level security/i);
