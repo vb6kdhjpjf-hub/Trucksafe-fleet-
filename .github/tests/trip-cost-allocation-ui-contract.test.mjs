@@ -16,8 +16,12 @@ test("shipment creation captures and sends unit weights without forcing unknown 
 test("trip cost workspace uses authenticated fleet resolution and controlled RPCs only",async()=>{
  const page=await read("app/trip-costs/page.js");
  assert.match(page,/resolveFleetWorkspace/);
- assert.match(page,/supabase\.rpc\("create_trip_cost_entry"/);
+ assert.match(page,/supabase\.rpc\(direct\?"create_direct_trip_cost_entry":"create_trip_cost_entry"/);
  assert.match(page,/supabase\.rpc\("allocate_trip_cost_by_route_distance"/);
+ assert.match(page,/p_idempotency_key:idempotencyKey/);
+ assert.match(page,/requestKeyRef/);
+ assert.match(page,/שיוך עלות/);
+ assert.match(page,/סיבה לשיוך הישיר/);
  assert.doesNotMatch(page,/\.insert\(|\.update\(|\.upsert\(/);
  assert.match(page,/ההוצאה נשארה ללא חלוקה/);
  assert.match(page,/רכישת דלק אינה בהכרח צריכת דלק/);
