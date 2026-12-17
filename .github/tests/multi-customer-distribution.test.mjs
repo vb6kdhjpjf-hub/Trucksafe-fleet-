@@ -61,7 +61,7 @@ test("activation permits only shipments fully attached to the same run and prese
   assert.match(body, /tasks t/i);
   assert.match(body, /trips tr/i);
   assert.match(body, /another active daily work plan/i);
-  assert.match(migration, /create trigger z_daily_work_plans_reject_other_work_active[\\s\\S]*?execute function private\\.reject_daily_plan_if_other_work_active/i);
+  assert.match(migration, /create trigger z_daily_work_plans_reject_other_work_active[\s\S]*?execute function private\.reject_daily_plan_if_other_work_active/i);
 });
 
 test("attached shipments can progress while the run owns the vehicle but cannot be reassigned away from it", () => {
