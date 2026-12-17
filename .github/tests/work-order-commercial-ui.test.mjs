@@ -42,6 +42,6 @@ test("ambiguous create retries retain an idempotency key instead of silently cre
 
 test("work orders are discoverable from the main commercial workspace navigation",()=>{
   assert.match(home,/href="\/work-orders">הזמנות עבודה/);
-  assert.match(customers,/href="\\/work-orders"/);
-  assert.match(shipments,/href="\\/work-orders"/);
+  assert.match(customers,/href="\/work-orders"/);
+  assert.match(shipments,/href="\/work-orders"/);
 });
