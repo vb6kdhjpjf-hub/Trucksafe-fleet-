@@ -5,7 +5,7 @@ const root=new URL("../../",import.meta.url);
 const read=async path=>readFile(new URL(path,root),"utf8");
 
 test("shipment lines snapshot optional per-unit cargo weights for later cost allocation",async()=>{
- const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ const migration=await read("supabase/migrations/20261217071419_add_gps_weighted_trip_cost_allocation.sql");
  assert.match(migration,/add column if not exists unit_weight_kg/);
  assert.match(migration,/add column if not exists planned_weight_kg/);
  assert.match(migration,/when v_unit='kg' then 1 when v_unit='tonne' then 1000/);
@@ -14,7 +14,7 @@ test("shipment lines snapshot optional per-unit cargo weights for later cost all
 });
 
 test("trip costs are fleet isolated and finance-manager controlled",async()=>{
- const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ const migration=await read("supabase/migrations/20261217071419_add_gps_weighted_trip_cost_allocation.sql");
  for(const table of ["trip_cost_entries","trip_cost_allocations","trip_cost_audit_events"]){
   assert.match(migration,new RegExp("alter table public\\."+table+" enable row level security"));
   assert.match(migration,new RegExp("alter table public\\."+table+" force row level security"));
@@ -26,7 +26,7 @@ test("trip costs are fleet isolated and finance-manager controlled",async()=>{
 });
 
 test("GPS allocation uses completed stop intervals, remaining cargo weights and cent reconciliation",async()=>{
- const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ const migration=await read("supabase/migrations/20261217071419_add_gps_weighted_trip_cost_allocation.sql");
  assert.match(migration,/create or replace function public\.allocate_trip_cost_by_route_distance/);
  assert.match(migration,/public\.trip_locations where trip_id=v_trip\.id/);
  assert.match(migration,/daily_work_stop_shipment_stops/);
@@ -40,8 +40,8 @@ test("GPS allocation uses completed stop intervals, remaining cargo weights and 
 });
 
 test("automatic allocation requires complete GPS coverage and known cargo weights",async()=>{
- const allocation=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
- const coverage=await read("supabase/migrations/20261217071210_require_complete_gps_leg_coverage.sql");
+ const allocation=await read("supabase/migrations/20261217071419_add_gps_weighted_trip_cost_allocation.sql");
+ const coverage=await read("supabase/migrations/20261217071552_require_complete_gps_leg_coverage.sql");
  assert.match(allocation,/planned_weight_kg is null or sl\.planned_weight_kg<=0/);
  assert.match(coverage,/max_gap>interval '10 minutes'/);
  assert.match(coverage,/segment_count=0/);
