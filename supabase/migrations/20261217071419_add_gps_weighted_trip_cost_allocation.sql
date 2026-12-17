@@ -63,7 +63,6 @@ create table public.trip_cost_audit_events (
 
 create index trip_cost_entries_fleet_trip_idx on public.trip_cost_entries(fleet_id,trip_id,created_at desc);
 create index trip_cost_allocations_fleet_customer_idx on public.trip_cost_allocations(fleet_id,customer_id,created_at desc);
-create index shipment_stop_lines_fleet_weight_idx on public.shipment_stop_lines(fleet_id,shipment_id,stop_id);
 
 alter table public.trip_cost_entries enable row level security;
 alter table public.trip_cost_entries force row level security;
