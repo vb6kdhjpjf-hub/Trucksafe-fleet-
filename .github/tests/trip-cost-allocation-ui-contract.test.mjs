@@ -22,6 +22,7 @@ test("trip cost workspace uses authenticated fleet resolution and controlled RPC
  assert.match(page,/requestKeyRef/);
  assert.match(page,/שיוך עלות/);
  assert.match(page,/סיבה לשיוך הישיר/);
+ assert.match(page,/משקל המטען המתוכנן שנותר ברכב/);
  assert.doesNotMatch(page,/\.insert\(|\.update\(|\.upsert\(/);
  assert.match(page,/בדוק את מצב ההוצאה לפני ניסיון חוזר/);
  assert.match(page,/רכישת דלק אינה בהכרח צריכת דלק/);
