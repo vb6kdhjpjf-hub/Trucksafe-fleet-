@@ -82,3 +82,10 @@ test("unpriced lines block work-order confirmation at the database boundary", as
   assert.match(guard, /All work-order lines must have an approved price before confirmation/);
   assert.match(guard, /revoke all on function private\.guard_work_order_confirmation_pricing\(\) from public,anon,authenticated/);
 });
+
+test("customer and base price lists cannot introduce mixed currencies", async () => {
+  const guard = await read("supabase/migrations/20261217065912_enforce_consistent_customer_and_base_price_currency.sql");
+  assert.match(guard, /Customer price-list currency must match the fleet default base currency/);
+  assert.match(guard, /Default base currency must match every assigned active customer price list/);
+  assert.match(guard, /b\.currency<>v_list\.currency/);
+});
