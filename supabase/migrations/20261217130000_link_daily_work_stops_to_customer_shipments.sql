@@ -243,8 +243,8 @@ begin
   select dws.* into v_daily_stop from public.daily_work_stops dws
   where dws.id=v_assignment.daily_work_stop_id and dws.plan_id=p_plan_id and dws.fleet_id=p_fleet_id
   for update;
-  if not found or v_daily_stop.status not in ('pending','skipped') then
-    raise exception 'Only a pending or skipped run stop can release a customer shipment';
+  if not found then
+    raise exception 'The physical run stop was not found in this daily run';
   end if;
 
   select s.* into v_shipment from public.shipments s
