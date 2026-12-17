@@ -59,6 +59,7 @@ create table public.work_order_lines (
   ordered_quantity numeric(14,3) not null check (ordered_quantity > 0),
   created_at timestamptz not null default now(),
   constraint work_order_lines_fleet_id_id_key unique (fleet_id,id),
+  constraint work_order_lines_fleet_order_id_key unique (fleet_id,work_order_id,id),
   constraint work_order_lines_order_line_no_key unique (work_order_id,line_no),
   constraint work_order_lines_order_same_fleet_fkey
     foreign key (fleet_id,work_order_id) references public.work_orders(fleet_id,id) on delete restrict,
