@@ -21,7 +21,7 @@ No price, tax, revenue, cost, invoice, payment or profit field is introduced.
 - `create_work_order`: validates customer, external identity, date window, line count, units and decimal precision. Replaying the same idempotency key with the same actor/customer/payload returns the original order. A changed payload or identity is rejected.
 - `confirm_work_order`: confirms a non-empty draft.
 - `cancel_work_order`: owner/fleet-manager only; requires a meaningful reason; refuses cancellation while active allocations exist. Draft and confirmed cancellation both retain valid metadata.
-- `allocate_work_order_line_to_shipment_line`: requires a confirmed work order; locks order, order line, shipment and shipment line; enforces same fleet/customer, compatible unit, matching item code when both are present, and aggregate allocation bounds on both order and shipment lines. Description-only matches require a human review reason. Shipment must be planned/assigned and not already attached to a distribution run.
+- `allocate_work_order_line_to_shipment_line`: requires a confirmed work order; locks order, order line, shipment and shipment line; release follows the same order-first lock sequence to avoid allocation/release deadlocks; enforces same fleet/customer, compatible unit, matching item code when both are present, and aggregate allocation bounds on both order and shipment lines. Description-only matches require a human review reason. Shipment must be planned/assigned and not already attached to a distribution run.
 - `release_work_order_line_allocation`: requires a reason and allows release only before shipment execution and route assignment; retains the released allocation and audit history.
 
 ## Security
@@ -41,7 +41,7 @@ The new Hebrew RTL `/work-orders` workspace supports draft creation, line entry,
 
 ## Validation
 
-- Migration applied successfully to Test; the migration history version is `20261217054156` and the branch filename matches it exactly.
+- Both migrations applied successfully to Test; migration history versions `20261217054156` (work-order spine) and `20261217054605` (allocation release lock-order hardening) match the branch filenames exactly.
 - A rollback-only Test SQL exercise passed: create customer and shipments, create/replay work order, split one line across two shipments, reject cross-customer allocation, reject over-allocation, block cancellation with active allocations, release allocations and cancel a confirmed order, and cancel a draft order.
 - Catalog inspection confirmed RLS enabled and forced on all five tables; anon has no SELECT and authenticated has no INSERT/UPDATE; the private idempotency table has no client access.
 - The dedicated SQL integration fixture `.github/tests/work-order-commercial-e2e.sql` is registered with the rollback SQL test runner.
