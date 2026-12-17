@@ -348,24 +348,21 @@ export default function WorkOrdersPage(){
             const active=selectedAllocations.filter(a=>a.work_order_line_id===line.id&&a.status==="active");
             const allocated=active.reduce((sum,a)=>sum+Number(a.allocated_quantity),0);
             return <article className="vehicle-row" key={line.id}>
-              <Package size={18}/><div style={{flex:1,minWidth:0}}><b>{line.description}</b><small>{line.item_code||"ללא קוד פריט"} · {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</small>
+              <Package size={18}/>
+              <div style={{flex:1,minWidth:0}}>
+                <b>{line.description}</b>
+                <small>{line.item_code||"ללא קוד פריט"} · {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</small>
                 <small>{line.pricing_status==="unpriced"?"לא תומחר":line.price_source==="manual_override"?"מחיר חריג שאושר":line.price_source==="customer_list"?"מחירון לקוח":"מחירון בסיס"} · {line.unit_price===null?"—":money(line.unit_price,line.currency||"ILS")} ליחידה</small>
                 {line.pricing_status!=="unpriced"&&<small>נטו {money(line.line_net_total,line.currency||"ILS")} · מע״מ {money(line.line_vat_amount,line.currency||"ILS")} · כולל {money(line.line_gross_total,line.currency||"ILS")}</small>}
               </div>
-              <div style={{textAlign:"left"}}><b>{fmt(allocated)} / {fmt(line.ordered_quantity)}</b><small>הוקצו / הוזמנו</small>
+              <div style={{textAlign:"left"}}>
+                <b>{fmt(allocated)} / {fmt(line.ordered_quantity)}</b><small>הוקצו / הוזמנו</small>
                 {selected.status==="draft"&&line.pricing_status==="unpriced"&&<small style={{color:"#a15c00"}}>נדרש מחיר לפני אישור</small>}
               </div>
               {selected.status==="draft"&&<div style={{display:"grid",gap:6}}>
                 {line.pricing_status!=="approved_override"&&<button type="button" className="secondary-btn" disabled={saving} onClick={()=>refreshLinePrice(line)}>רענון מחירון</button>}
                 {canCancelRoles.includes(fleet?.role)&&<button type="button" className="secondary-btn" disabled={saving} onClick={()=>overrideLinePrice(line)}>מחיר חריג</button>}
               </div>}
-            </article>;
-          })}\n        </div>\n        {selected.status==="confirmed"&&<form
-            const active=selectedAllocations.filter(a=>a.work_order_line_id===line.id&&a.status==="active");
-            const allocated=active.reduce((sum,a)=>sum+Number(a.allocated_quantity),0);
-            return <article className="vehicle-row" key={line.id}>
-              <Package size={18}/><div style={{flex:1,minWidth:0}}><b>{line.description}</b><small>{line.item_code||"ללא קוד פריט"} · {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</small></div>
-              <div style={{textAlign:"left"}}><b>{fmt(allocated)} / {fmt(line.ordered_quantity)}</b><small>הוקצו / הוזמנו</small></div>
             </article>;
           })}
         </div>
