@@ -1594,6 +1594,9 @@ async function assertBrowserWorkspaceAccess({
       await addMaintenanceButton.click();
       const maintenanceForm = ownerPage.locator("form.form-card");
       await maintenanceForm.waitFor({ state: "visible", timeout: 10000 });
+      // The financial amount field is intentionally conditional on an explicit
+      // financial classification; select one before asserting its validation.
+      await maintenanceForm.getByLabel("סוג נתון כספי").selectOption("direct_repair");
       const maintenanceCost = maintenanceForm.getByLabel("עלות בש״ח");
       const maintenanceOdometer = maintenanceForm.getByLabel("קילומטראז׳ בעת הטיפול");
       await maintenanceCost.fill("-1");
