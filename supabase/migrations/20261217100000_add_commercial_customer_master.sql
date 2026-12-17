@@ -16,12 +16,13 @@ create table public.customers (
   created_by uuid not null references auth.users(id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint customers_fleet_id_id_key unique (fleet_id,id),
-  constraint customers_code_unique_per_fleet unique (fleet_id,customer_code)
+  constraint customers_fleet_id_id_key unique (fleet_id,id)
 );
 
 create index customers_fleet_status_name_idx
   on public.customers(fleet_id,status,display_name);
+create unique index customers_fleet_code_ci_key
+  on public.customers(fleet_id,lower(customer_code)) where customer_code is not null;
 
 create table public.customer_sites (
   id uuid primary key default gen_random_uuid(),
@@ -83,6 +84,21 @@ create index customer_audit_customer_created_idx
 create index customer_audit_shipment_created_idx
   on public.customer_audit_events(fleet_id,shipment_id,created_at desc)
   where shipment_id is not null;
+
+create or replace function private.reject_customer_audit_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  raise exception 'Customer audit events are immutable';
+end;
+$function$;
+
+revoke all on function private.reject_customer_audit_mutation() from public,anon,authenticated;
+create trigger customer_audit_events_immutable
+  before update or delete on public.customer_audit_events
+  for each row execute function private.reject_customer_audit_mutation();
 
 alter table public.shipments
   add column customer_id uuid,
