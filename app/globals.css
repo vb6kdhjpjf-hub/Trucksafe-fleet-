@@ -395,3 +395,16 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .fleet-nav-coming{color:#9aa4b3;white-space:normal}
 @media(max-width:900px){.fleet-header{height:auto;min-height:76px;flex-wrap:wrap;gap:8px;padding-top:10px;padding-bottom:10px}.drivers-header-actions{width:100%;justify-content:space-between;flex-wrap:wrap}.fleet-nav-groups{flex:1;flex-wrap:wrap;gap:3px}.fleet-nav-group>summary{padding:8px 9px}}
 @media(max-width:520px){.fleet-nav-groups{width:100%;justify-content:space-between}.fleet-nav-group>summary{font-size:11px;padding:8px 6px}.fleet-nav-menu{min-width:165px}.drivers-header-actions{gap:7px}.logout-btn{padding:8px 10px}}
+
+.daily-stop-linked-shipments{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #dce8fb;border-radius:10px;background:#f6f9ff}
+.daily-stop-linked-shipments>b{font-size:11px;color:#34527f}
+.daily-linked-shipment{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #e7edf7;font-size:11px;color:#34445d}
+.daily-linked-shipment:last-of-type{border-bottom:0}
+.daily-linked-shipment .secondary-btn{padding:6px 9px;font-size:10px;white-space:nowrap}
+.daily-stop-linked-shipments>small,.daily-run-link-form>small{font-size:10px;color:#778397;line-height:1.6}
+.daily-run-link-form{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;border:1px dashed #cbd8eb;border-radius:10px;background:#fbfcff}
+.daily-run-link-form label{display:grid;gap:6px;flex:1;min-width:220px;font-size:11px;color:#66758b}
+.daily-run-link-form select{width:100%;min-width:0;border:1px solid #e1e7ef;border-radius:8px;padding:9px;background:#fff;color:#25344b;font:inherit;font-size:12px}
+.daily-run-link-form .secondary-btn{min-height:37px}
+.daily-run-link-form>small{flex-basis:100%}
+@media(max-width:760px){.daily-linked-shipment{align-items:flex-start;flex-direction:column}.daily-run-link-form{align-items:stretch;flex-direction:column}.daily-run-link-form .secondary-btn{width:100%;justify-content:center}}
