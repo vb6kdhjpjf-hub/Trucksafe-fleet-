@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const sql = readFileSync(new URL("../../supabase/migrations/20261217120000_add_customer_master_and_shipment_link.sql", import.meta.url), "utf8");
