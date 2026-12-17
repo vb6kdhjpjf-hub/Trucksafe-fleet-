@@ -222,11 +222,11 @@ declare
   visible_customers integer;
   line_id uuid;
   result jsonb;
-  trip_id uuid;
+  new_trip_id uuid;
   rejected boolean := false;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
-  trip_id:=public.start_daily_work_plan_trip(
+  new_trip_id:=public.start_daily_work_plan_trip(
     f.fleet_id,f.plan_id,
     jsonb_build_object(
       'צמיגים ולחץ אוויר תקינים',true,
@@ -238,13 +238,13 @@ begin
       'מסמכי רכב ורישיון נהיגה בתוקף',true
     )
   );
-  if trip_id is null or not exists(
+  if new_trip_id is null or not exists(
     select 1 from public.trips tr
-    where tr.id=trip_id and tr.daily_work_plan_id=f.plan_id and tr.status='active'
+    where tr.id=new_trip_id and tr.daily_work_plan_id=f.plan_id and tr.status='active'
   ) then raise exception 'A passing pre-trip inspection did not open a GPS trip for the daily run'; end if;
-  insert into public.trip_locations(trip_id,driver_id,latitude,longitude,speed_kmh,heading_degrees)
-  values(trip_id,f.driver_id,32.8,35.5,0,180);
-  if not exists(select 1 from public.trip_locations l where l.trip_id=trip_id and l.driver_id=f.driver_id) then
+  insert into public.trip_locations(new_trip_id,driver_id,latitude,longitude,speed_kmh,heading_degrees)
+  values(new_trip_id,f.driver_id,32.8,35.5,0,180);
+  if not exists(select 1 from public.trip_locations l where l.new_trip_id=new_trip_id and l.driver_id=f.driver_id) then
     raise exception 'The assigned driver could not save a GPS point for the multi-customer run';
   end if;
 
@@ -266,7 +266,7 @@ begin
   if result->>'stop_status'<>'completed' then
     raise exception 'Assigned driver could not complete one customer shipment stop during the active multi-customer run';
   end if;
-  perform public.finish_trip(f.fleet_id,trip_id);
+  perform public.finish_trip(f.fleet_id,new_trip_id);
   if (select p.status from public.daily_work_plans p where p.id=f.plan_id and p.fleet_id=f.fleet_id)<>'completed' then
     raise exception 'Finishing the GPS trip did not close the daily distribution run';
   end if;
