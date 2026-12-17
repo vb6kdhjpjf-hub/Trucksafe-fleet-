@@ -26,6 +26,11 @@ const blankForm = () => ({
 });
 const sourceLabels = { weighbridge_ticket: "תעודת שקילה", certified_onboard_scale: "משקל מובנה מאושר" };
 const normalizeAddress = value => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("he-IL");
+const israelDate = value => {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(value));
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return values.year + "-" + values.month + "-" + values.day;
+};
 const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
 
 export default function DailyWorkPage() {
@@ -79,7 +84,7 @@ export default function DailyWorkPage() {
       supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
       supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
-      supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
+      supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
       supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id)
     ]);
@@ -246,6 +251,7 @@ export default function DailyWorkPage() {
         ["planned","assigned"].includes(shipment.status) &&
         shipment.assigned_driver_id === plan.driver_id &&
         shipment.assigned_vehicle_id === plan.vehicle_id &&
+        (!shipment.scheduled_at || israelDate(shipment.scheduled_at) === plan.work_date) &&
         normalizeAddress(stop.address) === normalizeAddress(dailyStop.address);
     });
   }
