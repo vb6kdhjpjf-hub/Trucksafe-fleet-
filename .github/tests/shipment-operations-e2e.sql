@@ -612,6 +612,7 @@ on conflict(fleet_id,user_id) do update set role='driver';
 do $delivery_document_test$
 declare
  f record; result jsonb; note_id uuid; note_number text; snapshot jsonb; adjustment_id uuid; rejected boolean; msg text;
+ deleted_memberships integer;
  missing_meta_shipment_id uuid; missing_meta_stop_id uuid; missing_meta_stop_line_id uuid; missing_meta_result jsonb;
 begin
  select * into f from pg_temp.shipment_test_fixture;
@@ -629,6 +630,13 @@ begin
  -- even while the driver row and shipment assignment still exist.
  delete from public.fleet_members
  where fleet_id=f.fleet_id and user_id=f.driver_user_id;
+ get diagnostics deleted_memberships = row_count;
+ if deleted_memberships<>1 then
+  raise exception 'Expected to remove exactly one driver membership, removed %',deleted_memberships;
+ end if;
+ if private.is_fleet_member(f.fleet_id) then
+  raise exception 'Fleet membership helper still reports access after the driver membership row was removed';
+ end if;
  rejected:=false;
  begin
   perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
@@ -639,7 +647,7 @@ begin
   rejected:=msg ilike '%Only an active fleet member may record delivery proof%';
  end;
  if not rejected then
-  raise exception 'A driver removed from fleet membership reached delivery-proof validation';
+  raise exception 'A driver removed from fleet membership reached delivery-proof validation; actual RPC error: %',coalesce(msg,'no exception');
  end if;
  insert into pg_temp.shipment_test_results
  values('delivery-proof RPC denies an assigned driver immediately after membership removal','PASS');
