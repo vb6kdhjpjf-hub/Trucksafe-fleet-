@@ -10,7 +10,7 @@ test("shipment lines snapshot optional per-unit cargo weights for later cost all
  assert.match(migration,/add column if not exists planned_weight_kg/);
  assert.match(migration,/when v_unit='kg' then 1 when v_unit='tonne' then 1000/);
  assert.match(migration,/round\(v_quantity\*v_line_weights\[v_line_index\+1\],3\)/);
- assert.match(migration,/shipment_stop_lines_planned_weight_kg_check/);
+ assert.match(migration,/shipment_stop_lines_planned_weight_kg_check/);\n assert.doesNotMatch(migration,/shipment_stop_lines_fleet_weight_idx/);\n const cleanup=await read("supabase/migrations/20261217072013_remove_duplicate_shipment_stop_weight_index.sql");\n assert.match(cleanup,/drop index if exists public\\.shipment_stop_lines_fleet_weight_idx/);
 });
 
 test("trip costs are fleet isolated and finance-manager controlled",async()=>{
