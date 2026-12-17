@@ -21,14 +21,19 @@ export default function TripCostsPage(){
  const tripById=useMemo(()=>new Map(trips.map(t=>[t.id,t])),[trips]);
  const customerById=useMemo(()=>new Map(customers.map(c=>[c.id,c.display_name])),[customers]);
  const load=useCallback(async fleetId=>{
-  const [tripResult,costResult,allocationResult,customerResult]=await Promise.all([
-   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicles(registration_number),drivers(full_name)").eq("fleet_id",fleetId).not("daily_work_plan_id","is",null).order("started_at",{ascending:false}).limit(250),
+  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult]=await Promise.all([
+   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).not("daily_work_plan_id","is",null).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
    supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
    supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
-   supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name")
+   supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name"),
+   supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId),
+   supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId)
   ]);
-  for(const r of [tripResult,costResult,allocationResult,customerResult])if(r.error)throw new Error(r.error.message);
-  setTrips(tripResult.data||[]);setEntries(costResult.data||[]);setAllocations(allocationResult.data||[]);setCustomers(customerResult.data||[]);
+  for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult])if(r.error)throw new Error(r.error.message);
+  const vehicleById=new Map((vehicleResult.data||[]).map(v=>[v.id,v]));
+  const driverById=new Map((driverResult.data||[]).map(d=>[d.id,d]));
+  setTrips((tripResult.data||[]).map(t=>({...t,vehicles:vehicleById.get(t.vehicle_id)||null,drivers:driverById.get(t.driver_id)||null})));
+  setEntries(costResult.data||[]);setAllocations(allocationResult.data||[]);setCustomers(customerResult.data||[]);
  },[]);
  useEffect(()=>{
   let alive=true;
