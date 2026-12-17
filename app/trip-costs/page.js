@@ -7,7 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight,RefreshCw,Plus,Route,Wallet,Calculator,CheckCircle2,AlertCircle } from "lucide-react";
 
 const categories=[["fuel","דלק"],["toll","אגרות כביש"],["parking","חניה"],["maintenance","תחזוקה"],["driver","הוצאות נהג"],["other","אחר"]];
-const blank=()=>({trip_id:"",category:"fuel",amount:"",description:""});
+const blank=()=>({trip_id:"",category:"fuel",amount:"",description:"",direct_shipment_id:"",direct_reason:""});
 const money=value=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",maximumFractionDigits:2}).format(Number(value)||0);
 const km=value=>new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
 const managers=["owner","fleet_manager"];
@@ -20,19 +20,32 @@ export default function TripCostsPage(){
  const canManage=managers.includes(fleet?.role);
  const tripById=useMemo(()=>new Map(trips.map(t=>[t.id,t])),[trips]);
  const customerById=useMemo(()=>new Map(customers.map(c=>[c.id,c.display_name])),[customers]);
+ const selectedTripShipments=useMemo(()=>tripById.get(form.trip_id)?.shipments||[],[tripById,form.trip_id]);
+ const shipmentById=useMemo(()=>new Map(trips.flatMap(t=>(t.shipments||[]).map(shipment=>[shipment.id,shipment]))),[trips]);
  const load=useCallback(async fleetId=>{
-  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult]=await Promise.all([
+  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await Promise.all([
    supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).not("daily_work_plan_id","is",null).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
-   supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
-   supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
+   supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
+   supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
    supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name"),
    supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId),
-   supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId)
+   supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId),
+   supabase.from("daily_work_stops").select("id,plan_id").eq("fleet_id",fleetId),
+   supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId),
+   supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId)
   ]);
-  for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult])if(r.error)throw new Error(r.error.message);
+  for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult])if(r.error)throw new Error(r.error.message);
   const vehicleById=new Map((vehicleResult.data||[]).map(v=>[v.id,v]));
   const driverById=new Map((driverResult.data||[]).map(d=>[d.id,d]));
-  setTrips((tripResult.data||[]).map(t=>({...t,vehicles:vehicleById.get(t.vehicle_id)||null,drivers:driverById.get(t.driver_id)||null})));
+  const stopPlanById=new Map((stopResult.data||[]).map(stop=>[stop.id,stop.plan_id]));
+  const shipmentById=new Map((shipmentResult.data||[]).map(shipment=>[shipment.id,shipment]));
+  const shipmentsByPlan=new Map();
+  for(const assignment of assignmentResult.data||[]){
+   const planId=stopPlanById.get(assignment.daily_work_stop_id);const shipment=shipmentById.get(assignment.shipment_id);
+   if(!planId||!shipment?.customer_id)continue;
+   const list=shipmentsByPlan.get(planId)||[];if(!list.some(item=>item.id===shipment.id))list.push(shipment);shipmentsByPlan.set(planId,list);
+  }
+  setTrips((tripResult.data||[]).map(t=>({...t,vehicles:vehicleById.get(t.vehicle_id)||null,drivers:driverById.get(t.driver_id)||null,shipments:shipmentsByPlan.get(t.daily_work_plan_id)||[]})));
   setEntries(costResult.data||[]);setAllocations(allocationResult.data||[]);setCustomers(customerResult.data||[]);
  },[]);
  useEffect(()=>{
@@ -61,13 +74,14 @@ export default function TripCostsPage(){
  async function save(e){
   e.preventDefault();if(!canManage||saving)return;
   const amount=Number(form.amount);
-  if(!tripById.has(form.trip_id)||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\d+(?:\.\d{1,2})?$/.test(String(form.amount).trim())||form.description.trim().length<3){setError("יש לבחור נסיעה, להזין סכום תקין ותיאור של לפחות 3 תווים.");return;}
+  if(!tripById.has(form.trip_id)||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\d+(?:\.\d{1,2})?$/.test(String(form.amount).trim())||form.description.trim().length<3||(form.direct_shipment_id&&(!selectedTripShipments.some(shipment=>shipment.id===form.direct_shipment_id)||form.direct_reason.trim().length<8))){setError("יש לבחור נסיעה, להזין סכום תקין ותיאור של לפחות 3 תווים.");return;}
   setSaving(true);setError("");setMessage("");
   try{
-   const {data,error:rpcError}=await supabase.rpc("create_trip_cost_entry",{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim()});
+   const direct=Boolean(form.direct_shipment_id);
+   const {data,error:rpcError}=await supabase.rpc(direct?"create_direct_trip_cost_entry":"create_trip_cost_entry",direct?{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_shipment_id:form.direct_shipment_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_reason:form.direct_reason.trim()}:{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim()});
    if(rpcError)throw rpcError;
    setForm(blank());setShowForm(false);
-   try{await load(fleet.id);setMessage("ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
+   try{await load(fleet.id);setMessage(direct?"ההוצאה נשמרה ושויכה ישירות למשלוח שנבחר.":"ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
    catch(refreshError){setMessage("ההוצאה נשמרה בהצלחה, אך רענון הנתונים נכשל. אין צורך להזין אותה שוב.");}
   }catch(e){setError("שמירת ההוצאה נכשלה: "+(e?.message||"שגיאה"));}
   finally{setSaving(false);}
@@ -102,7 +116,9 @@ export default function TripCostsPage(){
    <label>נסיעת חלוקה<select required value={form.trip_id} onChange={e=>setForm(v=>({...v,trip_id:e.target.value}))}><option value="">בחר נסיעה</option>{trips.map(t=><option key={t.id} value={t.id}>{t.vehicles?.registration_number||"רכב"} · {t.started_at?new Date(t.started_at).toLocaleString("he-IL"):"ללא מועד"} · {t.status==="completed"?"הושלמה":"פעילה"}</option>)}</select></label>
    <label>סוג הוצאה<select value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))}>{categories.map(c=><option key={c[0]} value={c[0]}>{c[1]}</option>)}</select></label>
    <label>סכום בש״ח<input required type="number" min="0.01" max="100000000" step="0.01" value={form.amount} onChange={e=>setForm(v=>({...v,amount:e.target.value}))}/></label>
-   <label>תיאור / אסמכתה<input required minLength="3" maxLength="500" value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))} placeholder="לדוגמה: תדלוק בתחנה, כביש 6, חניה"/></label>
+   <label>שיוך עלות (אופציונלי)<select value={form.direct_shipment_id} onChange={e=>setForm(v=>({...v,direct_shipment_id:e.target.value,direct_reason:""}))}><option value="">הוצאה משותפת — חלוקה לפי GPS ומשקל</option>{selectedTripShipments.map(shipment=><option key={shipment.id} value={shipment.id}>{customerById.get(shipment.customer_id)||shipment.customer_name} · {shipment.delivery_reference||shipment.customer_reference||"משלוח"}</option>)}</select></label>
+   {form.direct_shipment_id&&<label>סיבה לשיוך הישיר<input required minLength="8" maxLength="500" value={form.direct_reason} onChange={e=>setForm(v=>({...v,direct_reason:e.target.value}))} placeholder="לדוגמה: אגרת כניסה מיוחדת ללקוח"/></label>}
+   <label>תיאור / אסמכתה<input required minLength="3" maxLength="500" value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))} placeholder="לדוגמה: תדלוק לנסיעה, כביש 6, חניה"/></label>
    <div className="fleet-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר...":"שמירת הוצאה"}</button><button type="button" className="secondary-btn" onClick={()=>setShowForm(false)}>ביטול</button></div>
   </form>}
   <section className="fleet-panel">
@@ -113,7 +129,7 @@ export default function TripCostsPage(){
      <td>{trip?.vehicles?.registration_number||"רכב"}<small>{trip?.started_at?new Date(trip.started_at).toLocaleDateString("he-IL"):"—"}</small></td>
      <td>{categories.find(c=>c[0]===entry.category)?.[1]||entry.category}</td><td>{entry.description}</td><td>{money(entry.amount)}</td>
      <td>{entry.allocation_status==="allocated"?"חולק":"ממתין לחלוקה"}</td>
-     <td>{parts.length?parts.map(part=><div key={part.id}>{customerById.get(part.customer_id)||"לקוח"} · {money(part.amount)} · {km(part.allocated_distance_km)} ק״מ</div>):"—"}</td>
+     <td>{parts.length?parts.map(part=><div key={part.id}>{customerById.get(part.customer_id)||"לקוח"} · {money(part.amount)} · {part.allocation_method==="direct_to_shipment"?"שיוך ישיר · "+(shipmentById.get(part.shipment_id)?.delivery_reference||"משלוח"):km(part.allocated_distance_km)+" ק״מ"}</div>):"—"}</td>
      <td>{entry.allocation_status==="unallocated"?(trip?.status==="completed"?<button className="secondary-btn" disabled={Boolean(allocating)} onClick={()=>allocate(entry)}>{allocating===entry.id?"מחשב...":"חלוקה לפי GPS"}</button>:<span>לאחר סיום הנסיעה</span>):<span>הושלם</span>}</td>
     </tr>;})}
     </tbody></table></div>}
