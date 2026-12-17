@@ -1,7 +1,7 @@
 # TruckSafe Enterprise Business Core — Architecture RFC
 
 **Status:** Design proposal; not an approved database migration  
-**Branch:** `feature/enterprise-business-core-design-2026-12`  
+**Branch:** `feature/multi-customer-route-foundation-2026-12` (stacked on the customer-master foundation)  
 **Baseline:** `64bcbf6588f2216286e996c2fd3c0a6c0985927e`  
 **Scope:** Tenant-safe commercial records and job-level profitability, layered onto existing fleet operations.
 
@@ -19,7 +19,9 @@ The current schema already contains:
 
 - `fleets`, `fleet_members`, `vehicles`, and `drivers` as the tenant and resource foundation.
 - `shipments`, `shipment_lines`, `shipment_stops`, `shipment_stop_lines`, and `shipment_stop_events` for cargo and delivery execution.
-- `daily_work_plans`, `daily_work_stops`, and `daily_load_events` for measured daily work and load control.
+- `daily_work_plans`, `daily_work_stops`, and `daily_load_events` for measured daily work, load control and the multi-customer distribution manifest.
+- `daily_work_stop_shipment_stops` links one physical unload stop to several customer-specific shipment stops without merging customer cargo or delivery proofs.
+- `trips.daily_work_plan_id` links the GPS-tracked trip to the daily distribution run; legacy task trips continue to use `task_id`.
 - `delivery_proofs`, `delivery_notes`, and `delivery_note_adjustments` for proof and immutable delivery documents.
 - `fuel_entries` for fuel transactions.
 - `enterprise_import_*` tables for a test-only import foundation.
@@ -30,7 +32,7 @@ As of this branch, `20261217100000_add_commercial_customer_master.sql` adds the 
 
 ## 3. Proposed bounded contexts and tables
 
-The customer master and shipment link in section A are now implemented in this development branch. The remaining entities below are proposals and must be reconciled against the complete live migration history before implementation.
+The customer master, customer-specific shipment link, multi-customer daily distribution run and GPS trip linkage are implemented on the current development branch. The remaining commercial entities below are proposals and must be reconciled against the complete live migration history before implementation.
 
 ### A. Customer and commercial master data
 
@@ -148,7 +150,7 @@ Never claim “one-click migration” until these steps are implemented and test
 - Agree accounting policy for revenue recognition, cost allocation, tax, FX, and margin.
 
 ### Phase 1 — customer master and work-order spine
-- **Implemented in this branch:** customers, customer sites, external ERP references, immutable audit events, fleet-scoped shipment customer linkage, and idempotent customer-aware shipment creation.
+- **Implemented in this branch:** customers, customer sites, external ERP references, immutable audit events, fleet-scoped shipment customer linkage, idempotent customer-aware shipment creation, multi-customer daily runs, customer-specific stop assignment, pre-trip validation and GPS trip linkage.
 - **Next:** add quotes, work orders, lines, and work-order↔shipment allocation without duplicating the existing shipment execution model.
 - Add RLS, grants, audit, constraints and rollback/forward-fix plan for each new commercial entity.
 - Expand the UI only after each server contract is tested.
