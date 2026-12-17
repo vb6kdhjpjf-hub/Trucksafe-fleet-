@@ -231,12 +231,17 @@ begin
     raise exception 'A customer and idempotency key are required';
   end if;
 
+  with eligible_customer as (
+    select c.display_name
+    from public.customers c
+    where c.fleet_id=p_fleet_id and c.id=p_customer_id and c.status='active'
+    for share
+  )
   insert into public.shipment_customer_request_bindings(
     fleet_id,idempotency_key,customer_id,customer_name_snapshot,actor_id
   )
-  select p_fleet_id,p_idempotency_key,p_customer_id,c.display_name,v_actor
-  from public.customers c
-  where c.fleet_id=p_fleet_id and c.id=p_customer_id and c.status='active'
+  select p_fleet_id,p_idempotency_key,p_customer_id,eligible_customer.display_name,v_actor
+  from eligible_customer
   on conflict (fleet_id,idempotency_key) do nothing;
 
   select b.customer_id,b.customer_name_snapshot,b.actor_id,b.shipment_id
