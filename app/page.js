@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
-import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel } from "lucide-react";
+import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel, Tags } from "lucide-react";
 import TurnstileCaptcha from "../components/TurnstileCaptcha";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
@@ -702,7 +702,7 @@ export default function Home() {
         <details className="fleet-nav-group"><summary>בית</summary><div className="fleet-nav-menu"><a href="/">לוח הבקרה</a></div></details>
         <details className="fleet-nav-group"><summary>עבודה</summary><div className="fleet-nav-menu">
           <a href="/daily-work">תוכניות עבודה</a><a href="/tasks">משימות ונסיעות</a><a href="/shipments">משלוחים ותעודות</a>{["owner","fleet_manager","dispatcher"].includes(fleet.role)&&<><a href="/customers">לקוחות ואתרי אספקה</a><a href="/work-orders">הזמנות עבודה</a></>}<a href="/map">מפת נהגים</a><a href="/incidents">אירועי בטיחות</a>
-          {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
+          {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/price-lists">מחירונים וקטלוג</a><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
         </div></details>
         <details className="fleet-nav-group"><summary>צי</summary><div className="fleet-nav-menu">
           <a href="/drivers">ניהול נהגים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
