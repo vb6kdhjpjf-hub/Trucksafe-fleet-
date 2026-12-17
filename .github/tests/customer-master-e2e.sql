@@ -42,6 +42,13 @@ begin
 
   customer_a := public.create_customer(fleet_a,'לקוח אלפא','ALPHA-001','אלפא בע"מ','איש קשר','050-0000000','alpha@example.invalid','');
   customer_a2 := public.create_customer(fleet_a,'לקוח בטא','BETA-002');
+  rejected := false;
+  begin
+    perform public.create_customer(fleet_a,'כפילות קוד','alpha-001');
+  exception when unique_violation then rejected := true;
+  end;
+  if not rejected then raise exception 'Customer code uniqueness is not case-insensitive within a fleet'; end if;
+
   perform set_config('request.jwt.claim.sub',owner_b::text,true);
   customer_b := public.create_customer(fleet_b,'לקוח מבודד','BETA-001');
   perform set_config('request.jwt.claim.sub',owner_a::text,true);
@@ -74,6 +81,17 @@ begin
 
   rejected := false;
   begin
+    update public.customer_audit_events set reason='attempted audit rewrite'
+      where fleet_id=fleet_a and shipment_id=shipment_a;
+  exception when others then
+    get stacked diagnostics message = message_text;
+    rejected := message ilike '%immutable%';
+  end;
+  if not rejected then raise exception 'Customer audit event was mutable'; end if;
+
+
+  rejected := false;
+  begin
     perform public.link_shipment_customer(fleet_a,shipment_a,customer_b,'cross fleet link attempt');
   exception when others then
     get stacked diagnostics message = message_text;
@@ -94,9 +112,11 @@ begin
     (owner_a,dispatcher_a,driver_a,owner_b,fleet_a,fleet_b,customer_a,customer_a2,customer_b,site_a,shipment_a);
   insert into pg_temp.customer_master_test_results values
     ('customer creation and site creation through authorized RPCs','PASS'),
+    ('customer code is case-insensitively unique within a fleet','PASS'),
     ('dispatcher can link a same-fleet customer to a shipment','PASS'),
     ('shipment legacy customer-name snapshot is preserved','PASS'),
     ('shipment customer link writes an audit event','PASS'),
+    ('customer audit events reject update and delete mutation','PASS'),
     ('cross-fleet customer linkage is rejected','PASS'),
     ('linkage reason is mandatory and bounded','PASS'),
     ('drivers cannot read or create commercial customer records','PASS'),
