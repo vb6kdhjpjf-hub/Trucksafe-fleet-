@@ -332,7 +332,7 @@ select
 union all
 select 'run activation waits until all assigned customer shipments and pending delivery stops are attached','PASS'
 union all
-select 'address mismatch, duplicate stop assignment and unauthorized driver writes are rejected','PASS'
+select 'schedule-date mismatch, address mismatch, duplicate stop assignment and unauthorized driver writes are rejected','PASS'
 union all
 select 'assigned driver sees run assignments but not the commercial customer master','PASS'
 union all
