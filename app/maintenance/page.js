@@ -101,7 +101,7 @@ export default function MaintenancePage() {
     try{
       const {error}=await supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:financeRetry.recordId,p_cost_kind:financeRetry.kind,p_amount:financeRetry.amount,p_basis_odometer_km:financeRetry.basis,p_target_odometer_km:financeRetry.target,p_idempotency_key:financeRetry.key});
       if(error)throw error;
-      setFinanceRetry(null);await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הנתון הכספי נשמר בהצלחה.");
+      setFinanceRetry(null);setForm(blank);setShowForm(false);await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הנתון הכספי נשמר בהצלחה.");
     }catch(error){setMessage("שמירת הנתון הכספי עדיין נכשלה: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
   }
@@ -181,7 +181,7 @@ export default function MaintenancePage() {
   const totalAccruedReserve=reserveRows.reduce((sum,r)=>sum+Number(r.accrued_reserve_ils||0),0);
   const costByVehicle=vehicles.map(v=>{const list=actualFinancials.filter(r=>r.vehicle_id===v.id);return {vehicle:v,total:list.reduce((sum,r)=>sum+Number(r.amount||0),0),count:list.length};}).filter(x=>x.count>0).sort((x,y)=>y.total-x.total);
   const monthlyCosts=Array.from({length:6},(_,index)=>{const d=new Date(today+"T12:00:00.000Z");d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-index);const key=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");return {key,label:new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem",month:"long",year:"numeric"}).format(d),amount:actualFinancials.filter(r=>{const m=records.find(x=>x.id===r.maintenance_record_id);return (m?.completed_at||m?.scheduled_at||r.created_at||"").slice(0,7)===key;}).reduce((sum,r)=>sum+Number(r.amount||0),0)};}).reverse();
-  const financialByMaintenanceId=new Map(activeFinancials.map(r=>[r.maintenance_record_id,r]));
+  const financialByMaintenanceId=new Map([...activeFinancials].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)).map(r=>[r.maintenance_record_id,r]));
 
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען נתוני תחזוקה...</section></main>;
   return <main className="fleet-home maintenance-page" dir="rtl">
@@ -213,7 +213,7 @@ export default function MaintenancePage() {
         {form.cost_kind==="actual_service"&&<p>עלות זו תירשם כהוצאה בפועל לאחר השלמת הטיפול, ללא פריסה אוטומטית.</p>}
         {form.cost_kind==="direct_repair"&&<p>תיקון או תקלה יירשמו כהוצאה ישירה בלבד, ללא חישוב עלות לק״מ.</p>}</section>
         <label>סטטוס<select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}><option value="scheduled">מתוכנן</option><option value="completed">הושלם</option><option value="in_progress">בתהליך</option></select></label>
-        <div className="form-actions"><button className="primary-button" disabled={busy||!form.vehicle_id}>{busy?"שומר...":"שמירת טיפול"}</button><button type="button" className="secondary-button" onClick={()=>setShowForm(false)}>ביטול</button></div>
+        <div className="form-actions"><button className="primary-button" disabled={busy||!form.vehicle_id||Boolean(financeRetry)}>{busy?"שומר...":"שמירת טיפול"}</button><button type="button" className="secondary-button" onClick={()=>setShowForm(false)}>ביטול</button></div>
       </form>}
       <section className="data-card"><h3>מסמכים ותוקף רכב</h3><p>הזן את מועדי הטסט, הביטוח ורישיון הרכב. TruckSafe תציג התראה כאשר מועד מתקרב או עבר.</p>{vehicles.map(v=>{const x=compliance[v.id]||{};const dates=[["test_due_at","טסט"],["insurance_due_at","ביטוח"],["registration_due_at","רישיון רכב"]];return <div className="compliance-vehicle" key={v.id}><strong>{v.registration_number} · {[v.make,v.model].filter(Boolean).join(" ")}</strong><div className="form-grid">{dates.map(([key,label])=><label key={key}>{label}<input type="date" value={x[key]||""} disabled={!canManageMaintenance} onChange={e=>setCompliance(old=>({...old,[v.id]:{...(old[v.id]||{}),[key]:e.target.value}}))}/></label>)}</div><div className="row-actions">{dates.map(([key,label])=>{const value=x[key];if(!value)return <span key={key} className="status-pending">{label}: לא הוזן</span>;const diff=differenceInCalendarDays(value,today);return <span key={key} className={diff<0?"status-late":diff<=30?"status-pending":"status-done"}>{label}: {diff<0?"באיחור":diff<=30?"מתקרב":"בתוקף"} · {date(value)}</span>;})}</div>{canManageMaintenance&&<button className="primary-button" disabled={busy} onClick={()=>saveCompliance(v)}>שמירת תאריכים</button>}</div>;})}{!vehicles.length&&<p>אין כלי רכב להצגה.</p>}</section>
       {vehicleDue.length>0&&<section className="data-card"><h3>תזכורות לפי מועד הטיפול הבא ברכב</h3>{vehicleDue.map(v=><div className="data-row" key={v.id}><div><strong>{v.registration_number} · {[v.make,v.model].filter(Boolean).join(" ")}</strong><p>מועד טיפול הבא שהוגדר ברכב: {date(v.next_service_at)}</p></div><span className={v.next_service_at<today?"status-late":"status-pending"}>{v.next_service_at<today?"עבר מועד הטיפול":"מתקרב"}</span></div>)}</section>}
