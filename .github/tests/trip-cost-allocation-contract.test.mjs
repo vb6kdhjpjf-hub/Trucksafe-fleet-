@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+const root=new URL("../../",import.meta.url);
+const read=async path=>readFile(new URL(path,root),"utf8");
+
+test("shipment lines snapshot optional per-unit cargo weights for later cost allocation",async()=>{
+ const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ assert.match(migration,/add column if not exists unit_weight_kg/);
+ assert.match(migration,/add column if not exists planned_weight_kg/);
+ assert.match(migration,/when v_unit='kg' then 1 when v_unit='tonne' then 1000/);
+ assert.match(migration,/round\(v_quantity\*v_line_weights\[v_line_index\+1\],3\)/);
+ assert.match(migration,/shipment_stop_lines_planned_weight_kg_check/);
+});
+
+test("trip costs are fleet isolated and finance-manager controlled",async()=>{
+ const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ for(const table of ["trip_cost_entries","trip_cost_allocations","trip_cost_audit_events"]){
+  assert.match(migration,new RegExp("alter table public\\."+table+" enable row level security"));
+  assert.match(migration,new RegExp("alter table public\\."+table+" force row level security"));
+ }
+ assert.match(migration,/private\.has_fleet_role\(fleet_id,array\['owner','fleet_manager'\]/);
+ assert.match(migration,/revoke all on public\.trip_cost_entries,public\.trip_cost_allocations,public\.trip_cost_audit_events from anon,authenticated/);
+ assert.match(migration,/grant select on public\.trip_cost_entries,public\.trip_cost_allocations,public\.trip_cost_audit_events to authenticated/);
+ assert.match(migration,/foreign key \(fleet_id,customer_id\) references public\.customers\(fleet_id,id\)/);
+});
+
+test("GPS allocation uses completed stop intervals, remaining cargo weights and cent reconciliation",async()=>{
+ const migration=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ assert.match(migration,/create or replace function public\.allocate_trip_cost_by_route_distance/);
+ assert.match(migration,/public\.trip_locations where trip_id=v_trip\.id/);
+ assert.match(migration,/daily_work_stop_shipment_stops/);
+ assert.match(migration,/shipment_stop_lines sl/);
+ assert.match(migration,/sw\.sequence_no>=ld\.destination_sequence/);
+ assert.match(migration,/ld\.is_return or sw\.sequence_no>=ld\.destination_sequence/);
+ assert.match(migration,/v_cost\.amount-r\.rounded_total/);
+ assert.match(migration,/allocation_status='allocated'/);
+ assert.match(migration,/SECURITY DEFINER/);
+ assert.match(migration,/set search_path=''/);
+});
+
+test("automatic allocation requires complete GPS coverage and known cargo weights",async()=>{
+ const allocation=await read("supabase/migrations/20261217071100_add_gps_weighted_trip_cost_allocation.sql");
+ const coverage=await read("supabase/migrations/20261217071210_require_complete_gps_leg_coverage.sql");
+ assert.match(allocation,/planned_weight_kg is null or sl\.planned_weight_kg<=0/);
+ assert.match(coverage,/max_gap>interval '10 minutes'/);
+ assert.match(coverage,/segment_count=0/);
+ assert.match(coverage,/private\.trip_cost_gps_coverage_ok/);
+ assert.match(coverage,/GPS coverage is incomplete/);
+});
