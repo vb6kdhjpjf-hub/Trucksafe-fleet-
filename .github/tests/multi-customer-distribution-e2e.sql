@@ -38,6 +38,7 @@ declare
   rejected boolean;
   message text;
   attached_count integer;
+  assignment_id uuid;
 begin
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
@@ -119,6 +120,17 @@ begin
          where a.fleet_id=test_block.fleet_id and a.daily_work_stop_id=test_block.daily_stop_1)<>3 then
     raise exception 'One physical stop did not accept several customer shipments';
   end if;
+
+  select a.id into assignment_id from public.daily_work_stop_shipment_stops a
+  where a.fleet_id=test_block.fleet_id and a.shipment_stop_id=shipment_stop_ids[4];
+  perform public.detach_daily_work_stop_shipment_stop(
+    fleet_id,plan_id,assignment_id,'Correction before dispatch'
+  );
+  if exists(select 1 from public.daily_work_stop_shipment_stops a where a.id=assignment_id) then
+    raise exception 'A planned customer shipment stop was not detached';
+  end if;
+  perform public.attach_daily_work_stop_shipment_stops(fleet_id,plan_id,
+    jsonb_build_array(jsonb_build_object('daily_work_stop_id',daily_stop_2,'shipment_stop_id',shipment_stop_ids[4])));
 
   rejected := false;
   begin
@@ -243,6 +255,16 @@ declare
   message text;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
+  update public.daily_work_plans set status='completed'
+  where id=f.plan_id and fleet_id=f.fleet_id;
+  select a.id into assignment_id from public.daily_work_stop_shipment_stops a
+  where a.fleet_id=f.fleet_id and a.shipment_stop_id=f.shipment_stop_5;
+  perform public.detach_daily_work_stop_shipment_stop(
+    f.fleet_id,f.plan_id,assignment_id,'Reschedule undelivered delivery'
+  );
+  if exists(select 1 from public.daily_work_stop_shipment_stops a where a.id=assignment_id) then
+    raise exception 'An undelivered stop could not be released from a completed run';
+  end if;
   begin
     update public.daily_work_stop_shipment_events
     set reason='attempted rewrite'
@@ -267,6 +289,8 @@ select 'assigned driver sees run assignments but not the commercial customer mas
 union all
 select 'assigned driver can complete a customer-specific shipment stop during the active run','PASS'
 union all
-select 'run shipment assignment audit history is immutable','PASS';
+select 'run shipment assignment audit history is immutable','PASS'
+union all
+select 'undelivered customer stops can be released from a completed run for rescheduling','PASS';
 
 rollback;
