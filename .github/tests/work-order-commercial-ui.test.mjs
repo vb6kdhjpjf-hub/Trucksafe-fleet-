@@ -45,7 +45,7 @@ test("ambiguous create retries retain an idempotency key instead of silently cre
 });
 
 test("successful writes are not reported as failed when the subsequent refresh fails",()=>{
-  assert.match(page,/ההזמנה נשמרה כטיוטה/);
+  assert.match(page,/הזמנת העבודה נשמרה כטיוטה/);
   assert.match(page,/ההזמנה נשמרה בהצלחה, אך רענון הרשימה נכשל/);
   assert.match(page,/הפעולה נשמרה, אך רענון הרשימה נכשל/);
   assert.match(page,/השיוך נשמר, אך רענון הרשימה נכשל/);
