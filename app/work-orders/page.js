@@ -22,7 +22,7 @@ function toIso(value){
 }
 function quantity(value){
   const raw=String(value??"").trim();
-  if(!/^\\d+(?:\\.\\d{1,3})?$/.test(raw))return 0;
+  if(!/^\d+(?:\.\d{1,3})?$/.test(raw))return 0;
   const n=Number(raw);
   return Number.isFinite(n)&&n>0?n:0;
 }
