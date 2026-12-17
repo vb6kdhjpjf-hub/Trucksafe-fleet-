@@ -514,7 +514,7 @@ export default function DailyWorkPage() {
                     </select>
                   </label>
                   <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
-                  {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב ושהכתובת תואמת.</small>}
+                  {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב, שתאריך האספקה תואם לתאריך הקו ושהכתובת תואמת.</small>}
                 </div>}
                 {plan.status === "active" && stop.status === "pending" && <div className="daily-measurement-form">
                   <label>כמות בפועל (ק״ג)<input type="number" min="1" max={stop.planned_quantity_kg} step="1" value={input.quantity_kg ?? stop.planned_quantity_kg} onChange={e => setMeasurements(old => ({ ...old, [stop.id]: { ...old[stop.id], quantity_kg: e.target.value } }))}/></label>
