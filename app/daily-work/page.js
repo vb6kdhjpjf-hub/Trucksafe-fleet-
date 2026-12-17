@@ -493,7 +493,10 @@ export default function DailyWorkPage() {
           const assignedDriver = drivers.find(driver => driver.id === plan.driver_id);
           const canStartPlanTrip = canManage || assignedDriver?.user_id === session?.user?.id;
           const completed = stops.filter(stop => stop.status === "completed").length;
-          const progress = stops.length ? Math.round(completed / stops.length * 100) : 0;
+          const skipped = stops.filter(stop => stop.status === "skipped").length;
+          const resolved = completed + skipped;
+          const canSkipStop = canManage || assignedDriver?.user_id === session?.user?.id;
+          const progress = stops.length ? Math.round(resolved / stops.length * 100) : 0;
           return <article className="fleet-panel daily-plan-card" key={plan.id}>
             <div className="fleet-panel-head">
               <div><h3>{new Date(plan.work_date + "T00:00:00").toLocaleDateString("he-IL")} · {vehicleNames.get(plan.vehicle_id) || "רכב"}</h3><p><UserRound size={13}/> {driverNames.get(plan.driver_id) || "נהג"} · גרסה {plan.load_revision}</p></div>
@@ -505,8 +508,8 @@ export default function DailyWorkPage() {
               <div><small>מגבלת משקל כולל</small><b>{Number(plan.registered_gross_limit_kg).toLocaleString("he-IL")} ק״ג</b></div>
               <div><small>מקור שקילה אחרונה</small><b>{sourceLabels[plan.measurement_source] || "לא ידוע"}</b></div>
             </div>
-            <div className="daily-progress"><span>התקדמות תחנות: {completed}/{stops.length}</span><div><i style={{ width: progress + "%" }}/></div></div>
-            {plan.status === "completed" && completed < stops.length && <div className="daily-trip-warning">הנסיעה הסתיימה, אך נותרו תחנות שלא הושלמו. יש לבדוק משלוחים שלא נמסרו ולשחרר אותם לתכנון מחדש.</div>}
+            <div className="daily-progress"><span>התקדמות תחנות: {resolved}/{stops.length} · {completed} הושלמו · {skipped} דולגו</span><div><i style={{ width: progress + "%" }}/></div></div>
+            {plan.status === "completed" && resolved < stops.length && <div className="daily-trip-warning">הנסיעה הסתיימה, אך נותרו תחנות שלא הושלמו. יש לבדוק משלוחים שלא נמסרו ולשחרר אותם לתכנון מחדש.</div>}
             {canManage && plan.status === "planned" && <button className="primary-btn" disabled={busy || !stops.length} onClick={() => activatePlan(plan)}><Play size={15}/> הפעלת תוכנית</button>}
             {plan.status === "active" && activeTrip && <div className="daily-trip-state"><b>נסיעת החלוקה פעילה</b><span>התחילה: {activeTrip.started_at ? new Date(activeTrip.started_at).toLocaleString("he-IL") : "לא צוין"}</span><a className="nav-link" href="/tasks">מעקב GPS וסיום נסיעה</a></div>}
             {plan.status === "active" && !activeTrip && canStartPlanTrip && <button className="primary-btn" disabled={busy} onClick={() => openPlanPreTrip(plan)}><Play size={15}/> פתיחת נסיעה ובדיקת בטיחות</button>}
@@ -514,11 +517,13 @@ export default function DailyWorkPage() {
             <div className="daily-stop-list">{stops.map(stop => {
               const linkedAssignments = runStopAssignments.filter(link => link.daily_work_stop_id === stop.id);
               const candidates = availableShipmentStops(plan, stop);
+              const hasCompletedShipmentDelivery = linkedAssignments.some(link => shipmentStops.find(item => item.id === link.shipment_stop_id)?.status === "completed");
               const input = measurements[stop.id] || {};
               const expected = Number(plan.current_gross_weight_kg) + (stop.operation_kind === "load" ? 1 : -1) * Number(input.quantity_kg ?? stop.planned_quantity_kg);
               return <section className="daily-stop" key={stop.id}>
-                <div className="daily-stop-heading"><b>{stop.sequence_no}. {stop.operation_kind === "load" ? "העמסה" : "פריקה"} · {stop.address}</b><span className={stop.status === "completed" ? "task-status task-completed" : "task-status task-pending"}>{stop.status === "completed" ? "הושלמה" : "ממתינה"}</span></div>
+                <div className="daily-stop-heading"><b>{stop.sequence_no}. {stop.operation_kind === "load" ? "העמסה" : "פריקה"} · {stop.address}</b><span className={stop.status === "completed" ? "task-status task-completed" : "task-status task-pending"}>{stop.status === "completed" ? "הושלמה" : stop.status === "skipped" ? "דולגה" : "ממתינה"}</span></div>
                 <p>כמות מתוכננת: {Number(stop.planned_quantity_kg).toLocaleString("he-IL")} ק״ג {stop.actual_quantity_kg ? "· בוצעו " + Number(stop.actual_quantity_kg).toLocaleString("he-IL") + " ק״ג" : ""}</p>
+                {stop.status === "skipped" && <small className="daily-skipped-reason">סיבת דילוג: {stop.skipped_reason || "לא צוין"}</small>}
                 {linkedAssignments.length > 0 && <div className="daily-stop-linked-shipments">
                   <b>משלוחי לקוחות בתחנה זו ({linkedAssignments.length})</b>
                   {linkedAssignments.map(link => {
@@ -551,7 +556,10 @@ export default function DailyWorkPage() {
                   <label>מקור מדידה<select value={input.source || "weighbridge_ticket"} onChange={e => setMeasurements(old => ({ ...old, [stop.id]: { ...old[stop.id], source: e.target.value } }))}><option value="weighbridge_ticket">תעודת שקילה</option><option value="certified_onboard_scale">משקל מובנה מאושר</option></select></label>
                   <label className="daily-wide">מספר תעודה / אסמכתה<input maxLength="120" value={input.reference || ""} onChange={e => setMeasurements(old => ({ ...old, [stop.id]: { ...old[stop.id], reference: e.target.value } }))}/></label>
                   <div className="daily-measurement-hint">שינוי משקל צפוי לפי הכמות: {expected.toLocaleString("he-IL")} ק״ג. האישור יתקבל רק לפי השקילה בפועל ובדיקת השרת.</div>
-                  <button className="primary-btn" disabled={busy} onClick={() => completeStop(plan, stop)}><CheckCircle2 size={15}/> אישור שקילה והשלמת תחנה</button>
+                  <div className="task-actions">
+                    <button className="primary-btn" disabled={busy} onClick={() => completeStop(plan, stop)}><CheckCircle2 size={15}/> אישור שקילה והשלמת תחנה</button>
+                    {canSkipStop && !hasCompletedShipmentDelivery && <button type="button" className="secondary-btn" disabled={busy} onClick={() => skipDailyWorkStop(plan, stop)}>דילוג על תחנה עם סיבה</button>}
+                  </div>
                 </div>}
               </section>;
             })}</div>
