@@ -10,6 +10,7 @@ on:
       - chore/reproducible-supabase-local-env
       - release/review-candidate-2026-12
       - product/profit-os-blueprint-2026-12
+      - fix/daily-load-guard-fixture-resolution-2026-12
   pull_request:
     branches:
       - main
