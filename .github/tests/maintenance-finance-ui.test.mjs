@@ -9,7 +9,7 @@ test("maintenance UI never fetches or displays legacy cost on driver-visible mai
  assert.match(page,/from\("maintenance_records"\)\.select\("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status,created_at"\)/);
  assert.doesNotMatch(page,/select\([^\n]*\bcost\b[^\n]*\)\.eq\("fleet_id",id\)/);
  assert.doesNotMatch(page,/money\(r\.cost\)/);
- assert.match(page,/if\(canManageMaintenance\)/);
+ assert.match(page,/canManageMaintenance&&financial/);
 });
 
 test("maintenance financial records and reserve data are fetched only for fleet owners and managers",async()=>{
