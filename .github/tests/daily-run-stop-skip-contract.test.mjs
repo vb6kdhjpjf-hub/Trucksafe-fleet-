@@ -32,7 +32,7 @@ test("only the assigned driver or authorized manager can skip a pending stop wit
   assert.match(body, /for share/i);
   assert.match(body, /daily_load_events/i);
   assert.match(body, /shipment_stops ss/i);
-  assert.match(body, /ss\.status='completed'/i);
+  assert.match(body, /ss\.status in \('in_progress','completed','partially_completed'\)/i);
   assert.match(body, /status='skipped'/i);
   assert.match(body, /daily_work_stop_status_events/i);
 });
@@ -49,7 +49,7 @@ test("daily-work UI shows skipped status/reason and offers audited skip for elig
   assert.match(page, /stop\.skipped_reason/);
   assert.match(page, /stop\.status === "skipped"/);
   assert.match(page, /const resolved = completed \+ skipped/);
-  assert.match(page, /hasCompletedShipmentDelivery/);
+  assert.match(page, /hasProgressedShipmentDelivery/);
 });
 
 test("rollback integration fixture records a measured stop, skips another and closes the GPS run", () => {
