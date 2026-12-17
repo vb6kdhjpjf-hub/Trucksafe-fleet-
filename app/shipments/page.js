@@ -512,7 +512,7 @@ export default function ShipmentsPage(){
   return <main className="fleet-home">
     <header className="fleet-header"><a href="/" className="auth-brand"><span><Truck size={23}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></a><div className="drivers-header-actions">
       <a className="nav-link" href="/"><ArrowRight size={15}/> ראשי</a><a className="nav-link" href="/daily-work"><Scale size={15}/> תוכניות עבודה</a>
-      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a>{["owner","fleet_manager","dispatcher"].includes(role)&&<a className="nav-link" href="/customers">לקוחות</a>}<a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
+      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a>{["owner","fleet_manager","dispatcher"].includes(role)&&<a className="nav-link" href="/customers">לקוחות</a><a className="nav-link" href="/work-orders"><ClipboardList size={15}/> הזמנות עבודה</a>}<a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
     </div></header>
     <section className="fleet-content shipments-page">
       <div className="fleet-welcome"><div><small>תפעול משלוחים ואספקות</small><h2>משלוחים ותעודות משלוח</h2><p>{fleet?.name} · {shipments.length} משלוחים אחרונים</p></div>
