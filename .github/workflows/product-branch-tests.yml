@@ -13,7 +13,7 @@ on:
       - feature/trip-cost-allocation-profit-foundation-2026-12
       - feature/vehicle-operating-cost-model-2026-12
       - feature/unassigned-operational-mileage-2026-12
-      - feature/vehicle-operating-cost-model-2026-12
+      - feature/maintenance-cost-reserve-model-2026-12
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -21,6 +21,8 @@ on:
       - feature/delivery-acceptance-accounting-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
       - feature/vehicle-operating-cost-model-2026-12
+      - feature/unassigned-operational-mileage-2026-12
+      - feature/maintenance-cost-reserve-model-2026-12
 
 permissions:
   contents: read
