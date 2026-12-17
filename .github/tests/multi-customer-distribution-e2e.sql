@@ -2,11 +2,11 @@
 -- @auth-fixture driver_user_id multi-run-driver@example.invalid
 -- Rollback-only multi-customer distribution run, authorization and delivery progression test.
 begin;
-\ir ../../supabase/migrations/20261217100000_add_commercial_customer_master.sql
-\ir ../../supabase/migrations/20261217120000_add_shipment_customer_idempotency.sql
-\ir ../../supabase/migrations/20261217130000_link_daily_work_stops_to_customer_shipments.sql
-\ir ../../supabase/migrations/20261217140000_link_distribution_runs_to_gps_trips.sql
-\ir ../../supabase/migrations/20261217150000_add_daily_run_stop_skip_audit.sql
+\ir ../../supabase/migrations/20261217050801_add_commercial_customer_master.sql
+\ir ../../supabase/migrations/20261217050810_add_shipment_customer_idempotency.sql
+\ir ../../supabase/migrations/20261217050819_link_daily_work_stops_to_customer_shipments.sql
+\ir ../../supabase/migrations/20261217050827_link_distribution_runs_to_gps_trips.sql
+\ir ../../supabase/migrations/20261217050837_add_daily_run_stop_skip_audit.sql
 
 create temporary table multi_customer_run_fixture(
   owner_id uuid,driver_user_id uuid,fleet_id uuid,driver_id uuid,vehicle_id uuid,plan_id uuid,
