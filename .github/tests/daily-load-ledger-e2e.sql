@@ -340,7 +340,19 @@ begin
   if not rejected then raise exception 'Cross-fleet plan access was not rejected'; end if;
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
-  update public.daily_work_plans set status='completed' where id=plan_id;
+  -- Resolve every physical stop before closing this synthetic run. The two
+  -- measured load operations are completed in this fixture; the untouched
+  -- third stop is explicitly skipped through the audited driver RPC.
+  update public.daily_work_stops as dws
+     set status='completed',updated_at=now()
+   where dws.fleet_id=test_block.fleet_id and dws.plan_id=test_block.plan_id
+     and dws.id in (test_block.stop_unload,test_block.stop_load);
+  perform public.skip_daily_work_stop(
+    test_block.fleet_id,test_block.plan_id,test_block.stop_overunload,
+    'Synthetic test fixture: no unloading was required at this stop'
+  );
+
+  update public.daily_work_plans as dwp set status='completed' where dwp.id=test_block.plan_id;
 
   -- A daily plan must not activate while an open shipment already reserves its vehicle.
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -530,6 +542,7 @@ declare
   v_plan_id uuid;
   v_active_plans integer;
   v_affected integer;
+  v_stop_id uuid;
   rejected boolean := false;
 begin
   select fleet_id,driver_id,owner_id,plan_id
@@ -581,6 +594,18 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('driver cannot be deactivated while an assigned daily work plan is active','PASS');
 
+  -- Resolve every physical stop in the second fixture plan through the audited RPC
+  -- before completing it; never bypass the pending-stop completion guard.
+  for v_stop_id in
+    select s.id from public.daily_work_stops s
+    where s.fleet_id=v_fleet_id and s.plan_id=v_plan_id and s.status='pending'
+    order by s.sequence_no
+  loop
+    perform public.skip_daily_work_stop(
+      v_fleet_id,v_plan_id,v_stop_id,
+      'Synthetic test fixture: stop intentionally not executed'
+    );
+  end loop;
   update public.daily_work_plans set status='completed' where id=v_plan_id and fleet_id=v_fleet_id;
   update public.drivers d set status='off_duty' where d.id=v_driver_id and d.fleet_id=v_fleet_id;
   if (select d.status from public.drivers d where d.id=v_driver_id and d.fleet_id=v_fleet_id) <> 'off_duty' then

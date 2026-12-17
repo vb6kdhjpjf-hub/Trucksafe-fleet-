@@ -14,9 +14,9 @@ const units = [
   ["pallet","משטחים"],["carton","קרטונים"],["package","חבילות"],["piece","יחידות"],
   ["roll","גלילים"],["bundle","אגדים"],["container","מכולות"],["kg","ק״ג"],["tonne","טון"]
 ];
-const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_quantity:"" });
+const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_quantity:"", unit_weight_kg:"" });
 const emptyStop = (count=1) => ({ address:"", allocations:Array.from({length:count},()=> "") });
-const emptyForm = () => ({ customer_name:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
+const emptyForm = () => ({ customer_id:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
 const eventKey = () => crypto.randomUUID();
 
 function SignaturePad({ canvasRef, onClear, onChange, disabled=false }) {
@@ -244,7 +244,7 @@ function DeliveryNotePrint({ note, onClose }) {
       <div className="delivery-print-top"><div><h1>{issuer.name||s.fleet_name||"תעודת משלוח"}</h1><p>{issuer.business_id&&"ח.פ./ע.מ.: "+issuer.business_id}{issuer.address&&" · "+issuer.address}</p><p>{issuer.phone||""} {issuer.email||""}</p></div><div className="delivery-note-number"><span>תעודת משלוח</span><b>{s.note_number||note.note_number}</b><small>{new Date(s.issued_at||note.issued_at).toLocaleString("he-IL")}</small></div></div>
       <hr/>
       <div className="delivery-print-customer"><div><small>לקוח</small><b>{customer.name||"—"}</b><span>אסמכתת לקוח: {customer.reference||"—"}</span><span>הזמנת משלוח: {customer.delivery_reference||"—"}</span></div><div><small>כתובת מסירה</small><b>{stop.address||"—"}</b><span>תחנה {stop.sequence_no||"—"}</span></div></div>
-      <table className="delivery-print-table"><thead><tr><th>#</th><th>תיאור פריט</th><th>יחידה</th><th>מתוכנן</th><th>נמסר</th><th>פגום</th><th>נדחה</th><th>הוחזר</th></tr></thead><tbody>{(s.cargo_lines||[]).map((line,i)=><tr key={i}><td>{i+1}</td><td>{line.description}</td><td>{units.find(u=>u[0]===line.unit)?.[1]||line.unit}</td><td>{line.planned_quantity}</td><td>{line.delivered_quantity}</td><td>{line.damaged_quantity}</td><td>{line.rejected_quantity}</td><td>{line.returned_quantity}</td></tr>)}</tbody></table>
+      <table className="delivery-print-table"><thead><tr><th>#</th><th>תיאור פריט</th><th>יחידה</th><th>מתוכנן</th><th>נמסר</th><th>אושר</th><th>פגום</th><th>נדחה</th><th>הוחזר</th></tr></thead><tbody>{(s.cargo_lines||[]).map((line,i)=><tr key={i}><td>{i+1}</td><td>{line.description}</td><td>{units.find(u=>u[0]===line.unit)?.[1]||line.unit}</td><td>{line.planned_quantity}</td><td>{line.delivered_quantity}</td><td>{line.accepted_quantity??"—"}</td><td>{line.damaged_quantity}</td><td>{line.rejected_quantity}</td><td>{line.returned_quantity}</td></tr>)}</tbody></table>
       <div className="delivery-pallet-summary"><b>החלפת משטחים</b><span>נמסרו: {pallet.delivered||0}</span><span>התקבלו: {pallet.received||0}</span><span>פגומים: {pallet.damaged||0}</span><span>יתרה: {pallet.outstanding||0}</span></div>
       <div className="delivery-print-proof"><div><b>אישור מקבל</b><p>{proof.recipient_name||"לא התקבלה חתימה"}</p>{note.signatureUrl&&<img className="delivery-signature-image" src={note.signatureUrl} alt="חתימת מקבל הסחורה"/>}<small>{proof.status==="signed"?"חתימה נשמרה באופן מאובטח":"חריגת חתימה באישור מנהל"}</small></div><div><b>הערות</b><p>{proof.recipient_note||proof.exception_reason||"—"}</p></div></div>
       {(note.photoUrls||[]).length>0&&<section className="delivery-print-photos"><b>תמונות מאישור המסירה</b><div>{note.photoUrls.map((url,index)=><figure key={url}><img src={url} alt={"תיעוד מסירה "+(index+1)}/><figcaption>תמונה {index+1}</figcaption></figure>)}</div></section>}
@@ -257,7 +257,7 @@ function DeliveryNotePrint({ note, onClose }) {
 export default function ShipmentsPage(){
   const router=useRouter();
   const [user,setUser]=useState(null),[fleet,setFleet]=useState(null);
-  const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]);
+  const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]),[customers,setCustomers]=useState([]);
   const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);
   const [form,setForm]=useState(emptyForm),[showForm,setShowForm]=useState(false);
   const [results,setResults]=useState({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
@@ -282,13 +282,16 @@ export default function ShipmentsPage(){
     if(!isCurrent())return;
     if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
-    const [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
+    const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
       supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
-      supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity").eq("fleet_id",currentFleet.id).order("line_no"),
+      ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
+        ?supabase.from("customers").select("id,display_name").eq("fleet_id",currentFleet.id).eq("status","active").order("display_name")
+        :Promise.resolve({data:[],error:null}),
+      supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id",currentFleet.id).order("line_no"),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no"),
-      supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
+      supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,planned_weight_kg,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
       supabase.from("delivery_notes").select("id,fleet_id,shipment_id,stop_id,note_number,document_snapshot,issued_at").eq("fleet_id",currentFleet.id).order("issued_at",{ascending:false}).limit(100),
       supabase.from("delivery_note_settings").select("issuer_name,issuer_business_id,issuer_address,issuer_phone,issuer_email,number_prefix,next_number").eq("fleet_id",currentFleet.id).maybeSingle(),
       supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}),
@@ -297,7 +300,7 @@ export default function ShipmentsPage(){
         :Promise.resolve({data:[],error:null})
     ]);
     if(!isCurrent())return;
-    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    for(const r of [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
     const reassignmentSchemaAvailable=!assignmentEvents.error;
     if(assignmentEvents.error&&!["PGRST205","42P01"].includes(assignmentEvents.error.code)){
       notify("לא ניתן לטעון את היסטוריית החלפות הרכב: "+assignmentEvents.error.message,"error");
@@ -318,7 +321,7 @@ export default function ShipmentsPage(){
       }))
     }));
     if(!isCurrent())return;
-    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setNotes(enrichedNotes);
+    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setNotes(enrichedNotes);
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
@@ -372,10 +375,10 @@ export default function ShipmentsPage(){
   }
   async function createShipment(e){
     e.preventDefault();if(!canManage||busy||createShipmentInFlightRef.current)return;
-    const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity)}));
+    const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity),unit_weight_kg:l.unit_weight_kg?Number(l.unit_weight_kg):null}));
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     if(form.assigned_driver_id&&!isDriverEligibleForVehicleAssignment(drivers.find(driver=>driver.id===form.assigned_driver_id))){notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.","error");return;}
-    if(!form.customer_name.trim()||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
+    if(!form.customer_id||!customers.some(customer=>customer.id===form.customer_id)||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0||(l.unit_weight_kg!==null&&(!Number.isFinite(l.unit_weight_kg)||l.unit_weight_kg<=0||l.unit_weight_kg>100000)))||stops.some(s=>!s.address.trim()||!s.items.length)){
       notify("יש למלא לקוח, פריטים, כמויות וכתובת לכל תחנה.","error");return;
     }
     for(let i=0;i<lines.length;i++){
@@ -390,14 +393,14 @@ export default function ShipmentsPage(){
     let attempt=null;
     try{
       const rpcArgs={
-        p_fleet_id:fleet.id,p_customer_name:form.customer_name.trim(),p_customer_reference:form.customer_reference.trim()||null,
+        p_fleet_id:fleet.id,p_customer_id:form.customer_id,p_customer_reference:form.customer_reference.trim()||null,
         p_delivery_reference:form.delivery_reference.trim()||null,p_scheduled_at:form.scheduled_at?new Date(form.scheduled_at).toISOString():null,
         p_assigned_driver_id:form.assigned_driver_id||null,p_assigned_vehicle_id:form.assigned_vehicle_id||null,
         p_notes:form.notes.trim()||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:"delivery",items:s.items}))
       };
       const fingerprint=await fingerprintCreateRequest(rpcArgs);
       if(actionAuthGeneration!==authGenerationRef.current)return;
-      const storageKey=createRequestStorageKey("create_shipment",fleet.id,user.id);
+      const storageKey=createRequestStorageKey("create_shipment_for_customer",fleet.id,user.id);
       attempt=createShipmentAttemptRef.current;
       if(!attempt||attempt.fingerprint!==fingerprint){
         attempt=getOrCreateCreateRequestAttempt({storage,storageKey,fingerprint});
@@ -405,7 +408,7 @@ export default function ShipmentsPage(){
       }else if(!attempt.storageKey){
         attempt.storageKey=storageKey;
       }
-      const {data,error}=await supabase.rpc("create_shipment",{...rpcArgs,p_idempotency_key:attempt.key});
+      const {data,error}=await supabase.rpc("create_shipment_for_customer",{...rpcArgs,p_idempotency_key:attempt.key});
       if(actionAuthGeneration!==authGenerationRef.current)return;
       if(error)throw error;
       clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
@@ -420,10 +423,14 @@ export default function ShipmentsPage(){
     const payload=stop.items.map(item=>{
       const value=draft[item.id]||{};
       return {stop_line_id:item.id,delivered_quantity:Number(value.delivered_quantity??item.planned_quantity),
+        accepted_quantity:Number(value.accepted_quantity??Number(value.delivered_quantity??item.planned_quantity)-Number(value.returned_quantity??0)),
         damaged_quantity:Number(value.damaged_quantity??0),rejected_quantity:Number(value.rejected_quantity??0),returned_quantity:Number(value.returned_quantity??0)};
     });
-    const short=stop.items.some((item,i)=>payload[i].delivered_quantity+payload[i].damaged_quantity+payload[i].rejected_quantity<Number(item.planned_quantity));
-    if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה או דחויה יש לציין סיבה.","error");return;}
+    if(payload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
+      notify("הכמות שאושרה יחד עם הכמות שהוחזרה לא יכולה לעלות על הכמות שנמסרה.","error");return;
+    }
+    const short=stop.items.some((item,i)=>payload[i].delivered_quantity+payload[i].damaged_quantity+payload[i].rejected_quantity<Number(item.planned_quantity)||payload[i].accepted_quantity+payload[i].returned_quantity<payload[i].delivered_quantity);
+    if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה, דחויה או לא מאושרת במלואה יש לציין סיבה.","error");return;}
     setBusy(true);
     try{
       const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:eventKey(),p_results:payload,p_exception_reason:draft.exception_reason||null});
@@ -508,8 +515,8 @@ export default function ShipmentsPage(){
   if(loading)return <main className="fleet-home"><div className="fleet-content"><p>טוען משלוחים...</p></div></main>;
   return <main className="fleet-home">
     <header className="fleet-header"><a href="/" className="auth-brand"><span><Truck size={23}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></a><div className="drivers-header-actions">
-      <a className="nav-link" href="/"><ArrowRight size={15}/> ראשי</a><a className="nav-link" href="/daily-work"><Scale size={15}/> תוכניות עבודה</a>
-      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
+      <a className="nav-link" href="/"><ArrowRight size={15}/> ראשי</a><a className="nav-link" href="/daily-work"><Scale size={15}/> תוכניות עבודה</a><a className="nav-link" href="/delivery-acceptance">אישור כמויות לקוח</a>
+      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a>{["owner","fleet_manager","dispatcher"].includes(role)&&<><a className="nav-link" href="/customers">לקוחות</a><a className="nav-link" href="/work-orders"><ClipboardList size={15}/> הזמנות עבודה</a></>}<a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
     </div></header>
     <section className="fleet-content shipments-page">
       <div className="fleet-welcome"><div><small>תפעול משלוחים ואספקות</small><h2>משלוחים ותעודות משלוח</h2><p>{fleet?.name} · {shipments.length} משלוחים אחרונים</p></div>
@@ -527,8 +534,9 @@ export default function ShipmentsPage(){
       </form>}</div>}
       {showForm&&canManage&&<form className="fleet-panel" onSubmit={createShipment}>
         <div className="shipments-section-head"><div><h3>יצירת משלוח</h3><p>הכמויות מתחלקות בין התחנות; אין המרה אוטומטית בין משטחים למשקל.</p></div></div>
+        {customers.length===0&&<p className="fleet-empty">כדי ליצור משלוח, יש לרשום תחילה לקוח במאגר. <a href="/customers">מעבר למאגר הלקוחות</a></p>}
         <div className="shipment-form-grid">
-          <label>שם לקוח / נקודת אספקה<input required maxLength={160} value={form.customer_name} onChange={e=>setForm({...form,customer_name:e.target.value})}/></label>
+          <label>לקוח<select required value={form.customer_id} onChange={e=>setForm({...form,customer_id:e.target.value})}><option value="">בחר לקוח מהרשימה</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.display_name}</option>)}</select></label>
           <label>מספר הזמנת לקוח<input maxLength={120} value={form.customer_reference} onChange={e=>setForm({...form,customer_reference:e.target.value})}/></label>
           <label>אסמכתת משלוח<input maxLength={120} value={form.delivery_reference} onChange={e=>setForm({...form,delivery_reference:e.target.value})}/></label>
           <label>מועד מתוכנן<input type="datetime-local" value={form.scheduled_at} onChange={e=>setForm({...form,scheduled_at:e.target.value})}/></label>
@@ -541,7 +549,7 @@ export default function ShipmentsPage(){
           <b>{i+1}</b><label>תיאור פריט<input required value={line.description} maxLength={200} onChange={e=>updateLine(i,"description",e.target.value)}/></label>
           <label>מק״ט<input value={line.item_code} maxLength={80} onChange={e=>updateLine(i,"item_code",e.target.value)}/></label>
           <label>יחידה<select value={line.unit} onChange={e=>updateLine(i,"unit",e.target.value)}>{units.map(u=><option key={u[0]} value={u[0]}>{u[1]}</option>)}</select></label>
-          <label>כמות כוללת<input type="number" min="0.001" step="0.001" required value={line.planned_quantity} onChange={e=>updateLine(i,"planned_quantity",e.target.value)}/></label>
+          <label>כמות כוללת<input type="number" min="0.001" step="0.001" required value={line.planned_quantity} onChange={e=>updateLine(i,"planned_quantity",e.target.value)}/></label>\n          {line.unit==="kg"||line.unit==="tonne"?<small className="shipment-weight-hint">משקל אוטומטי לפי יחידת המידה</small>:<label>משקל ליחידה בק״ג (לחלוקת עלויות)<input type="number" min="0.001" max="100000" step="0.001" value={line.unit_weight_kg} onChange={e=>updateLine(i,"unit_weight_kg",e.target.value)} placeholder="אופציונלי"/></label>}
           {form.lines.length>1&&<button type="button" className="secondary-btn" onClick={()=>setForm(old=>({...old,lines:old.lines.filter((_,j)=>j!==i),stops:old.stops.map(s=>({...s,allocations:s.allocations.filter((_,j)=>j!==i)}))}))}>הסרה</button>}
         </div>)}
         <div className="shipments-section-head"><div><h3>תחנות פריקה וחלוקת כמויות</h3><p>הסכום בכל התחנות חייב להיות שווה לכמות המתוכננת בכל פריט.</p></div><button type="button" className="secondary-btn" onClick={addStop}><Plus size={14}/> הוספת תחנה</button></div>
@@ -590,11 +598,12 @@ export default function ShipmentsPage(){
             return <div className="shipment-result-row" key={item.id}><div><b>{item.line?.description||"פריט"}</b><small>מתוכנן: {Number(item.planned_quantity).toLocaleString("he-IL")} {units.find(u=>u[0]===item.line?.unit)?.[1]||item.line?.unit}</small></div>
               {["pending","in_progress"].includes(stop.status)&&<div className="shipment-result-inputs">
                 <label>נמסר<input type="number" min="0" step="0.001" value={draft.delivered_quantity??item.planned_quantity} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],[item.id]:{...old[stop.id]?.[item.id],delivered_quantity:e.target.value}}}))}/></label>
+                <label>אושר על ידי הלקוח<input type="number" min="0" step="0.001" value={draft.accepted_quantity??Number(draft.delivered_quantity??item.planned_quantity)-Number(draft.returned_quantity??0)} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],[item.id]:{...old[stop.id]?.[item.id],accepted_quantity:e.target.value}}}))}/></label>
                 <label>פגום<input type="number" min="0" step="0.001" value={draft.damaged_quantity??0} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],[item.id]:{...old[stop.id]?.[item.id],damaged_quantity:e.target.value}}}))}/></label>
                 <label>נדחה<input type="number" min="0" step="0.001" value={draft.rejected_quantity??0} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],[item.id]:{...old[stop.id]?.[item.id],rejected_quantity:e.target.value}}}))}/></label>
                 <label>הוחזר<input type="number" min="0" step="0.001" value={draft.returned_quantity??0} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],[item.id]:{...old[stop.id]?.[item.id],returned_quantity:e.target.value}}}))}/></label>
               </div>}
-              {["completed","partially_completed"].includes(stop.status)&&<small>נמסר {item.delivered_quantity} · פגום {item.damaged_quantity} · נדחה {item.rejected_quantity} · הוחזר {item.returned_quantity}</small>}
+              {["completed","partially_completed"].includes(stop.status)&&<small>נמסר {item.delivered_quantity} · אושר {item.accepted_quantity==null?"לא תועד":item.accepted_quantity} · פגום {item.damaged_quantity} · נדחה {item.rejected_quantity} · הוחזר {item.returned_quantity}</small>}
             </div>;
           })}
           {["pending","in_progress"].includes(stop.status)&&<div className="shipment-stop-complete"><label>סיבת חוסר / פגם / דחייה (אם יש)<input maxLength={1000} value={results[stop.id]?.exception_reason||""} onChange={e=>setResults(old=>({...old,[stop.id]:{...old[stop.id],exception_reason:e.target.value}}))}/></label><button className="primary-btn" disabled={busy} onClick={()=>recordStop(shipment,stop)}><CheckCircle2 size={15}/> שמירת תוצאות פריקה</button></div>}
