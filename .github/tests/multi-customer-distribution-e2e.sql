@@ -82,10 +82,10 @@ begin
     ),
     gen_random_uuid()
   );
-  select id into daily_stop_1 from public.daily_work_stops
-    where plan_id=test_block.plan_id and fleet_id=test_block.fleet_id and sequence_no=1;
-  select id into daily_stop_2 from public.daily_work_stops
-    where plan_id=test_block.plan_id and fleet_id=test_block.fleet_id and sequence_no=2;
+  select dws.id into daily_stop_1 from public.daily_work_stops dws
+    where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=1;
+  select dws.id into daily_stop_2 from public.daily_work_stops dws
+    where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=2;
 
   for i in 1..5 loop
     customer_id := customer_ids[i];
@@ -170,7 +170,7 @@ begin
   end if;
 
   perform public.activate_daily_work_plan(fleet_id,plan_id);
-  if (select status from public.daily_work_plans where id=test_block.plan_id and fleet_id=test_block.fleet_id)<>'active' then
+  if (select p.status from public.daily_work_plans p where p.id=test_block.plan_id and p.fleet_id=test_block.fleet_id)<>'active' then
     raise exception 'The fully assigned multi-customer run did not activate';
   end if;
 
