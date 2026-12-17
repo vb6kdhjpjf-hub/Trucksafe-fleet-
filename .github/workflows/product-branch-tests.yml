@@ -1,7 +1,6 @@
 name: TruckSafe product branch tests
-# Run the product CI suite on the stacked customer-pricing and trip-cost branches.
-# PR37 validates GPS coverage, cargo weights, direct shipment costs and retry safety.
-# The allocation UI explicitly labels planned-weight assumptions.
+# Run the product CI suite on stacked commercial and vehicle operating-cost branches.
+# PR38 verifies full-to-full fuel intervals and preserves unknown historical fill status.
 
 on:
   push:
@@ -12,12 +11,18 @@ on:
       - feature/work-order-commercial-spine-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
       - feature/trip-cost-allocation-profit-foundation-2026-12
+      - feature/vehicle-operating-cost-model-2026-12
+      - feature/unassigned-operational-mileage-2026-12
+      - feature/maintenance-cost-reserve-model-2026-12
   pull_request:
     branches:
       - release/review-candidate-2026-12
       - product/profit-os-blueprint-2026-12
       - feature/delivery-acceptance-accounting-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
+      - feature/vehicle-operating-cost-model-2026-12
+      - feature/unassigned-operational-mileage-2026-12
+      - feature/maintenance-cost-reserve-model-2026-12
 
 permissions:
   contents: read
