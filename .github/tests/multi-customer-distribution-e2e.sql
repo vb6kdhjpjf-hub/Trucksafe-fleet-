@@ -244,7 +244,7 @@ begin
   ) then raise exception 'A passing pre-trip inspection did not open a GPS trip for the daily run'; end if;
   insert into public.trip_locations(trip_id,driver_id,latitude,longitude,speed_kmh,heading_degrees)
   values(new_trip_id,f.driver_id,32.8,35.5,0,180);
-  if not exists(select 1 from public.trip_locations l where l.new_trip_id=new_trip_id and l.driver_id=f.driver_id) then
+  if not exists(select 1 from public.trip_locations l where l.trip_id=new_trip_id and l.driver_id=f.driver_id) then
     raise exception 'The assigned driver could not save a GPS point for the multi-customer run';
   end if;
 
