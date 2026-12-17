@@ -342,7 +342,7 @@ async function cleanupMarkedFixtureUsers(admin) {
     throw new Error("Post-cleanup assertion failed: unexpected marked disposable Test Auth users remain.");
   }
   if (retainedUserIds.size) {
-    process.stdout.write("Retained the exact legacy Test fleet and its two required Auth identities (owner and assigned driver); all other marked fixtures were cleaned.\\n");
+    process.stdout.write("Retained only the exact allowlisted immutable Test fixtures (delivery-proof owner/driver and customer-audit owner); all other marked fixtures were cleaned.\\n");
   }
   return users.length - retainedUserIds.size;
 }
@@ -975,7 +975,7 @@ async function assertBrowserWorkspaceAccess({
 
     // Keyboard navigation should follow the visible form order, and native
     // required-field validation must block an empty submission.
-    const customerField = createForm.getByLabel("לקוח");
+    const customerField = createForm.getByLabel("לקוח", { exact: true });
     const customerReferenceField = createForm.getByLabel("מספר הזמנת לקוח");
     await customerField.focus();
     await ownerPage.keyboard.press("Tab");
