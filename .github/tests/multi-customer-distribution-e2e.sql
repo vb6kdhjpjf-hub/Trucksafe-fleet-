@@ -57,10 +57,12 @@ begin
 
   perform set_config('request.jwt.claim.role','service_role',true);
   update public.vehicles set
-    registration_document_path=fleet_id::text||'/'||vehicle_id::text||'/registration.pdf',
+    registration_document_path=test_block.fleet_id::text||'/'||test_block.vehicle_id::text||'/registration.pdf'
+  where public.vehicles.id=test_block.vehicle_id;
+  update public.vehicles set
     registration_verification_status='verified',
     registration_verified_at=now(),
-    registration_verified_by=owner_id,
+    registration_verified_by=test_block.owner_id,
     registration_verification_note='Synthetic rollback-only approval'
   where public.vehicles.id=test_block.vehicle_id;
   perform set_config('request.jwt.claim.role','authenticated',true);
@@ -89,7 +91,7 @@ begin
     customer_id := customer_ids[i];
     address := case when i<=3 then 'מרכז הפצה צפון, ישראל' else 'מחסן דרום, ישראל' end;
     shipment_id := public.create_shipment_for_customer(
-      fleet_id,customer_id,'PO-MULTI-'||i,'DEL-MULTI-'||i,current_date+1,
+      fleet_id,customer_id,'PO-MULTI-'||i,'DEL-MULTI-'||i,now()+interval '1 day',
       driver_id,vehicle_id,'',
       '[{"description":"ארגזי מזון","unit":"carton","planned_quantity":1}]'::jsonb,
       jsonb_build_array(jsonb_build_object('address',address,'items',jsonb_build_array(
