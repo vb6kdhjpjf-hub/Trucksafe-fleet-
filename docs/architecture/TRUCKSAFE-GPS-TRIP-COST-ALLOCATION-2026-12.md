@@ -36,3 +36,16 @@ Record a real operating expense against one completed distribution trip, then al
 This phase provides a trip expense ledger for fuel, tolls, parking, maintenance, driver and other trip expenses, plus GPS/weight-based allocation. It does not yet import vehicle fuel purchases or maintenance records automatically. A fuel purchase is not necessarily the fuel consumed on that trip; fuel consumption needs a separate full-to-full odometer cycle or validated vehicle cost-per-kilometre model. Maintenance and fixed vehicle overhead also need an explicit vehicle-kilometre amortization policy before being recognized as trip costs.
 
 No invoice, revenue recognition, tax-document, or final realized-profit calculation is included in this phase.
+
+## Direct shipment expenses
+
+- A cost that is uniquely attributable to one shipment can be recorded and atomically assigned directly to that shipment's customer.
+- The direct allocation records the shipment ID, customer ID, full expense amount, and a required reason; it does not invent a route-distance value.
+- The database verifies that the shipment is actually linked to the selected trip's daily work plan.
+- Shared costs continue to use the GPS/weight route allocation described above.
+- Expense creation carries an actor-scoped idempotency key. A retry with the same key and same payload returns the original entry instead of creating a duplicate.
+
+## Additional route integrity guards
+
+- Every delivery stop on each shipment linked to the run must itself be linked to that same run.
+- Shipment-stop completion timestamps must be within ten minutes of their physical daily-stop completion timestamps.
