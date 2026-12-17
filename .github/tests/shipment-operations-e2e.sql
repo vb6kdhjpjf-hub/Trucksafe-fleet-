@@ -8,6 +8,7 @@ begin;
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
 \ir ../../supabase/migrations/20261207091847_serialize_delivery_note_adjustments.sql
 \ir ../../supabase/migrations/20261207091907_persist_delivery_gps_fix_metadata.sql
+\ir ../../supabase/migrations/20261217115754_require_active_membership_for_delivery_proof.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
