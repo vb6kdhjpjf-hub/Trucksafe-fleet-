@@ -1,4 +1,5 @@
 name: TruckSafe product branch tests
+# Stacked commercial branches use the same non-production test workflow.
 
 on:
   push:
