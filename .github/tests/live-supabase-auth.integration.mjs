@@ -16,10 +16,10 @@ import {
 const TEST_PROJECT_REF = "yxxrgblpqzhnnyojbwcr";
 const PAGE_SIZE = 1000;
 
-// A prior failed Test-only CI run created one immutable delivery proof without
-// an accompanying delivery note. Its BEFORE DELETE trigger intentionally
-// blocks fleet cascades, so preserve this exact marked fixture as an audit
-// artifact rather than disabling immutability or deleting referenced files.
+// Prior failed Test-only CI runs left two exact immutable artifacts: one
+// delivery proof and one customer-created audit event. Their retention rules
+// intentionally block fleet cascades, so preserve only these allowlisted
+// fixtures rather than disabling immutability or deleting audit evidence.
 const RETAINED_LEGACY_PROOF_FIXTURE = Object.freeze({
   runId: "cd14e032-4945-4f3e-8850-2611f3e272cc",
   fleetId: "e773391e-bf75-47d1-b487-bdf2c89151ee",
@@ -289,8 +289,9 @@ async function removeOwnedFixtureFleets(admin, users, retainedUserIds = new Set(
 }
 
 async function cleanupMarkedFixtureUsers(admin) {
-  // One exact, previously verified orphan from a failed Test-only run. Its
-  // fleet was left behind because it contains an immutable delivery proof.
+  // One exact, previously verified orphaned Storage object from a failed
+  // Test-only run. Immutable proof and customer-audit fleets are allowlisted
+  // separately below and are never force-deleted.
   const { error: legacyOrphanError } = await admin.storage.from("incident-photos").remove([
     "3d9dd6dd-c0ad-48cd-a5fe-fb04319dd33c/incidents/53138cdb-4170-4857-97f4-d2cb0785a654.jpg"
   ]);
