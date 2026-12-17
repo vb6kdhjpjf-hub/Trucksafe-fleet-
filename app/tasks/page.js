@@ -116,7 +116,7 @@ export default function TasksPage() {
       supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
-      supabase.from("trips").select("id,task_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
+      supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
       supabase.from("drivers").select("id").eq("fleet_id", current.id).eq("user_id", user.id).maybeSingle()
     ]);
     if (authGeneration !== authGenerationRef.current) return;
@@ -306,7 +306,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
       }
       await loadWorkspace(session.user, generation);
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.");
+      if (isCurrentAuthSession(generation, requestingUserId)) setMessage(trip.daily_work_plan_id ? "נסיעת החלוקה הסתיימה וקו החלוקה נסגר. סטטוס הרכב עודכן." : "הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.");
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("אירעה שגיאה בסיום הנסיעה: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
@@ -381,7 +381,7 @@ export default function TasksPage() {
   return <main className="fleet-home" dir="rtl">
     <header className="fleet-header">
       <div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></div>
-      <div className="drivers-header-actions"><a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a><a className="nav-link" href="/drivers">ניהול נהגים</a><button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div>
+      <div className="drivers-header-actions"><a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a><a className="nav-link" href="/drivers">ניהול נהגים</a><a className="nav-link" href="/daily-work">קווי חלוקה</a><button className="logout-btn" onClick={signOut}><LogOut size={16}/> יציאה</button></div>
     </header>
     <section className="fleet-content">
       <div className="fleet-welcome"><div><small>תכנון ותפעול</small><h2>משימות ונסיעות</h2><p>{fleet?.name || "הצי שלך"} · {tasks.length} משימות</p></div><span className="role-pill"><ClipboardList size={14}/> ניהול משימות</span></div>
@@ -391,7 +391,7 @@ export default function TasksPage() {
         <div className="fleet-panel-head"><div><h3>נסיעות פעילות</h3><p>מעקב ועדכון נסיעות שהתחילו</p></div><span className="role-pill">{trips.filter(t=>t.status==="active").length} פעילות</span></div>
         {trips.filter(t=>t.status==="active").length === 0 ? <div className="fleet-empty">אין כרגע נסיעות פעילות.</div> :
           <div className="task-list">{trips.filter(t=>t.status==="active").map(trip => <article className="task-card" key={trip.id}>
-            <div className="task-card-top"><div><b>{tasks.find(t=>t.id===trip.task_id)?.title || "נסיעה ללא משימה"}</b><small>התחלה: {trip.started_at ? new Date(trip.started_at).toLocaleString("he-IL") : "לא צוין"}</small></div><span className="task-status task-in_progress">בנסיעה</span></div>
+            <div className="task-card-top"><div><b>{trip.daily_work_plan_id ? "קו חלוקה מרובה לקוחות" : tasks.find(t=>t.id===trip.task_id)?.title || "נסיעה ללא משימה"}</b><small>התחלה: {trip.started_at ? new Date(trip.started_at).toLocaleString("he-IL") : "לא צוין"}</small></div><span className="task-status task-in_progress">בנסיעה</span></div>
             <div className="task-assignees"><span>נהג: {drivers.find(d=>d.id===trip.driver_id)?.full_name || "לא ידוע"}</span><span>רכב: {vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number || "לא ידוע"}</span></div>
             <div className="task-route"><span><MapPin size={14}/> {trip.origin_address || "מוצא לא צוין"}</span><span><MapPin size={14}/> {trip.destination_address || "יעד לא צוין"}</span></div>
             <div className="task-actions">{isAssignedDriver(trip.driver_id) ? (trackingTripId===trip.id ? <button className="secondary-btn" disabled={busy} onClick={stopTracking}>עצירת מעקב GPS</button> : <button className="secondary-btn" disabled={busy || trackingTripId!==null} onClick={()=>startTracking(trip)}>התחלת מעקב GPS רציף</button>) : <span className="task-description">מעקב GPS זמין ממכשיר הנהג המשויך בלבד</span>}{canOperateTrip(trip) && <button className="primary-btn" disabled={busy} onClick={()=>endTrip(trip)}><CheckCircle2 size={14}/> סיום נסיעה</button>}</div>
