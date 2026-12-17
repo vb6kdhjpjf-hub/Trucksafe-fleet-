@@ -28,7 +28,7 @@ The current schema already contains:
 
 Do not create a second shipment, stop, driver, vehicle, fuel, or proof-of-delivery model. The commercial layer references existing records using fleet-scoped foreign keys.
 
-As of this branch, `20261217100000_add_commercial_customer_master.sql` adds the canonical `customers`, `customer_sites`, `customer_external_refs`, and immutable `customer_audit_events` tables plus a nullable, fleet-scoped `shipments.customer_id`. The legacy `shipments.customer_name` remains an operational snapshot; no automatic identity backfill or merge by display-name equality is permitted. `20261217120000_add_shipment_customer_idempotency.sql` adds a customer-aware shipment creation wrapper that binds customer identity to the existing shipment idempotency key and preserves the original customer-name snapshot on retries. Extend these tables and functions; do not create a second customer master.
+As of this branch, `20261217050801_add_commercial_customer_master.sql` adds the canonical `customers`, `customer_sites`, `customer_external_refs`, and immutable `customer_audit_events` tables plus a nullable, fleet-scoped `shipments.customer_id`. The legacy `shipments.customer_name` remains an operational snapshot; no automatic identity backfill or merge by display-name equality is permitted. `20261217050810_add_shipment_customer_idempotency.sql` adds a customer-aware shipment creation wrapper that binds customer identity to the existing shipment idempotency key and preserves the original customer-name snapshot on retries. Extend these tables and functions; do not create a second customer master.
 
 ## 3. Proposed bounded contexts and tables
 
