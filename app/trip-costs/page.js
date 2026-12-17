@@ -16,7 +16,7 @@ export default function TripCostsPage(){
  const router=useRouter();
  const [fleet,setFleet]=useState(null),[trips,setTrips]=useState([]),[entries,setEntries]=useState([]),[allocations,setAllocations]=useState([]),[customers,setCustomers]=useState([]);
  const [form,setForm]=useState(blank),[showForm,setShowForm]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[allocating,setAllocating]=useState(""),[message,setMessage]=useState(""),[error,setError]=useState("");
- const authUserIdRef=useRef(null);
+ const authUserIdRef=useRef(null),requestKeyRef=useRef(null);
  const canManage=managers.includes(fleet?.role);
  const tripById=useMemo(()=>new Map(trips.map(t=>[t.id,t])),[trips]);
  const customerById=useMemo(()=>new Map(customers.map(c=>[c.id,c.display_name])),[customers]);
@@ -78,9 +78,12 @@ export default function TripCostsPage(){
   setSaving(true);setError("");setMessage("");
   try{
    const direct=Boolean(form.direct_shipment_id);
-   const {data,error:rpcError}=await supabase.rpc(direct?"create_direct_trip_cost_entry":"create_trip_cost_entry",direct?{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_shipment_id:form.direct_shipment_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_reason:form.direct_reason.trim()}:{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim()});
+   const requestPayload=JSON.stringify({trip_id:form.trip_id,category:form.category,amount,description:form.description.trim(),direct_shipment_id:form.direct_shipment_id,direct_reason:form.direct_reason.trim()});
+   if(!requestKeyRef.current||requestKeyRef.current.payload!==requestPayload)requestKeyRef.current={payload:requestPayload,key:globalThis.crypto.randomUUID()};
+   const idempotencyKey=requestKeyRef.current.key;
+   const {data,error:rpcError}=await supabase.rpc(direct?"create_direct_trip_cost_entry":"create_trip_cost_entry",direct?{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_shipment_id:form.direct_shipment_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_reason:form.direct_reason.trim(),p_idempotency_key:idempotencyKey}:{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_idempotency_key:idempotencyKey});
    if(rpcError)throw rpcError;
-   setForm(blank());setShowForm(false);
+   requestKeyRef.current=null;setForm(blank());setShowForm(false);
    try{await load(fleet.id);setMessage(direct?"ההוצאה נשמרה ושויכה ישירות למשלוח שנבחר.":"ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
    catch(refreshError){setMessage("ההוצאה נשמרה בהצלחה, אך רענון הנתונים נכשל. אין צורך להזין אותה שוב.");}
   }catch(e){setError("שמירת ההוצאה נכשלה: "+(e?.message||"שגיאה"));}
