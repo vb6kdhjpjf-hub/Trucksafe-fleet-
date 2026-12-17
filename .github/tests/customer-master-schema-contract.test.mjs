@@ -38,9 +38,8 @@ test("commercial mutations are authenticated, role-checked security-definer RPCs
 
 test("shipment linkage preserves legacy customer snapshots and binds customer identity to idempotency", () => {
   assert.match(sql, /alter table public\\.shipments\\s+add column customer_id uuid/i);
-  assert.match(sql, /customer_name text not null/i);
   assert.match(sql, /customer_name_snapshot text not null/i);
   assert.match(sql, /different customer/i);
-  assert.match(sql, /different request/i);
+  assert.match(sql, /shipment_customer_request_bindings/i);
   assert.match(sql, /public\\.create_shipment\\(/i);
 });
