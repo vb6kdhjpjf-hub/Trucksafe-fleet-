@@ -129,7 +129,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 ## 11. Verification status
 
 - The new migration was executed together with the customer master migrations inside a rollback-only transaction on the dedicated Supabase Test project.
-- The rollback-only multi-customer SQL integration fixture passed six scenarios: multiple customers at one physical stop, activation gating for unassigned shipments/stops, address and duplicate-assignment rejection, driver authorization/RLS, driver delivery progression while the run is active, and immutable assignment audit history.
+- The rollback-only multi-customer SQL integration fixture passed seven scenarios: multiple customers at one physical stop, activation gating for unassigned shipments/stops, address and duplicate-assignment rejection, driver authorization/RLS, driver delivery progression while the run is active, and immutable assignment audit history, and releasing an undelivered stop from a completed run for rescheduling.
 - Post-rollback verification confirmed the new join/audit tables, customer master table and shipment customer column were absent, and no synthetic test fleet persisted.
 - GitHub Actions full unit/safety suite and production build remain the required branch checks before review; no schema was persistently applied.
 
