@@ -26,17 +26,18 @@ The current schema already contains:
 
 Do not create a second shipment, stop, driver, vehicle, fuel, or proof-of-delivery model. The commercial layer references existing records using fleet-scoped foreign keys.
 
-Important existing constraint: `shipments.customer_name` is currently a text snapshot, not a foreign key to a normalized customer record. Migration must preserve this legacy snapshot while adding a nullable `customer_id` reference and a reviewed backfill/matching workflow. Never auto-merge customer identities based only on display-name equality.
+As of this branch, `20261217100000_add_commercial_customer_master.sql` adds the canonical `customers`, `customer_sites`, `customer_external_refs`, and immutable `customer_audit_events` tables plus a nullable, fleet-scoped `shipments.customer_id`. The legacy `shipments.customer_name` remains an operational snapshot; no automatic identity backfill or merge by display-name equality is permitted. `20261217120000_add_shipment_customer_idempotency.sql` adds a customer-aware shipment creation wrapper that binds customer identity to the existing shipment idempotency key and preserves the original customer-name snapshot on retries. Extend these tables and functions; do not create a second customer master.
 
 ## 3. Proposed bounded contexts and tables
 
-Names below are proposals and must be reconciled against the complete live migration history before implementation.
+The customer master and shipment link in section A are now implemented in this development branch. The remaining entities below are proposals and must be reconciled against the complete live migration history before implementation.
 
 ### A. Customer and commercial master data
 
-- `customers`: fleet-scoped legal/customer identity; external ERP key; display and legal names; tax/business identifier where lawfully required; status; timestamps.
-- `customer_sites`: delivery/billing sites, normalized address and optional geo coordinates, site instructions, active status.
-- `customer_external_refs`: source system + external ID mapping, unique within fleet/source.
+- `customers` (implemented): fleet-scoped customer code, display/legal names, contact name, phone, email, notes, active/archived status, timestamps.
+- `customer_sites` (implemented): fleet-scoped delivery sites with address, city, postal code, contact details, delivery instructions, and an active flag.
+- `customer_external_refs` (implemented): source system + external customer ID mapping, unique within fleet/source.
+- `customer_audit_events` (implemented): append-only customer, site, and shipment-link audit trail; direct client writes are revoked.
 
 Use composite unique keys `(fleet_id,id)` and composite foreign keys for tenant consistency. External identifiers are not globally unique across fleets.
 
@@ -147,11 +148,10 @@ Never claim “one-click migration” until these steps are implemented and test
 - Agree accounting policy for revenue recognition, cost allocation, tax, FX, and margin.
 
 ### Phase 1 — customer master and work-order spine
-- Add customers/sites/external refs.
-- Add nullable customer reference to shipments with reviewed identity mapping.
-- Add quotes, work orders, lines, and work-order↔shipment allocation.
-- Add RLS, grants, audit, constraints and rollback/forward-fix plan.
-- Add UI only after the server contract is tested.
+- **Implemented in this branch:** customers, customer sites, external ERP references, immutable audit events, fleet-scoped shipment customer linkage, and idempotent customer-aware shipment creation.
+- **Next:** add quotes, work orders, lines, and work-order↔shipment allocation without duplicating the existing shipment execution model.
+- Add RLS, grants, audit, constraints and rollback/forward-fix plan for each new commercial entity.
+- Expand the UI only after each server contract is tested.
 
 ### Phase 2 — cost evidence
 - Add append-only cost transactions and allocations.
@@ -228,3 +228,12 @@ No schema changes should begin until these five decisions are resolved against t
 ### Role validator confirmation
 
 The application source `lib/fleet-membership.mjs` explicitly defines the supported roles as `owner`, `fleet_manager`, `dispatcher`, `safety_manager`, and `driver`. There is no `finance` or `accountant` role in that authoritative application allow-list. Therefore the first commercial release must not introduce policies that assume such a role exists. Before adding one, update the central role contract, database constraints/types (once located and verified), UI visibility, API authorization, and tests together. A permission capability may be safer than expanding the global role list, but this requires a deliberate authorization design.
+
+
+## 13. Current implementation status — 2026-12-17
+
+The development branch now contains the existing commercial customer-master migration plus a follow-on extension for idempotent customer-linked shipment creation. A responsive customer/site workspace is wired to the existing RPCs, and the shipment creation form now requires an active customer and calls the customer-aware wrapper. The legacy shipment name remains unchanged as a snapshot.
+
+The SQL integration suite was executed against the isolated Supabase Test project inside an explicit transaction and rolled back. All 15 scenarios passed, including tenant isolation, driver access denial, audit immutability, case-insensitive customer-code uniqueness, shipment linkage, idempotent retry after a customer rename, and rejection of customer/payload changes under a reused key. No Production database was accessed or changed.
+
+Not yet implemented: quotes, contracts, work orders, cost ledger, invoices, payments, profitability snapshots, ERP import commit workflow, or any Production rollout. The current PR remains Draft and unmerged.
