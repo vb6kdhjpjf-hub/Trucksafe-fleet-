@@ -28,7 +28,8 @@ test("only the assigned driver or authorized manager can skip a pending stop wit
   assert.match(body, /set search_path = ''/i);
   assert.match(body, /length\(btrim\(p_reason\)\) not between 8 and 500/i);
   assert.match(body, /v_plan\.status<>'active'/i);
-  assert.match(body, /private\.is_active_assigned_fleet_driver/i);
+  assert.match(body, /d\.user_id=v_actor and d\.status='active'/i);
+  assert.match(body, /for share/i);
   assert.match(body, /daily_load_events/i);
   assert.match(body, /shipment_stops ss/i);
   assert.match(body, /ss\.status='completed'/i);
