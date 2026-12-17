@@ -10,6 +10,8 @@ test("product branch CI runs without production or database credentials", () => 
   assert.match(workflow, /feature\/multi-customer-route-foundation-2026-12/);
   assert.match(workflow, /feature\/trip-cost-allocation-profit-foundation-2026-12/);
   assert.match(workflow, /feature\/customer-pricing-profit-foundation-2026-12/);
+  const pullRequestBranches = workflow.split("  pull_request:")[1].split("permissions:")[0];
+  assert.match(pullRequestBranches, /feature\/customer-pricing-profit-foundation-2026-12/);
   assert.match(workflow, /npm ci --no-audit --no-fund/);
   assert.match(workflow, /npm audit --omit=dev --audit-level=high/);
   assert.match(workflow, /npm run test:ci/);
