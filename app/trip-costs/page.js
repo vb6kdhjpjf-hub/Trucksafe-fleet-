@@ -97,7 +97,7 @@ export default function TripCostsPage(){
    if(rpcError)throw rpcError;
    await load(fleet.id);
    setMessage("ההוצאה חולקה בהצלחה בין "+data.customer_count+" לקוחות, לפי "+km(data.allocated_distance_km)+" ק״מ משוקללים.");
-  }catch(e){setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". ההוצאה נשארה ללא חלוקה.");}
+  }catch(e){try{await load(fleet.id);const latest=entries.find(item=>item.id===entry.id);if(latest?.allocation_status==="allocated"){setMessage("החלוקה כבר נשמרה בהצלחה. הנתונים רועננו.");return;}}catch(refreshError){}setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". ההוצאה נשארה ללא חלוקה.");}
   finally{setAllocating("");}
  }
  const total=entries.reduce((sum,row)=>sum+Number(row.amount||0),0);
