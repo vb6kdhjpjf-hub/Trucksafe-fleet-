@@ -73,3 +73,12 @@ test("price-list activation and line-price snapshots have immutable audit eviden
   assert.match(hardening, /work_order_line_price_snapshot_audit/);
   assert.match(hardening, /work_order_line_priced/);
 });
+
+test("unpriced lines block work-order confirmation at the database boundary", async () => {
+  const guard = await read("supabase/migrations/20261217065600_require_priced_work_order_confirmation.sql");
+  assert.match(guard, /work_order_confirmation_requires_pricing/);
+  assert.match(guard, /new\.status='confirmed'/);
+  assert.match(guard, /pricing_status='unpriced'/);
+  assert.match(guard, /All work-order lines must have an approved price before confirmation/);
+  assert.match(guard, /revoke all on function private\.guard_work_order_confirmation_pricing\(\) from public,anon,authenticated/);
+});
