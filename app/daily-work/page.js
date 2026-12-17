@@ -7,7 +7,6 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
-import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
