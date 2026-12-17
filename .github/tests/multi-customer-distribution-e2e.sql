@@ -253,6 +253,7 @@ declare
   f record;
   rejected boolean := false;
   message text;
+  assignment_id uuid;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
   update public.daily_work_plans set status='completed'
