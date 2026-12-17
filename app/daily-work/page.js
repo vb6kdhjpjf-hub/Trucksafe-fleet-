@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
+import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
@@ -25,6 +26,7 @@ const blankForm = () => ({
 });
 const sourceLabels = { weighbridge_ticket: "תעודת שקילה", certified_onboard_scale: "משקל מובנה מאושר" };
 const normalizeAddress = value => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("he-IL");
+const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
 
 export default function DailyWorkPage() {
   const router = useRouter();
@@ -34,6 +36,10 @@ export default function DailyWorkPage() {
   const [vehicles, setVehicles] = useState([]);
   const [plans, setPlans] = useState([]);
   const [stopsByPlan, setStopsByPlan] = useState({});
+  const [tripsByPlan, setTripsByPlan] = useState({});
+  const [preTripPlan, setPreTripPlan] = useState(null);
+  const [preTripChecks, setPreTripChecks] = useState({});
+  const [preTripDefectDetails, setPreTripDefectDetails] = useState("");
   const [shipments, setShipments] = useState([]);
   const [shipmentStops, setShipmentStops] = useState([]);
   const [runStopAssignments, setRunStopAssignments] = useState([]);
@@ -70,7 +76,7 @@ export default function DailyWorkPage() {
     const current = data.fleet;
     setFleet(current);
     const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult] = await Promise.all([
-      supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
+      supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
       supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
       supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
@@ -86,19 +92,30 @@ export default function DailyWorkPage() {
     else setShipmentStops(shipmentStopResult.data || []);
     if (assignmentResult.error) notify("שגיאה בטעינת שיוכי המשלוחים לנסיעות: " + assignmentResult.error.message, "error");
     else setRunStopAssignments(assignmentResult.data || []);
-    if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); return; }
+    if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); setTripsByPlan({}); return; }
     const rows = p.data || [];
     setPlans(rows);
-    if (!rows.length) { setStopsByPlan({}); return; }
-    const stopResult = await supabase.from("daily_work_stops")
-      .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at")
-      .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no");
+    if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return; }
+    const [stopResult, tripResult] = await Promise.all([
+      supabase.from("daily_work_stops")
+        .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at")
+        .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no"),
+      supabase.from("trips")
+        .select("id,fleet_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at")
+        .eq("fleet_id", current.id).in("daily_work_plan_id", rows.map(row => row.id)).order("created_at", { ascending: false })
+    ]);
     if (authGeneration !== authGenerationRef.current) return;
     if (stopResult.error) notify("שגיאה בטעינת תחנות העבודה: " + stopResult.error.message, "error");
     else {
       const grouped = {};
       for (const stop of stopResult.data || []) (grouped[stop.plan_id] ||= []).push(stop);
       setStopsByPlan(grouped);
+    }
+    if (tripResult.error) notify("שגיאה בטעינת נסיעות קו החלוקה: " + tripResult.error.message, "error");
+    else {
+      const groupedTrips = {};
+      for (const trip of tripResult.data || []) (groupedTrips[trip.daily_work_plan_id] ||= []).push(trip);
+      setTripsByPlan(groupedTrips);
     }
   }, [router]);
 
@@ -109,6 +126,7 @@ export default function DailyWorkPage() {
       authGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
       setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setSelectedShipmentStopByDailyStop({});
+      setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
       setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -274,6 +292,50 @@ export default function DailyWorkPage() {
       if (generation === authGenerationRef.current) notify("תחנת הלקוח הוסרה מהקו והפעולה נשמרה ביומן הביקורת.", "success");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן להסיר את תחנת הלקוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
+  function openPlanPreTrip(plan) {
+    const assignedDriver = drivers.find(driver => driver.id === plan?.driver_id);
+    const isAssignedDriver = assignedDriver?.user_id === session?.user?.id;
+    if (!canManage && !isAssignedDriver) { notify("רק מנהל מורשה או הנהג המשויך לקו יכולים לפתוח את הנסיעה.", "error"); return; }
+    if (!plan || plan.status !== "active") { notify("יש להפעיל את קו החלוקה לפני פתיחת נסיעה.", "error"); return; }
+    setPreTripPlan(plan);
+    setPreTripChecks({});
+    setPreTripDefectDetails("");
+    notify("");
+  }
+
+  async function confirmPlanPreTrip() {
+    const generation = authGenerationRef.current;
+    const plan = preTripPlan;
+    if (!plan || !fleet || !session?.user || generation !== authGenerationRef.current) return;
+    const result = buildPreTripChecklist(preTripItems, preTripChecks, preTripDefectDetails);
+    if (!result.valid) { notify(result.message, "error"); return; }
+    setBusy(true); notify("");
+    try {
+      const { data: tripId, error } = await supabase.rpc("start_daily_work_plan_trip", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_checklist: result.checklist
+      });
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      setPreTripPlan(null);
+      setPreTripDefectDetails("");
+      await loadData(session.user, generation);
+      if (generation !== authGenerationRef.current) return;
+      if (!tripId) {
+        notify(result.hasDefects
+          ? "נמצאו ליקויים. הבדיקה נשמרה ונפתח אירוע בטיחות, אך נסיעת החלוקה לא נפתחה. יש לטפל בליקוי ולקבל אישור לפני יציאה."
+          : "הבדיקה נשמרה, אך הנסיעה לא נפתחה. יש לבדוק את כשירות הנהג והרכב לפני יציאה.", "error");
+        return;
+      }
+      notify("בדיקת הרכב נשמרה ונסיעת החלוקה נפתחה. מעקב GPS זמין במסך משימות ונסיעות.", "success");
+    } catch (error) {
+      if (generation === authGenerationRef.current) notify("לא ניתן לפתוח את נסיעת החלוקה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
       if (generation === authGenerationRef.current) setBusy(false);
     }
