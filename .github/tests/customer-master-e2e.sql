@@ -17,8 +17,8 @@ declare
   dispatcher_id uuid := 'a3000000-0000-4000-8000-000000000002';
   driver_user_id uuid := 'a3000000-0000-4000-8000-000000000003';
   other_owner_id uuid := 'a3000000-0000-4000-8000-000000000004';
-  v_fleet_id uuid := 'b3000000-0000-4000-8000-000000000001';
-  v_other_fleet_id uuid := 'b3000000-0000-4000-8000-000000000002';
+  v_fleet_id uuid := gen_random_uuid();
+  v_other_fleet_id uuid := gen_random_uuid();
   v_customer_id uuid;
   v_second_customer_id uuid;
   v_other_customer_id uuid;
@@ -28,11 +28,13 @@ declare
   v_event_count integer;
   v_rejected boolean;
   v_error_message text;
-  v_request_key uuid := 'c3000000-0000-4000-8000-000000000001';
+  v_request_key uuid := gen_random_uuid();
   v_scheduled_at timestamptz := now()+interval '1 day';
   v_line_payload jsonb := '[{"description":"משטחי שתייה","unit":"pallet","planned_quantity":2}]'::jsonb;
   v_stop_payload jsonb := '[{"address":"מרכז הפצה צפון","stop_type":"delivery","items":[{"line_index":0,"planned_quantity":2}]}]'::jsonb;
 begin
+  perform set_config('trucksafe_test.fleet_id',v_fleet_id::text,true);
+  perform set_config('trucksafe_test.other_fleet_id',v_other_fleet_id::text,true);
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
 
@@ -190,8 +192,8 @@ $test$;
 set local role authenticated;
 do $rls_dispatcher$
 declare
-  v_fleet_id uuid := 'b3000000-0000-4000-8000-000000000001';
-  v_other_fleet_id uuid := 'b3000000-0000-4000-8000-000000000002';
+  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
+  v_other_fleet_id uuid := current_setting('trucksafe_test.other_fleet_id')::uuid;
   v_dispatcher_id uuid := (select id from auth.users where email='customer-dispatcher@example.invalid');
   v_rejected boolean := false;
 begin
