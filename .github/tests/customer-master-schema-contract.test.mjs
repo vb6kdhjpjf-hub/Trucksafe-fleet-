@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const master = readFileSync(new URL("../../supabase/migrations/20261217100000_add_commercial_customer_master.sql", import.meta.url), "utf8");
-const extension = readFileSync(new URL("../../supabase/migrations/20261217120000_add_shipment_customer_idempotency.sql", import.meta.url), "utf8");
+const master = readFileSync(new URL("../../supabase/migrations/20261217050801_add_commercial_customer_master.sql", import.meta.url), "utf8");
+const extension = readFileSync(new URL("../../supabase/migrations/20261217050810_add_shipment_customer_idempotency.sql", import.meta.url), "utf8");
 
 test("commercial customer master reuses tenant-safe customer, site, ERP-reference and audit tables", () => {
   for (const table of ["customers","customer_sites","customer_external_refs","customer_audit_events"]) {
