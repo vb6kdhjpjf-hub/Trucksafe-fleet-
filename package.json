@@ -18,7 +18,7 @@
     "test:enterprise-import": "node --test .github/tests/enterprise-import-csv.test.mjs .github/tests/enterprise-import-mapping.test.mjs .github/tests/enterprise-import-export.test.mjs .github/tests/enterprise-import-conflicts.test.mjs .github/tests/enterprise-import-job-state.test.mjs .github/tests/enterprise-import-manifest.test.mjs .github/tests/enterprise-import-intake.test.mjs .github/tests/enterprise-import-auth.test.mjs .github/tests/enterprise-import-commit-gate.test.mjs .github/tests/enterprise-import-schema-contract.test.mjs",
     "test:vehicle-capabilities": "node --test .github/tests/vehicle-capabilities.test.mjs",
     "test:fuel-ledger": "node --test .github/tests/fuel-ledger-migration-contract.test.mjs .github/tests/fuel-ledger-ui-contract.test.mjs",
-    "test:commercial": "node --test .github/tests/customer-master-schema-contract.test.mjs .github/tests/customer-page-contract.test.mjs"
+    "test:commercial": "node --test .github/tests/customer-master-schema-contract.test.mjs .github/tests/customer-page-contract.test.mjs .github/tests/multi-customer-distribution.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
