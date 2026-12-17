@@ -8,13 +8,13 @@ test("customer master is tenant-scoped, RLS protected and read-only to browser t
     assert.match(sql, new RegExp("alter table public\\." + table + " enable row level security", "i"), table + " RLS enabled");
     assert.match(sql, new RegExp("alter table public\\." + table + " force row level security", "i"), table + " RLS forced");
   }
-  assert.match(sql, /foreign key \\(fleet_id,customer_id\\) references public\\.customers\\(fleet_id,id\\)/i);
-  assert.match(sql, /foreign key \\(fleet_id,customer_id,site_id\\)[\\s\\S]*?references public\\.customer_sites\\(fleet_id,customer_id,id\\)/i);
-  assert.match(sql, /foreign key \\(fleet_id,customer_id\\) references public\\.customers\\(fleet_id,id\\)/i);
-  assert.match(sql, /shipments_customer_same_fleet_fkey[\\s\\S]*?foreign key \\(fleet_id,customer_id\\) references public\\.customers\\(fleet_id,id\\)/i);
-  assert.match(sql, /revoke all on public\\.customers,public\\.customer_sites,public\\.customer_events,[\\s\\S]*?from public,anon,authenticated/i);
-  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\\s\\S]*?to authenticated/i);
-  assert.match(sql, /grant select on public\\.customers,public\\.customer_sites,public\\.customer_events to authenticated/i);
+  assert.match(sql, /foreign key \(fleet_id,customer_id\) references public\.customers\(fleet_id,id\)/i);
+  assert.match(sql, /foreign key \(fleet_id,customer_id,site_id\)[\s\S]*?references public\.customer_sites\(fleet_id,customer_id,id\)/i);
+  assert.match(sql, /foreign key \(fleet_id,customer_id\) references public\.customers\(fleet_id,id\)/i);
+  assert.match(sql, /shipments_customer_same_fleet_fkey[\s\S]*?foreign key \(fleet_id,customer_id\) references public\.customers\(fleet_id,id\)/i);
+  assert.match(sql, /revoke all on public\.customers,public\.customer_sites,public\.customer_events,[\s\S]*?from public,anon,authenticated/i);
+  assert.doesNotMatch(sql, /grant (?:insert|update|delete|all)[\s\S]*?to authenticated/i);
+  assert.match(sql, /grant select on public\.customers,public\.customer_sites,public\.customer_events to authenticated/i);
 });
 
 test("commercial mutations are authenticated, role-checked security-definer RPCs with fixed search_path", () => {
@@ -30,16 +30,16 @@ test("commercial mutations are authenticated, role-checked security-definer RPCs
     const definition = sql.slice(start, end);
     assert.match(definition, /security definer/i, name + " is security definer");
     assert.match(definition, /set search_path = ''/i, name + " pins search_path");
-    assert.match(definition, /auth\\.uid\\(\\)/i, name + " binds actor to Auth identity");
-    assert.match(definition, /private\\.has_fleet_role/i, name + " checks fleet role");
+    assert.match(definition, /auth\.uid\(\)/i, name + " binds actor to Auth identity");
+    assert.match(definition, /private\.has_fleet_role/i, name + " checks fleet role");
   }
-  assert.match(sql, /grant execute on function public\\.create_shipment_for_customer[\\s\\S]*?to authenticated/i);
+  assert.match(sql, /grant execute on function public\.create_shipment_for_customer[\s\S]*?to authenticated/i);
 });
 
 test("shipment linkage preserves legacy customer snapshots and binds customer identity to idempotency", () => {
-  assert.match(sql, /alter table public\\.shipments\\s+add column customer_id uuid/i);
+  assert.match(sql, /alter table public\.shipments\s+add column customer_id uuid/i);
   assert.match(sql, /customer_name_snapshot text not null/i);
   assert.match(sql, /different customer/i);
   assert.match(sql, /shipment_customer_request_bindings/i);
-  assert.match(sql, /public\\.create_shipment\\(/i);
+  assert.match(sql, /public\.create_shipment\(/i);
 });
