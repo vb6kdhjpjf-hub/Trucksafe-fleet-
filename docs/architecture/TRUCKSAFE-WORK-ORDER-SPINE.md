@@ -100,7 +100,7 @@ Candidates are limited to pending delivery stops whose customer, driver, vehicle
 3. A physical run stop can group multiple customer shipment stops only at the same normalized address.
 4. A shipment stop belongs to at most one daily run at a time.
 5. Every attached shipment belongs to the same fleet and is assigned to the run's driver and vehicle.
-6. Every pending delivery stop of an open shipment attached to a run must be included before activation.
+6. Every pending delivery stop of an open shipment attached to a run must be included before activation. A shipment is assigned to one run as a whole in this phase; if an order must be fulfilled across different days/runs, create separate customer shipments with explicit quantities and link them later through work-order line allocations.
 7. Driver access is limited by existing assigned-driver RLS; commercial master and audit records remain role-restricted.
 8. Delivery proof, recipient, signature, photos, GPS evidence, exceptions and delivery note remain specific to one customer stop.
 9. Customer/site edits never rewrite historical dispatched/completed stop snapshots.
@@ -114,6 +114,7 @@ Candidates are limited to pending delivery stops whose customer, driver, vehicle
 - Existing `daily_work_plans` and their measured load events are reused; no duplicate route/load subsystem is created.
 - Existing `shipments.customer_id` and `customer_name` snapshot are not removed or reinterpreted.
 - A shipment assigned to a run must use the run's driver and vehicle. Vehicle/driver changes are blocked while linked to a run unless the run is edited through the controlled lifecycle.
+- One shipment's pending delivery stops must stay on the same run in this phase. Split multi-day fulfilment into separate shipments; do not split one shipment across multiple runs by bypassing the database guard.
 - No automatic backfill of historical assignments; ambiguous records require human review.
 
 ## 9. Security and authorization
