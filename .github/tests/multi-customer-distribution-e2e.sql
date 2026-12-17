@@ -281,6 +281,16 @@ begin
   if result->>'stop_status'<>'completed' then
     raise exception 'Assigned driver could not complete one customer shipment stop during the active multi-customer run';
   end if;
+  perform public.record_daily_load_operation(
+    f.fleet_id,f.plan_id,f.daily_stop_1,gen_random_uuid(),'unload',
+    3000,18000,8000,now(),'weighbridge_ticket','WB-MULTI-STOP-1',0
+  );
+  perform public.skip_daily_work_stop(
+    f.fleet_id,f.plan_id,f.daily_stop_2,'הלקוח לא היה זמין והמסירה תתואם מחדש'
+  );
+  if (select count(*) from public.daily_work_stop_status_events e where e.fleet_id=f.fleet_id and e.plan_id=f.plan_id)<>1 then
+    raise exception 'Skipped physical stop did not create an immutable audit event';
+  end if;
   perform public.finish_trip(f.fleet_id,new_trip_id);
   if (select p.status from public.daily_work_plans p where p.id=f.plan_id and p.fleet_id=f.fleet_id)<>'completed' then
     raise exception 'Finishing the GPS trip did not close the daily distribution run';
@@ -324,6 +334,16 @@ begin
     rejected := message ilike '%immutable%';
   end;
   if not rejected then raise exception 'Run shipment assignment audit events were mutable'; end if;
+  rejected := false;
+  begin
+    update public.daily_work_stop_status_events
+    set reason='attempted rewrite'
+    where fleet_id=f.fleet_id;
+  exception when others then
+    get stacked diagnostics message=message_text;
+    rejected := message ilike '%immutable%';
+  end;
+  if not rejected then raise exception 'Skipped-stop audit events were mutable'; end if;
 end
 $audit$;
 
@@ -343,7 +363,9 @@ select 'pre-trip inspection opens a GPS trip and finishing it closes the distrib
 union all
 select 'assigned driver can save a GPS location on the multi-customer trip','PASS'
 union all
-select 'run shipment assignment audit history is immutable','PASS'
+select 'physical run stops must be completed or skipped with a reason before GPS trip closure','PASS'
+union all
+select 'both shipment-link and skipped-stop audit histories are immutable','PASS'
 union all
 select 'undelivered customer stops can be released from a completed run for rescheduling','PASS';
 
