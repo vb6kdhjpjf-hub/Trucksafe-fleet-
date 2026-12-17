@@ -24,6 +24,7 @@ const blankForm = () => ({
   stops: [blankStop()]
 });
 const sourceLabels = { weighbridge_ticket: "תעודת שקילה", certified_onboard_scale: "משקל מובנה מאושר" };
+const normalizeAddress = value => String(value || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("he-IL");
 
 export default function DailyWorkPage() {
   const router = useRouter();
@@ -33,6 +34,10 @@ export default function DailyWorkPage() {
   const [vehicles, setVehicles] = useState([]);
   const [plans, setPlans] = useState([]);
   const [stopsByPlan, setStopsByPlan] = useState({});
+  const [shipments, setShipments] = useState([]);
+  const [shipmentStops, setShipmentStops] = useState([]);
+  const [runStopAssignments, setRunStopAssignments] = useState([]);
+  const [selectedShipmentStopByDailyStop, setSelectedShipmentStopByDailyStop] = useState({});
   const [form, setForm] = useState(blankForm);
   const [measurements, setMeasurements] = useState({});
   const [showForm, setShowForm] = useState(false);
@@ -50,6 +55,7 @@ export default function DailyWorkPage() {
   const selectedVehicle = vehicles.find(vehicle => vehicle.id === form.vehicle_id);
   const driverNames = useMemo(() => new Map(drivers.map(d => [d.id, d.full_name])), [drivers]);
   const vehicleNames = useMemo(() => new Map(vehicles.map(v => [v.id, v.registration_number])), [vehicles]);
+  const shipmentsById = useMemo(() => new Map(shipments.map(shipment => [shipment.id, shipment])), [shipments]);
 
   const notify = (text, kind = "info") => { setMessage(text); setMessageKind(kind); };
 
@@ -63,14 +69,23 @@ export default function DailyWorkPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [d, v, p] = await Promise.all([
+    const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult] = await Promise.all([
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
-      supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50)
+      supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
+      supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
+      supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
+      supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id)
     ]);
     if (authGeneration !== authGenerationRef.current) return;
     if (d.error) notify("שגיאה בטעינת הנהגים: " + d.error.message, "error"); else setDrivers(d.data || []);
     if (v.error) notify("שגיאה בטעינת כלי הרכב: " + v.error.message, "error"); else setVehicles(v.data || []);
+    if (shipmentResult.error) notify("שגיאה בטעינת המשלוחים המשויכים לנסיעות: " + shipmentResult.error.message, "error");
+    else setShipments(shipmentResult.data || []);
+    if (shipmentStopResult.error) notify("שגיאה בטעינת תחנות משלוח: " + shipmentStopResult.error.message, "error");
+    else setShipmentStops(shipmentStopResult.data || []);
+    if (assignmentResult.error) notify("שגיאה בטעינת שיוכי המשלוחים לנסיעות: " + assignmentResult.error.message, "error");
+    else setRunStopAssignments(assignmentResult.data || []);
     if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); return; }
     const rows = p.data || [];
     setPlans(rows);
@@ -93,6 +108,7 @@ export default function DailyWorkPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
+      setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setSelectedShipmentStopByDailyStop({});
       setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -200,6 +216,69 @@ export default function DailyWorkPage() {
     } finally { if (actionAuthGeneration === authGenerationRef.current) { createPlanInFlightRef.current = false; setBusy(false); } }
   }
 
+  function availableShipmentStops(plan, dailyStop) {
+    if (!plan || !dailyStop || dailyStop.operation_kind !== "unload") return [];
+    const assignedStopIds = new Set(runStopAssignments.map(link => link.shipment_stop_id));
+    return shipmentStops.filter(stop => {
+      const shipment = shipmentsById.get(stop.shipment_id);
+      return stop.stop_type === "delivery" && stop.status === "pending" &&
+        !assignedStopIds.has(stop.id) &&
+        shipment?.customer_id &&
+        ["planned","assigned"].includes(shipment.status) &&
+        shipment.assigned_driver_id === plan.driver_id &&
+        shipment.assigned_vehicle_id === plan.vehicle_id &&
+        normalizeAddress(stop.address) === normalizeAddress(dailyStop.address);
+    });
+  }
+
+  async function attachShipmentStop(plan, dailyStop) {
+    if (!canManage || !plan || plan.status !== "planned" || busy) return;
+    const shipmentStopId = selectedShipmentStopByDailyStop[dailyStop.id];
+    if (!shipmentStopId) { notify("בחר תחנת משלוח של לקוח לפני השיוך.", "error"); return; }
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await supabase.rpc("attach_daily_work_stop_shipment_stops", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_assignments: [{ daily_work_stop_id: dailyStop.id, shipment_stop_id: shipmentStopId }]
+      });
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      setSelectedShipmentStopByDailyStop(old => ({ ...old, [dailyStop.id]: "" }));
+      await loadData(session.user, generation);
+      if (generation === authGenerationRef.current) notify("תחנת הלקוח צורפה לקו החלוקה. אישור המסירה נשאר נפרד למשלוח וללקוח.", "success");
+    } catch (error) {
+      if (generation === authGenerationRef.current) notify("לא ניתן לצרף את תחנת המשלוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
+  async function detachShipmentStop(plan, assignment) {
+    if (!canManage || !plan || plan.status !== "planned" || busy) return;
+    const reason = window.prompt("סיבה להסרת תחנת הלקוח מקו החלוקה (לפחות 8 תווים):");
+    if (!reason || reason.trim().length < 8) return;
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await supabase.rpc("detach_daily_work_stop_shipment_stop", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_assignment_id: assignment.id,
+        p_reason: reason.trim()
+      });
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      await loadData(session.user, generation);
+      if (generation === authGenerationRef.current) notify("תחנת הלקוח הוסרה מהקו והפעולה נשמרה ביומן הביקורת.", "success");
+    } catch (error) {
+      if (generation === authGenerationRef.current) notify("לא ניתן להסיר את תחנת הלקוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
   async function activatePlan(plan) {
     if (!canManage || plan.status !== "planned" || busy) return;
     const actionAuthGeneration = authGenerationRef.current;
@@ -267,13 +346,13 @@ export default function DailyWorkPage() {
     </header>
     <section className="fleet-content">
       <div className="fleet-welcome">
-        <div><small>תכנון ותפעול יומי</small><h2>תוכניות עבודה והעמסות</h2><p>{fleet?.name || "הצי שלך"} · {plans.length} תוכניות אחרונות</p></div>
+        <div><small>תכנון ותפעול יומי</small><h2>קווי חלוקה, תוכניות עבודה והעמסות</h2><p>{fleet?.name || "הצי שלך"} · {plans.length} תוכניות אחרונות</p></div>
         {canManage && <button className="primary-btn" onClick={() => { setShowForm(v => !v); notify(""); }}><Plus size={16}/> תוכנית עבודה חדשה</button>}
       </div>
       {message && <div className="auth-message" role="status" style={messageKind === "success" ? { background: "#eaf8f1", color: "#18794e" } : messageKind === "error" ? { background: "#fff0f0", color: "#9b1c1c" } : {}}>{message}</div>}
 
       {showForm && canManage && <form className="fleet-panel daily-plan-form" onSubmit={createPlan}>
-        <div className="fleet-panel-head"><div><h3>יצירת תוכנית עבודה</h3><p>הפרטים והתחנות נשמרים בפעולה אטומית אחת</p></div></div>
+        <div className="fleet-panel-head"><div><h3>יצירת קו חלוקה / תוכנית עבודה</h3><p>תחילה מגדירים משאית, נהג ותחנות פיזיות; לאחר השמירה משייכים לכל תחנה משלוחים של לקוחות שונים.</p></div></div>
         <div className="task-form-grid">
           <label>תאריך עבודה<input type="date" required value={form.work_date} onChange={e => setForm({ ...form, work_date: e.target.value })}/></label>
           <label>נהג<select required value={form.driver_id} onChange={e => setForm({ ...form, driver_id: e.target.value })}><option value="">בחירת נהג</option>{drivers.filter(d => isDriverEligibleForVehicleAssignment(d)).map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
@@ -319,11 +398,38 @@ export default function DailyWorkPage() {
             <div className="daily-progress"><span>התקדמות תחנות: {completed}/{stops.length}</span><div><i style={{ width: progress + "%" }}/></div></div>
             {canManage && plan.status === "planned" && <button className="primary-btn" disabled={busy || !stops.length} onClick={() => activatePlan(plan)}><Play size={15}/> הפעלת תוכנית</button>}
             <div className="daily-stop-list">{stops.map(stop => {
+              const linkedAssignments = runStopAssignments.filter(link => link.daily_work_stop_id === stop.id);
+              const candidates = availableShipmentStops(plan, stop);
               const input = measurements[stop.id] || {};
               const expected = Number(plan.current_gross_weight_kg) + (stop.operation_kind === "load" ? 1 : -1) * Number(input.quantity_kg ?? stop.planned_quantity_kg);
               return <section className="daily-stop" key={stop.id}>
                 <div className="daily-stop-heading"><b>{stop.sequence_no}. {stop.operation_kind === "load" ? "העמסה" : "פריקה"} · {stop.address}</b><span className={stop.status === "completed" ? "task-status task-completed" : "task-status task-pending"}>{stop.status === "completed" ? "הושלמה" : "ממתינה"}</span></div>
                 <p>כמות מתוכננת: {Number(stop.planned_quantity_kg).toLocaleString("he-IL")} ק״ג {stop.actual_quantity_kg ? "· בוצעו " + Number(stop.actual_quantity_kg).toLocaleString("he-IL") + " ק״ג" : ""}</p>
+                {linkedAssignments.length > 0 && <div className="daily-stop-linked-shipments">
+                  <b>משלוחי לקוחות בתחנה זו ({linkedAssignments.length})</b>
+                  {linkedAssignments.map(link => {
+                    const shipment = shipmentsById.get(link.shipment_id);
+                    const shipmentStop = shipmentStops.find(item => item.id === link.shipment_stop_id);
+                    return <div className="daily-linked-shipment" key={link.id}>
+                      <span>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנה {shipmentStop?.sequence_no || "—"}</span>
+                      {canManage && plan.status === "planned" && <button type="button" className="secondary-btn" disabled={busy} onClick={() => detachShipmentStop(plan, link)}>הסרה מהקו</button>}
+                    </div>;
+                  })}
+                  <small>כל לקוח נשאר במשלוח נפרד ומקבל תעודת מסירה נפרדת.</small>
+                </div>}
+                {canManage && plan.status === "planned" && stop.operation_kind === "unload" && <div className="daily-run-link-form">
+                  <label>הוספת משלוח לקוח לתחנה
+                    <select value={selectedShipmentStopByDailyStop[stop.id] || ""} onChange={e => setSelectedShipmentStopByDailyStop(old => ({ ...old, [stop.id]: e.target.value }))}>
+                      <option value="">בחירת לקוח / משלוח</option>
+                      {candidates.map(candidate => {
+                        const shipment = shipmentsById.get(candidate.shipment_id);
+                        return <option key={candidate.id} value={candidate.id}>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנת משלוח {candidate.sequence_no}</option>;
+                      })}
+                    </select>
+                  </label>
+                  <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
+                  {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב ושהכתובת תואמת.</small>}
+                </div>}
                 {plan.status === "active" && stop.status === "pending" && <div className="daily-measurement-form">
                   <label>כמות בפועל (ק״ג)<input type="number" min="1" max={stop.planned_quantity_kg} step="1" value={input.quantity_kg ?? stop.planned_quantity_kg} onChange={e => setMeasurements(old => ({ ...old, [stop.id]: { ...old[stop.id], quantity_kg: e.target.value } }))}/></label>
                   <label>משקל כולל שנמדד (ק״ג)<input type="number" min="1" step="1" value={input.measured_gross_weight_kg || ""} onChange={e => setMeasurements(old => ({ ...old, [stop.id]: { ...old[stop.id], measured_gross_weight_kg: e.target.value } }))}/></label>
