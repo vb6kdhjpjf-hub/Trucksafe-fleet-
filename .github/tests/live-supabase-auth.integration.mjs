@@ -892,7 +892,7 @@ async function assertBrowserWorkspaceAccess({
 
     // Keyboard navigation should follow the visible form order, and native
     // required-field validation must block an empty submission.
-    const customerField = createForm.getByLabel("שם לקוח / נקודת אספקה");
+    const customerField = createForm.getByLabel("לקוח");
     const customerReferenceField = createForm.getByLabel("מספר הזמנת לקוח");
     await customerField.focus();
     await ownerPage.keyboard.press("Tab");
@@ -900,19 +900,19 @@ async function assertBrowserWorkspaceAccess({
       "Shipment form keyboard focus must advance to the next logical field.");
     const createShipmentRpcRequests = [];
     ownerPage.on("request", request => {
-      if (request.url().includes("/rest/v1/rpc/create_shipment")) {
+      if (request.url().includes("/rest/v1/rpc/create_shipment_for_customer")) {
         createShipmentRpcRequests.push(request.url());
       }
     });
     await createForm.getByRole("button", { name: "שמירת משלוח" }).click();
     assert.equal(await customerField.evaluate(el => el.validity.valid), false,
-      "Customer name is required before a shipment can be submitted.");
+      "An active customer must be selected before a shipment can be submitted.");
     assert.ok(await customerField.evaluate(el => Boolean(el.validationMessage)),
       "The browser must expose a native validation message for the required customer field.");
     assert.equal(createShipmentRpcRequests.length, 0,
       "An empty shipment form must be rejected before the create_shipment RPC.");
 
-    await customerField.fill("CI validation-only shipment");
+    await customerField.selectOption({ label: shipmentCustomerName });
     await createForm.getByLabel("תיאור פריט").fill("CI validation-only cargo");
     await createForm.getByLabel("כמות כוללת").fill("10");
     await createForm.getByLabel("כתובת / נקודת פריקה").fill("CI validation-only stop");
@@ -2061,6 +2061,17 @@ async function main() {
     if (deliveryStopResultError) {
       throw new Error("Unable to prepare a completed Test-only delivery stop for browser proof validation: " +
         deliveryStopResultError.message);
+    }
+
+    const { data: browserCustomerId, error: browserCustomerError } = await ownerSession.client.rpc("create_customer", {
+      p_fleet_id: createdFleet.id,
+      p_display_name: "Synthetic delivery-proof customer",
+      p_customer_code: "CI-BROWSER-" + runId.slice(0, 12),
+      p_notes: "Disposable live Auth browser fixture"
+    });
+    if (browserCustomerError || !browserCustomerId) {
+      throw new Error("Unable to create the marked customer-master fixture for the live browser form: " +
+        (browserCustomerError?.message ?? "missing customer id"));
     }
 
     await assertBrowserWorkspaceAccess({
