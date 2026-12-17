@@ -104,9 +104,9 @@ begin
     'הזמנת בדיקה',work_lines,key_main
   );
   if replay_id is distinct from v_work_order_id then raise exception 'Idempotent work-order replay returned a different ID'; end if;
-  select wol.id into work_order_line_id from public.work_order_lines wol
+  select wol.id into v_work_order_line_id from public.work_order_lines wol
   where wol.fleet_id=fleet_a and wol.work_order_id=v_work_order_id and wol.line_no=1;
-  if work_order_line_id is null then raise exception 'Work-order line was not created'; end if;
+  if v_work_order_line_id is null then raise exception 'Work-order line was not created'; end if;
 
   rejected:=false;
   begin
