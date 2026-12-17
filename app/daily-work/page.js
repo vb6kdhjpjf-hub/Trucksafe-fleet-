@@ -417,6 +417,14 @@ export default function DailyWorkPage() {
       </div>
       {message && <div className="auth-message" role="status" style={messageKind === "success" ? { background: "#eaf8f1", color: "#18794e" } : messageKind === "error" ? { background: "#fff0f0", color: "#9b1c1c" } : {}}>{message}</div>}
 
+      {preTripPlan && <section className="fleet-panel">
+        <div className="auth-message" role="note">יש לאשר כל סעיף לאחר בדיקה בפועל. פתיחת הנסיעה תבדוק בנוסף את תוקף רישיון הנהג, מסמכי הרכב והיעדר אירועי בטיחות פתוחים.</div>
+        <div className="fleet-panel-head"><div><h3>בדיקת רכב לפני יציאה לקו</h3><p>{new Date(preTripPlan.work_date + "T00:00:00").toLocaleDateString("he-IL")} · {vehicleNames.get(preTripPlan.vehicle_id) || "רכב"} · {driverNames.get(preTripPlan.driver_id) || "נהג"}</p></div><span className="role-pill">בדיקת בטיחות</span></div>
+        <div className="task-list">{preTripItems.map((item, i) => <div className="task-assignees" key={item} style={{ padding: "10px 4px", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>{item}</span><select aria-label={item} value={preTripChecks[i] === true ? "ok" : preTripChecks[i] === false ? "defect" : ""} onChange={e => setPreTripChecks(old => ({ ...old, [i]: e.target.value === "ok" ? true : e.target.value === "defect" ? false : undefined }))}><option value="">בחר מצב</option><option value="ok">תקין</option><option value="defect">לא תקין</option></select></div>)}</div>
+        {preTripItems.some((_, i) => preTripChecks[i] === false) && <label style={{ display: "grid", gap: 6, marginTop: 12 }}>פירוט הליקוי (חובה, לפחות 5 תווים)<textarea rows={3} maxLength={1000} value={preTripDefectDetails} onChange={e => setPreTripDefectDetails(e.target.value)} placeholder="תאר מה נמצא, באיזה רכיב ומה דורש טיפול"/></label>}
+        <div className="task-actions"><button className="primary-btn" disabled={busy || !preTripItems.every((_, i) => typeof preTripChecks[i] === "boolean") || (preTripItems.some((_, i) => preTripChecks[i] === false) && preTripDefectDetails.trim().length < 5)} onClick={confirmPlanPreTrip}>{preTripItems.some((_, i) => preTripChecks[i] === false) ? "שמירת בדיקה ודיווח תקלה" : "אישור בדיקה ופתיחת נסיעה"}</button><button className="secondary-btn" disabled={busy} onClick={() => { setPreTripPlan(null); setPreTripDefectDetails(""); }}>ביטול</button></div>
+      </section>}
+
       {showForm && canManage && <form className="fleet-panel daily-plan-form" onSubmit={createPlan}>
         <div className="fleet-panel-head"><div><h3>יצירת קו חלוקה / תוכנית עבודה</h3><p>תחילה מגדירים משאית, נהג ותחנות פיזיות; לאחר השמירה משייכים לכל תחנה משלוחים של לקוחות שונים. כל משלוח ותעודת מסירה נשארים נפרדים.</p></div></div>
         <div className="task-form-grid">
@@ -448,6 +456,10 @@ export default function DailyWorkPage() {
       {!canRead ? <div className="fleet-panel">אין סביבת עבודה פעילה להצגה.</div> : plans.length === 0 ? <div className="fleet-panel fleet-empty"><ClipboardList size={32}/><p>עדיין אין תוכניות עבודה.</p><span>{canManage ? "צור תוכנית ראשונה כדי לשבץ נהג, רכב ותחנות." : "תוכניות שיוקצו לך יופיעו כאן."}</span></div> :
         <div className="daily-plan-list">{plans.map(plan => {
           const stops = stopsByPlan[plan.id] || [];
+          const planTrips = tripsByPlan[plan.id] || [];
+          const activeTrip = planTrips.find(trip => trip.status === "active");
+          const assignedDriver = drivers.find(driver => driver.id === plan.driver_id);
+          const canStartPlanTrip = canManage || assignedDriver?.user_id === session?.user?.id;
           const completed = stops.filter(stop => stop.status === "completed").length;
           const progress = stops.length ? Math.round(completed / stops.length * 100) : 0;
           return <article className="fleet-panel daily-plan-card" key={plan.id}>
@@ -463,6 +475,9 @@ export default function DailyWorkPage() {
             </div>
             <div className="daily-progress"><span>התקדמות תחנות: {completed}/{stops.length}</span><div><i style={{ width: progress + "%" }}/></div></div>
             {canManage && plan.status === "planned" && <button className="primary-btn" disabled={busy || !stops.length} onClick={() => activatePlan(plan)}><Play size={15}/> הפעלת תוכנית</button>}
+            {plan.status === "active" && activeTrip && <div className="daily-trip-state"><b>נסיעת החלוקה פעילה</b><span>התחילה: {activeTrip.started_at ? new Date(activeTrip.started_at).toLocaleString("he-IL") : "לא צוין"}</span><a className="nav-link" href="/tasks">מעקב GPS וסיום נסיעה</a></div>}
+            {plan.status === "active" && !activeTrip && canStartPlanTrip && <button className="primary-btn" disabled={busy} onClick={() => openPlanPreTrip(plan)}><Play size={15}/> פתיחת נסיעה ובדיקת בטיחות</button>}
+            {plan.status === "completed" && planTrips.some(trip => trip.status === "completed") && <div className="daily-trip-state"><b>נסיעת החלוקה הסתיימה</b><a className="nav-link" href="/tasks">צפייה בהיסטוריית הנסיעה</a></div>}
             <div className="daily-stop-list">{stops.map(stop => {
               const linkedAssignments = runStopAssignments.filter(link => link.daily_work_stop_id === stop.id);
               const candidates = availableShipmentStops(plan, stop);
