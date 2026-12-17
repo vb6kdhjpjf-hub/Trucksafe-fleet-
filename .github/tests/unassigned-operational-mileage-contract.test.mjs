@@ -16,6 +16,9 @@ test("non-distribution mileage ledger is fleet-scoped, audited and overlap-prote
  assert.match(migration,/private\.has_fleet_role\(fleet_id,array\['owner','fleet_manager'\]/);
  assert.match(migration,/revoke all on public\.vehicle_non_distribution_usage,public\.vehicle_non_distribution_usage_audit from anon,authenticated/);
  assert.match(migration,/void_vehicle_non_distribution_usage/);
+ const hardening=await read("supabase/migrations/20261217122000_harden_operational_mileage_idempotency.sql");
+ assert.match(hardening,/perform pg_advisory_xact_lock[\\s\\S]*select \\* into v_existing/);
+ assert.match(hardening,/p_fleet_id::text\\|\\|':'\\|\\|v_actor::text\\|\\|':'\\|\\|p_idempotency_key::text/);
 });
 
 test("unassigned fuel estimate requires exactly one verified full-to-full period and never allocates to customers",async()=>{
