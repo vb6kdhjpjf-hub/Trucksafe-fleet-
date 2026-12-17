@@ -39,6 +39,7 @@ declare
   message text;
   attached_count integer;
   assignment_id uuid;
+  registration_path text;
 begin
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
@@ -57,8 +58,13 @@ begin
   ) values(vehicle_id,fleet_id,'MULTI-RUN-001','truck','available',9000,26000,10000);
 
   perform set_config('request.jwt.claim.role','service_role',true);
+  registration_path:=fleet_id::text||'/'||vehicle_id::text||'/registration.pdf';
   update public.vehicles set
-    registration_document_path=test_block.fleet_id::text||'/'||test_block.vehicle_id::text||'/registration.pdf'
+    registration_document_path=registration_path,
+    registration_document_uploaded_at=now(),
+    test_due_at=current_date+365,
+    insurance_due_at=current_date+365,
+    registration_due_at=current_date+365
   where public.vehicles.id=test_block.vehicle_id;
   update public.vehicles set
     registration_verification_status='verified',
@@ -66,6 +72,8 @@ begin
     registration_verified_by=test_block.owner_id,
     registration_verification_note='Synthetic rollback-only approval'
   where public.vehicles.id=test_block.vehicle_id;
+  insert into storage.objects(bucket_id,name,owner,owner_id,metadata)
+  values('vehicle-registrations',registration_path,test_block.owner_id,test_block.owner_id::text,'{}'::jsonb);
   perform set_config('request.jwt.claim.role','authenticated',true);
 
   for i in 1..5 loop
@@ -213,9 +221,27 @@ declare
   visible_customers integer;
   line_id uuid;
   result jsonb;
+  trip_id uuid;
   rejected boolean := false;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
+  trip_id:=public.start_daily_work_plan_trip(
+    f.fleet_id,f.plan_id,
+    jsonb_build_object(
+      'צמיגים ולחץ אוויר תקינים',true,
+      'בלמים ובלם חניה תקינים',true,
+      'אורות, איתותים וצופר תקינים',true,
+      'מראות, שמשות ומגבים תקינים',true,
+      'אין נזילות או נזק גלוי',true,
+      'המטען מאובטח והמשקל מתאים',true,
+      'מסמכי רכב ורישיון נהיגה בתוקף',true
+    )
+  );
+  if trip_id is null or not exists(
+    select 1 from public.trips tr
+    where tr.id=trip_id and tr.daily_work_plan_id=f.plan_id and tr.status='active'
+  ) then raise exception 'A passing pre-trip inspection did not open a GPS trip for the daily run'; end if;
+
   select count(*) into visible_links from public.daily_work_stop_shipment_stops
     where fleet_id=f.fleet_id;
   if visible_links<>5 then raise exception 'Assigned driver cannot see the five stops in their multi-customer run'; end if;
@@ -233,6 +259,10 @@ begin
   );
   if result->>'stop_status'<>'completed' then
     raise exception 'Assigned driver could not complete one customer shipment stop during the active multi-customer run';
+  end if;
+  perform public.finish_trip(f.fleet_id,trip_id);
+  if (select p.status from public.daily_work_plans p where p.id=f.plan_id and p.fleet_id=f.fleet_id)<>'completed' then
+    raise exception 'Finishing the GPS trip did not close the daily distribution run';
   end if;
 
   begin
@@ -256,8 +286,6 @@ declare
   assignment_id uuid;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
-  update public.daily_work_plans set status='completed'
-  where id=f.plan_id and fleet_id=f.fleet_id;
   select a.id into assignment_id from public.daily_work_stop_shipment_stops a
   where a.fleet_id=f.fleet_id and a.shipment_stop_id=f.shipment_stop_5;
   perform public.detach_daily_work_stop_shipment_stop(
@@ -288,7 +316,9 @@ select 'address mismatch, duplicate stop assignment and unauthorized driver writ
 union all
 select 'assigned driver sees run assignments but not the commercial customer master','PASS'
 union all
-select 'assigned driver can complete a customer-specific shipment stop during the active run','PASS'
+select 'assigned driver can complete a customer-specific shipment stop during the active GPS trip','PASS'
+union all
+select 'pre-trip inspection opens a GPS trip and finishing it closes the distribution run','PASS'
 union all
 select 'run shipment assignment audit history is immutable','PASS'
 union all
