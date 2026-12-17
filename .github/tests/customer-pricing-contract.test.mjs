@@ -42,7 +42,7 @@ test("work-order lines snapshot price, currency and VAT and compute rounded tota
 });
 
 test("customer list overrides the base list and refresh falls back when customer list lacks an item", () => {
-  assert.match(schema, /select c\.default_price_list_id into v_customer_list_id/);
+  assert.match(schema, /select default_price_list_id into v_customer_list_id/);
   assert.match(schema, /select p\.id into v_base_list_id/);
   assert.match(hardening, /select c\.default_price_list_id as id,0 as priority/);
   assert.match(hardening, /select pl\.id,1 as priority from public\.price_lists pl/);
