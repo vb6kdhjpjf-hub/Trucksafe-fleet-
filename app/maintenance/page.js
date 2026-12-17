@@ -72,18 +72,37 @@ export default function MaintenancePage() {
     if(!form.vehicle_id || !form.maintenance_type){setMessage("יש לבחור רכב וסוג טיפול.");return;}
     if(!vehicles.some(vehicle=>vehicle.id===form.vehicle_id)){setMessage("הרכב שנבחר אינו שייך לצי הפעיל. רענן את הרשימה ובחר רכב תקין.");return;}
     if(form.incident_id){const linkedIncident=incidents.find(item=>item.id===form.incident_id);if(!linkedIncident||linkedIncident.vehicle_id!==form.vehicle_id){setMessage("התקלה המקושרת חייבת להיות קיימת ומשויכת לאותו רכב שנבחר לטיפול.");return;}}
-    if(form.cost!==""&&(!Number.isFinite(Number(form.cost))||Number(form.cost)<0)){setMessage("יש להזין עלות תקינה שאינה שלילית.");return;}
     if(form.odometer_km!==""&&(!Number.isFinite(Number(form.odometer_km))||Number(form.odometer_km)<0)){setMessage("יש להזין קילומטראז׳ תקין שאינו שלילי.");return;}
     if(form.scheduled_at&&form.completed_at&&form.completed_at<form.scheduled_at){setMessage("תאריך הביצוע אינו יכול להיות לפני מועד הטיפול המתוכנן.");return;}
     if(form.status==="completed"&&!form.completed_at){setMessage("כדי לסמן טיפול כהושלם, יש להזין גם את תאריך הביצוע.");return;}
     if(form.completed_at&&form.status!=="completed"){setMessage("אם הוזן תאריך ביצוע, יש לבחור בסטטוס הושלם.");return;}
+    if(form.cost_kind!=="none"&&(!Number.isFinite(Number(form.financial_amount))||Number(form.financial_amount)<=0)){setMessage("יש להזין עלות גדולה מאפס או לבחור ללא נתון כספי.");return;}
+    if(form.cost_kind==="planned_service"&&(form.status==="completed"||form.basis_odometer_km===""||form.target_odometer_km===""||!Number.isFinite(Number(form.basis_odometer_km))||!Number.isFinite(Number(form.target_odometer_km))||Number(form.basis_odometer_km)<0||Number(form.target_odometer_km)<=Number(form.basis_odometer_km))){setMessage("לתחזוקה מתוכננת יש להזין מד אוץ בסיס ויעד טיפול גבוה ממנו, ולבחור סטטוס מתוכנן או בתהליך.");return;}
+    if(["actual_service","direct_repair"].includes(form.cost_kind)&&form.status!=="completed"){setMessage("עלות טיפול שבוצע או תיקון יש להזין רק לאחר סימון הרישום כהושלם.");return;}
     setBusy(true);setMessage("");
     try{
-      const payload={fleet_id:fleet.id,vehicle_id:form.vehicle_id,incident_id:form.incident_id||null,maintenance_type:form.maintenance_type,description:form.description.trim()||null,scheduled_at:form.scheduled_at||null,completed_at:form.completed_at||null,cost:form.cost===""?null:Number(form.cost),odometer_km:form.odometer_km===""?null:Number(form.odometer_km),status:form.status};
-      const {error}=await supabase.from("maintenance_records").insert(payload);
+      const payload={fleet_id:fleet.id,vehicle_id:form.vehicle_id,incident_id:form.incident_id||null,maintenance_type:form.maintenance_type,description:form.description.trim()||null,scheduled_at:form.scheduled_at||null,completed_at:form.completed_at||null,odometer_km:form.odometer_km===""?null:Number(form.odometer_km),status:form.status};
+      const {data:created,error}=await supabase.from("maintenance_records").insert(payload).select("id").single();
       if(error){setMessage("לא הצלחנו לשמור: "+error.message);return;}
-      setForm(blank);setShowForm(false);await load(fleet.id);setMessage("רישום התחזוקה נשמר בהצלחה.");
+      if(form.cost_kind!=="none"){
+        const pending={recordId:created.id,kind:form.cost_kind,amount:Number(form.financial_amount),basis:form.cost_kind==="planned_service"?Number(form.basis_odometer_km):null,target:form.cost_kind==="planned_service"?Number(form.target_odometer_km):null,key:globalThis.crypto.randomUUID()};
+        setFinanceRetry(pending);
+        const {error:financialError}=await supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:pending.recordId,p_cost_kind:pending.kind,p_amount:pending.amount,p_basis_odometer_km:pending.basis,p_target_odometer_km:pending.target,p_idempotency_key:pending.key});
+        if(financialError){await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("רישום הטיפול נשמר, אך הנתון הכספי לא נשמר. אפשר לנסות שוב בלי ליצור רישום טיפול כפול.");return;}
+        setFinanceRetry(null);
+      }
+      setForm(blank);setShowForm(false);await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("רישום התחזוקה נשמר בהצלחה.");
     }catch(error){setMessage("שמירת רישום התחזוקה נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
+    finally{setBusy(false);}
+  }
+  async function retryFinancial(){
+    if(!financeRetry||!fleet||busy)return;
+    setBusy(true);setMessage("");
+    try{
+      const {error}=await supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:financeRetry.recordId,p_cost_kind:financeRetry.kind,p_amount:financeRetry.amount,p_basis_odometer_km:financeRetry.basis,p_target_odometer_km:financeRetry.target,p_idempotency_key:financeRetry.key});
+      if(error)throw error;
+      setFinanceRetry(null);await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הנתון הכספי נשמר בהצלחה.");
+    }catch(error){setMessage("שמירת הנתון הכספי עדיין נכשלה: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
   }
   async function saveCompliance(vehicle){
