@@ -269,18 +269,6 @@ begin
  insert into public.work_order_audit_events(fleet_id,work_order_id,event_type,actor_id,details) values(p_fleet_id,p_work_order_id,'work_order_line_priced',v_actor,jsonb_build_object('work_order_line_id',p_work_order_line_id,'previous_unit_price',v_old_price,'previous_price_source',v_old_source,'new_unit_price',(select unit_price from public.work_order_lines where fleet_id=p_fleet_id and id=p_work_order_line_id),'new_price_source',(select price_source from public.work_order_lines where fleet_id=p_fleet_id and id=p_work_order_line_id)));
 end; $function$;
 
-create or replace function private.audit_work_order_line_price_snapshot()
-returns trigger language plpgsql set search_path=''
-as $function$
-begin
- if new.pricing_status='priced' and coalesce(auth.uid(),new.priced_by) is not null then
-  insert into public.work_order_audit_events(fleet_id,work_order_id,event_type,actor_id,details) values(new.fleet_id,new.work_order_id,'work_order_line_priced',coalesce(auth.uid(),new.priced_by),jsonb_build_object('work_order_line_id',new.id,'price_list_id',new.price_list_id,'unit_price',new.unit_price,'currency',new.currency,'vat_rate_bps',new.vat_rate_bps,'price_includes_vat',new.price_includes_vat,'price_source',new.price_source));
- end if;
- return new;
-end; $function$;
-revoke all on function private.audit_work_order_line_price_snapshot() from public,anon,authenticated;
-create trigger work_order_line_price_snapshot_audit after insert on public.work_order_lines for each row execute function private.audit_work_order_line_price_snapshot();
-
 revoke all on function public.create_commercial_item(uuid,text,text,text) from public,anon;
 revoke all on function public.create_price_list(uuid,text,text,uuid,text,boolean) from public,anon;
 revoke all on function public.activate_price_list(uuid,uuid) from public,anon;
