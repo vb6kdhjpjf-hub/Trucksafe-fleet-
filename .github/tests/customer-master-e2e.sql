@@ -41,11 +41,10 @@ begin
   insert into public.fleets(id,name,owner_user_id) values
     (v_fleet_id,'Customer Master Test Fleet',owner_id),
     (v_other_fleet_id,'Other Customer Test Fleet',other_owner_id);
+  -- Fleet creation trigger creates the owner memberships.
   insert into public.fleet_members(fleet_id,user_id,role) values
-    (v_fleet_id,owner_id,'owner'),
     (v_fleet_id,dispatcher_id,'dispatcher'),
-    (v_fleet_id,driver_user_id,'driver'),
-    (v_other_fleet_id,other_owner_id,'owner');
+    (v_fleet_id,driver_user_id,'driver');
 
   v_customer_id := public.create_customer(
     v_fleet_id,'לקוח בדיקה','חברת בדיקה בע״מ','515151515','0501234567','ops@example.invalid'
