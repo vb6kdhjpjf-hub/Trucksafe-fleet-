@@ -175,6 +175,10 @@ begin
        or v_shipment.assigned_vehicle_id is distinct from v_plan.vehicle_id then
       raise exception 'Shipment must belong to a customer and be assigned to this run driver and vehicle';
     end if;
+    if v_shipment.scheduled_at is not null
+       and (v_shipment.scheduled_at at time zone 'Asia/Jerusalem')::date is distinct from v_plan.work_date then
+      raise exception 'Customer shipment scheduled date must match the daily run date';
+    end if;
 
     if lower(regexp_replace(btrim(v_shipment_stop.address),'\s+',' ','g'))
        is distinct from lower(regexp_replace(btrim(v_daily_stop.address),'\s+',' ','g')) then
