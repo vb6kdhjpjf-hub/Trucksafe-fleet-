@@ -149,7 +149,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 - Attached shipments can progress to delivery while the run and its GPS trip are active; new/unlinked shipments cannot bypass the vehicle reservation.
 - GPS trip can start only after pre-trip checklist and driver/vehicle compliance checks; finishing the trip closes the daily run.
 - Driver cannot read commercial master, another fleet or an unassigned run.
-- Detach is allowed only before activation and before the shipment stop starts; reason and immutable event are required.
+- Detach is allowed before activation, or after a run is cancelled/completed for an undelivered stop; reason and immutable event are required.
 - Historical snapshots remain unchanged after customer/site edits.
 - All database integration tests run in rollback-only Test transactions before any persistent Test rollout.
 
