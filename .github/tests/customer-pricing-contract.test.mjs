@@ -75,7 +75,7 @@ test("price-list activation and line-price snapshots have immutable audit eviden
 });
 
 test("unpriced lines block work-order confirmation at the database boundary", async () => {
-  const guard = await read("supabase/migrations/20261217065600_require_priced_work_order_confirmation.sql");
+  const guard = await read("supabase/migrations/20261217065827_require_priced_work_order_confirmation.sql");
   assert.match(guard, /work_order_confirmation_requires_pricing/);
   assert.match(guard, /new\.status='confirmed'/);
   assert.match(guard, /pricing_status='unpriced'/);
@@ -84,7 +84,7 @@ test("unpriced lines block work-order confirmation at the database boundary", as
 });
 
 test("customer and base price lists cannot introduce mixed currencies", async () => {
-  const guard = await read("supabase/migrations/20261217065912_enforce_consistent_customer_and_base_price_currency.sql");
+  const guard = await read("supabase/migrations/20261217070014_enforce_consistent_customer_and_base_price_currency.sql");
   assert.match(guard, /Customer price-list currency must match the fleet default base currency/);
   assert.match(guard, /Default base currency must match every assigned active customer price list/);
   assert.match(guard, /b\.currency<>v_list\.currency/);
