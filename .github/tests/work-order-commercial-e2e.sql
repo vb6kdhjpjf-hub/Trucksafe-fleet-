@@ -70,9 +70,9 @@ begin
   insert into public.fleet_members(fleet_id,user_id,role)
   values(fleet_a,dispatcher_a,'dispatcher'),(fleet_a,driver_a,'driver');
   customer_a:=public.create_customer(fleet_a,'לקוח הזמנות עבודה','WO-CUSTOMER-A');
-  perform set_config('request.jwt.claim.sub',owner_b::text,true);
-  customer_b:=public.create_customer(fleet_b,'לקוח צי אחר','WO-CUSTOMER-B');
+  customer_b:=public.create_customer(fleet_a,'לקוח נוסף באותו צי','WO-CUSTOMER-B');
 
+  perform set_config('request.jwt.claim.sub',owner_b::text,true);
   perform set_config('request.jwt.claim.sub',dispatcher_a::text,true);
   shipment_a:=public.create_shipment_for_customer(
     fleet_a,customer_a,'PO-A-1','DEL-A-1',scheduled_at,null,null,'',
@@ -104,8 +104,8 @@ begin
     'הזמנת בדיקה',work_lines,key_main
   );
   if replay_id is distinct from work_order_id then raise exception 'Idempotent work-order replay returned a different ID'; end if;
-  select id into work_order_line_id from public.work_order_lines
-  where fleet_id=fleet_a and work_order_id=work_order_id and line_no=1;
+  select wol.id into work_order_line_id from public.work_order_lines wol
+  where wol.fleet_id=fleet_a and wol.work_order_id=work_order_id and wol.line_no=1;
   if work_order_line_id is null then raise exception 'Work-order line was not created'; end if;
 
   rejected:=false;
@@ -147,8 +147,8 @@ begin
   allocation_b:=public.allocate_work_order_line_to_shipment_line(
     fleet_a,work_order_id,work_order_line_id,shipment_b,shipment_line_b,6,null
   );
-  if (select sum(allocated_quantity) from public.work_order_line_allocations
-      where fleet_id=fleet_a and work_order_line_id=work_order_line_id and status='active')<>10 then
+  if (select sum(a.allocated_quantity) from public.work_order_line_allocations a
+      where a.fleet_id=fleet_a and a.work_order_line_id=work_order_line_id and a.status='active')<>10 then
     raise exception 'Split shipment allocations do not total the committed work-order quantity';
   end if;
 
@@ -178,8 +178,8 @@ begin
     fleet_a,customer_a,'ORDER-2026-002',null,null,scheduled_at,null,'',
     '[{"item_code":"SKU-1","description":"ארגזי מוצר","unit":"carton","ordered_quantity":5}]'::jsonb,key_second
   );
-  select id into second_order_line_id from public.work_order_lines
-  where fleet_id=fleet_a and work_order_id=second_order_id and line_no=1;
+  select wol.id into second_order_line_id from public.work_order_lines wol
+  where wol.fleet_id=fleet_a and wol.work_order_id=second_order_id and wol.line_no=1;
   perform public.confirm_work_order(fleet_a,second_order_id);
   rejected:=false;
   begin
@@ -235,8 +235,8 @@ begin
 
   rejected:=false;
   begin
-    update public.work_order_audit_events set reason='ניסיון לשנות היסטוריה'
-    where fleet_id=fleet_a and work_order_id=work_order_id;
+    update public.work_order_audit_events e set reason='ניסיון לשנות היסטוריה'
+    where e.fleet_id=fleet_a and e.work_order_id=work_order_id;
   exception when others then
     get stacked diagnostics message=message_text;
     rejected:=message ilike '%immutable%';
