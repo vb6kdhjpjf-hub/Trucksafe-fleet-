@@ -148,7 +148,7 @@ begin
     join public.shipment_stops ss
       on ss.fleet_id=a.fleet_id and ss.shipment_id=a.shipment_id and ss.id=a.shipment_stop_id
     where a.fleet_id=p_fleet_id and a.daily_work_stop_id=p_stop_id
-      and ss.status='completed'
+      and ss.status in ('in_progress','completed','partially_completed')
   ) then
     raise exception 'A physical stop with completed customer deliveries cannot be skipped';
   end if;
