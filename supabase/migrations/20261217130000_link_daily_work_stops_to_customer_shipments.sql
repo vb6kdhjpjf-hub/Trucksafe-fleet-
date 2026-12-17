@@ -230,8 +230,8 @@ begin
 
   select p.* into v_plan from public.daily_work_plans p
   where p.id=p_plan_id and p.fleet_id=p_fleet_id for update;
-  if not found or v_plan.status<>'planned' then
-    raise exception 'Only a planned daily work run can be edited';
+  if not found or v_plan.status not in ('planned','cancelled','completed') then
+    raise exception 'Only a planned, cancelled or completed daily work run can release a pending customer stop';
   end if;
 
   select a.* into v_assignment
@@ -243,8 +243,8 @@ begin
   select dws.* into v_daily_stop from public.daily_work_stops dws
   where dws.id=v_assignment.daily_work_stop_id and dws.plan_id=p_plan_id and dws.fleet_id=p_fleet_id
   for update;
-  if not found or v_daily_stop.status<>'pending' then
-    raise exception 'Only a pending run stop can be edited';
+  if not found or v_daily_stop.status not in ('pending','skipped') then
+    raise exception 'Only a pending or skipped run stop can release a customer shipment';
   end if;
 
   select s.* into v_shipment from public.shipments s
@@ -254,9 +254,9 @@ begin
   select st.* into v_shipment_stop from public.shipment_stops st
   where st.id=v_assignment.shipment_stop_id and st.shipment_id=v_assignment.shipment_id
     and st.fleet_id=p_fleet_id for update;
-  if not found or v_shipment.status not in ('planned','assigned')
-     or v_shipment_stop.status<>'pending' then
-    raise exception 'A shipment that has started delivery cannot be detached from a run';
+  if not found or v_shipment.status not in ('planned','assigned','delivery_exception','cancelled')
+     or v_shipment_stop.status not in ('pending','skipped','delivery_exception') then
+    raise exception 'A shipment stop that has been delivered or is currently being executed cannot be detached from a run';
   end if;
 
   delete from public.daily_work_stop_shipment_stops
@@ -381,6 +381,7 @@ begin
     join public.daily_work_plans p
       on p.id=dws.plan_id and p.fleet_id=dws.fleet_id
     where a.fleet_id=new.fleet_id and a.shipment_id=new.id
+      and p.status in ('planned','active')
       and (p.driver_id is distinct from new.assigned_driver_id
         or p.vehicle_id is distinct from new.assigned_vehicle_id)
   ) then
