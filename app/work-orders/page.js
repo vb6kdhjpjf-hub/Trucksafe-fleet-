@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
-import { ArrowRight, ClipboardList, Plus, RefreshCw, Package, Link2, CheckCircle2, XCircle, Truck } from "lucide-react";
+import { ArrowRight, ClipboardList, Plus, RefreshCw, Package, Link2, CheckCircle2, XCircle, Truck, Tags } from "lucide-react";
 
 const units = [
   ["pallet","משטחים"],["carton","קרטונים"],["package","חבילות"],["piece","יחידות"],
@@ -241,6 +241,7 @@ export default function WorkOrdersPage(){
         <a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a>
         <a className="nav-link" href="/customers"><Package size={16}/> לקוחות</a>
         <a className="nav-link" href="/shipments"><Truck size={16}/> משלוחים</a>
+        <a className="nav-link" href="/price-lists"><Tags size={16}/> מחירונים</a>
       </div>
     </header>
     <section className="fleet-content">
