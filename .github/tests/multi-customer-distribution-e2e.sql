@@ -28,10 +28,11 @@ declare
   customer_ids uuid[] := array[]::uuid[];
   shipment_ids uuid[] := array[]::uuid[];
   shipment_stop_ids uuid[] := array[]::uuid[];
-  shipment_line_id uuid;
+  shipment_stop_id uuid;
   shipment_id uuid;
   customer_id uuid;
   address text;
+  i integer;
   assignments jsonb;
   rejected boolean;
   message text;
@@ -60,7 +61,7 @@ begin
     registration_verified_at=now(),
     registration_verified_by=owner_id,
     registration_verification_note='Synthetic rollback-only approval'
-  where id=vehicle_id and fleet_id=multi_customer_run_fixture.fleet_id;
+  where public.vehicles.id=vehicle_id and public.vehicles.fleet_id=test_block.fleet_id;
   perform set_config('request.jwt.claim.role','authenticated',true);
 
   for i in 1..5 loop
@@ -98,13 +99,6 @@ begin
       gen_random_uuid()
     );
     shipment_ids := array_append(shipment_ids,shipment_id);
-    select st.id into shipment_line_id
-    from public.shipment_stop_lines st
-    where st.fleet_id=fleet_id and st.shipment_id=shipment_id
-    limit 1;
-    if i=1 then
-      insert into pg_temp.multi_customer_run_fixture(shipment_line_1) values(shipment_line_id);
-    end if;
     select st.id into shipment_stop_id
     from public.shipment_stops st
     where st.fleet_id=fleet_id and st.shipment_id=shipment_id
@@ -240,7 +234,6 @@ $driver_delivery$;
 
 reset role;
 select set_config('request.jwt.claim.sub',(select owner_id::text from pg_temp.multi_customer_run_fixture),true);
-set local role authenticated;
 
 do $audit$
 declare
