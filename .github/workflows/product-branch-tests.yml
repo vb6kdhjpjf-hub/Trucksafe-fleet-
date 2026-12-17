@@ -1,5 +1,6 @@
 name: TruckSafe product branch tests
 # Run the product CI suite on the stacked customer-pricing and trip-cost branches.
+# PR37 validates GPS coverage, cargo weights, direct shipment costs and retry safety.
 
 on:
   push:
