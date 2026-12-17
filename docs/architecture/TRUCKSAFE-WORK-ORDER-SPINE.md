@@ -70,6 +70,7 @@ The daily-work page now supports:
 - showing customer name and delivery reference without merging customer shipments;
 - detaching an assignment before activation, or releasing an undelivered stop from a cancelled/completed run, with a required reason;
 - opening a GPS trip after the pre-trip checklist and using the existing GPS tracking workflow;
+- marking an unresolved physical stop as skipped with a required reason and immutable audit record;
 - retaining the existing weight measurement and stop-completion workflow.
 
 Candidates are limited to pending delivery stops whose customer, driver, vehicle, scheduled Israel-local date and normalized address match the selected run stop. The database rechecks all of these conditions. The UI is a convenience; the database RPC remains authoritative.
@@ -135,7 +136,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 ## 11. Verification status
 
 - The new migration was executed together with the customer master migrations inside a rollback-only transaction on the dedicated Supabase Test project.
-- The rollback-only multi-customer SQL integration fixture passed nine scenarios: multiple customers at one physical stop; activation gating for unassigned shipments/stops; schedule-date, address and duplicate-assignment rejection; driver authorization/RLS; GPS trip start after pre-trip inspection; driver delivery progression during the active GPS trip; trip completion closing the daily run; GPS location capture on the daily-run trip; immutable assignment audit history; and releasing an undelivered stop from a completed run for rescheduling.
+- The rollback-only multi-customer SQL integration fixture passed ten scenarios: multiple customers at one physical stop; activation gating for unassigned shipments/stops; schedule-date, address and duplicate-assignment rejection; driver authorization/RLS; GPS trip start after pre-trip inspection; driver delivery progression during the active GPS trip; trip completion closing the daily run after physical stops are resolved; GPS location capture on the daily-run trip; immutable shipment-link and skipped-stop audit histories; and releasing an undelivered stop from a completed run for rescheduling.
 - Post-rollback verification confirmed the new join/audit tables, customer master table and shipment customer column were absent, and no synthetic test fleet persisted.
 - GitHub Actions full unit/safety suite and production build remain the required branch checks before review; no schema was persistently applied.
 
@@ -148,7 +149,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 - A run cannot activate with an open shipment assigned to its vehicle that is not attached to the run.
 - A run cannot activate while any pending delivery stop of an attached shipment remains outside that run.
 - Attached shipments can progress to delivery while the run and its GPS trip are active; new/unlinked shipments cannot bypass the vehicle reservation.
-- GPS trip can start only after pre-trip checklist and driver/vehicle compliance checks; finishing the trip closes the daily run.
+- GPS trip can start only after pre-trip checklist and driver/vehicle compliance checks; finishing the trip closes the daily run only after each physical stop is completed or skipped with a reason.
 - Driver cannot read commercial master, another fleet or an unassigned run.
 - Detach is allowed before activation, or after a run is cancelled/completed for an undelivered stop; reason and immutable event are required.
 - Historical snapshots remain unchanged after customer/site edits.
