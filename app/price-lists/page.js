@@ -87,10 +87,12 @@ export default function PriceListsPage(){
  async function createList(e){
   e.preventDefault();if(!canManage)return;
   if(listForm.list_kind==="customer"&&!listForm.customer_id){setError("יש לבחור לקוח למחירון.");return;}
+  let createdId=null;
   await run("המחירון נוצר כטיוטה. הוסף מחירים ואז הפעל אותו.",async()=>{
    const {data,error}=await supabase.rpc("create_price_list",{p_fleet_id:fleet.id,p_name:listForm.name.trim(),p_list_kind:listForm.list_kind,p_customer_id:listForm.list_kind==="customer"?listForm.customer_id:null,p_currency:listForm.currency,p_is_default:listForm.list_kind==="base"&&listForm.is_default});
-   if(error)throw error;setSelectedListId(data);setListForm(emptyList);
+   if(error)throw error;createdId=data;setListForm(emptyList);
   });
+  if(createdId)setSelectedListId(createdId);
  }
  async function setPrice(e){
   e.preventDefault();if(!canManage||!selectedList)return;
