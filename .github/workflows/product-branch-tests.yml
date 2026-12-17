@@ -11,6 +11,7 @@ on:
     branches:
       - release/review-candidate-2026-12
       - product/profit-os-blueprint-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
 
 permissions:
   contents: read
