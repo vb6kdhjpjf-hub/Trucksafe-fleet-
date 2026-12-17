@@ -43,3 +43,12 @@ test("maintenance finance retry migration serializes idempotency keys",async()=>
  assert.match(migration,/pg_advisory_xact_lock/);
  assert.match(migration,/revoke all on function private\.clear_legacy_maintenance_cost\(\)/);
 });
+
+test("public maintenance finance RPCs are invoker wrappers over private guarded functions",async()=>{
+ const migration=await read("supabase/migrations/20261217121000_move_maintenance_financial_rpcs_private.sql");
+ assert.match(migration,/private\.record_vehicle_maintenance_financial_internal/);
+ assert.match(migration,/private\.void_vehicle_maintenance_financial_internal/);
+ assert.match(migration,/security invoker/gi);
+ assert.match(migration,/grant usage on schema private to authenticated/);
+ assert.match(migration,/private\.has_fleet_role/);
+});
