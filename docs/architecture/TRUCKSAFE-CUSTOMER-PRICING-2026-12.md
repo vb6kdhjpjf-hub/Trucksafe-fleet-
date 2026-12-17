@@ -38,3 +38,7 @@ A work-order line without a valid matching catalog price remains unpriced. Manag
 ## Scope boundary
 
 This phase establishes selling-price capture and VAT arithmetic. It does not yet recognize revenue, issue invoices/tax documents, calculate cost of goods, allocate trip costs, or calculate realized profit. Those require separate cost and accounting ledgers and delivery-acceptance rules. No Production database changes, merges, or deployment are included.
+
+## Verification
+
+A rollback-only Test-project fixture exercises customer-list precedence, per-item fallback to the default base list, VAT totals, effective-dated price replacement, unchanged historical order snapshots, manager-approved overrides, and confirmed-order price immutability. The fixture rolls back all inserted rows.
