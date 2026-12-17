@@ -23,6 +23,55 @@ create unique index if not exists trips_one_active_per_daily_work_plan
   on public.trips(daily_work_plan_id)
   where daily_work_plan_id is not null and status in ('planned','active');
 
+-- Allow the assigned driver to perform only the existing safe vehicle
+-- status transitions when the vehicle is assigned through an active daily run.
+-- The ordinary manager and legacy assigned-driver paths remain unchanged.
+create or replace function public.guard_driver_vehicle_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if private.has_fleet_role(old.fleet_id,array['owner','fleet_manager','dispatcher']::text[]) then
+    return new;
+  end if;
+
+  if not (
+    exists (
+      select 1 from public.drivers d
+      where d.id=old.assigned_driver_id
+        and d.fleet_id=old.fleet_id
+        and d.user_id=(select auth.uid())
+    )
+    or exists (
+      select 1
+      from public.daily_work_plans p
+      join public.drivers d on d.id=p.driver_id and d.fleet_id=p.fleet_id
+      where p.fleet_id=old.fleet_id and p.vehicle_id=old.id
+        and p.status='active' and d.user_id=(select auth.uid())
+    )
+  ) then
+    raise exception 'אין הרשאה לעדכן רכב זה';
+  end if;
+
+  if (to_jsonb(new)-array['status','updated_at'])
+       is distinct from
+     (to_jsonb(old)-array['status','updated_at']) then
+    raise exception 'נהג רשאי לעדכן רק את סטטוס הרכב';
+  end if;
+  if not (
+    (old.status in ('available','assigned') and new.status='on_trip')
+    or (old.status='on_trip' and new.status='available')
+  ) then
+    raise exception 'מעבר סטטוס הרכב אינו מורשה';
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function public.guard_driver_vehicle_update() from public,anon,authenticated;
+
 -- The linked GPS trip is not a conflicting second trip; it is the execution
 -- record for this exact daily work plan.
 create or replace function private.reject_daily_plan_if_other_work_active()
