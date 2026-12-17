@@ -7,6 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
+import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Scale, Truck, UserRound, MapPin, CheckCircle2, Play, RefreshCw } from "lucide-react";
 
@@ -26,6 +27,7 @@ const blankForm = () => ({
 });
 const sourceLabels = { weighbridge_ticket: "תעודת שקילה", certified_onboard_scale: "משקל מובנה מאושר" };
 const normalizeAddress = value => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("he-IL");
+const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
 const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
 
 export default function DailyWorkPage() {
@@ -126,6 +128,7 @@ export default function DailyWorkPage() {
       authGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
       setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setSelectedShipmentStopByDailyStop({});
+      setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
       setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
       setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info");
     };
