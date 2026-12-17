@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+const root=new URL("../../",import.meta.url);
+const read=async path=>readFile(new URL(path,root),"utf8");
+
+test("shipment creation captures and sends unit weights without forcing unknown weights",async()=>{
+ const page=await read("app/shipments/page.js");
+ assert.match(page,/unit_weight_kg/);
+ assert.match(page,/משקל ליחידה בק״ג/);
+ assert.match(page,/unit_weight_kg:l\.unit_weight_kg\?Number\(l\.unit_weight_kg\):null/);
+ assert.match(page,/planned_weight_kg/);
+ assert.match(page,/משקל אוטומטי לפי יחידת המידה/);
+});
+
+test("trip cost workspace uses authenticated fleet resolution and controlled RPCs only",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/resolveFleetWorkspace/);
+ assert.match(page,/supabase\.rpc\(direct\?"create_direct_trip_cost_entry":"create_trip_cost_entry"/);
+ assert.match(page,/supabase\.rpc\("allocate_trip_cost_by_route_distance"/);
+ assert.match(page,/p_idempotency_key:idempotencyKey/);
+ assert.match(page,/requestKeyRef/);
+ assert.match(page,/שיוך עלות/);
+ assert.match(page,/סיבה לשיוך הישיר/);
+ assert.doesNotMatch(page,/\.insert\(|\.update\(|\.upsert\(/);
+ assert.match(page,/ההוצאה נשארה ללא חלוקה/);
+ assert.match(page,/רכישת דלק אינה בהכרח צריכת דלק/);
+});
+
+test("finance navigation exposes trip cost allocation only to finance managers",async()=>{
+ const page=await read("app/page.js");
+ assert.match(page,/href="\/trip-costs"/);
+ assert.match(page,/\["owner","fleet_manager"\]\.includes\(fleet\.role\)/);
+});
