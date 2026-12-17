@@ -14,7 +14,7 @@ const units = [
   ["pallet","משטחים"],["carton","קרטונים"],["package","חבילות"],["piece","יחידות"],
   ["roll","גלילים"],["bundle","אגדים"],["container","מכולות"],["kg","ק״ג"],["tonne","טון"]
 ];
-const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_quantity:"" });
+const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_quantity:"", unit_weight_kg:"" });
 const emptyStop = (count=1) => ({ address:"", allocations:Array.from({length:count},()=> "") });
 const emptyForm = () => ({ customer_id:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
 const eventKey = () => crypto.randomUUID();
@@ -289,9 +289,9 @@ export default function ShipmentsPage(){
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
         ?supabase.from("customers").select("id,display_name").eq("fleet_id",currentFleet.id).eq("status","active").order("display_name")
         :Promise.resolve({data:[],error:null}),
-      supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity").eq("fleet_id",currentFleet.id).order("line_no"),
+      supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id",currentFleet.id).order("line_no"),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no"),
-      supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
+      supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,planned_weight_kg,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
       supabase.from("delivery_notes").select("id,fleet_id,shipment_id,stop_id,note_number,document_snapshot,issued_at").eq("fleet_id",currentFleet.id).order("issued_at",{ascending:false}).limit(100),
       supabase.from("delivery_note_settings").select("issuer_name,issuer_business_id,issuer_address,issuer_phone,issuer_email,number_prefix,next_number").eq("fleet_id",currentFleet.id).maybeSingle(),
       supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}),
@@ -375,10 +375,10 @@ export default function ShipmentsPage(){
   }
   async function createShipment(e){
     e.preventDefault();if(!canManage||busy||createShipmentInFlightRef.current)return;
-    const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity)}));
+    const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity),unit_weight_kg:l.unit_weight_kg?Number(l.unit_weight_kg):null}));
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     if(form.assigned_driver_id&&!isDriverEligibleForVehicleAssignment(drivers.find(driver=>driver.id===form.assigned_driver_id))){notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.","error");return;}
-    if(!form.customer_id||!customers.some(customer=>customer.id===form.customer_id)||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
+    if(!form.customer_id||!customers.some(customer=>customer.id===form.customer_id)||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0||(l.unit_weight_kg!==null&&(!Number.isFinite(l.unit_weight_kg)||l.unit_weight_kg<=0||l.unit_weight_kg>100000)))||stops.some(s=>!s.address.trim()||!s.items.length)){
       notify("יש למלא לקוח, פריטים, כמויות וכתובת לכל תחנה.","error");return;
     }
     for(let i=0;i<lines.length;i++){
@@ -549,7 +549,7 @@ export default function ShipmentsPage(){
           <b>{i+1}</b><label>תיאור פריט<input required value={line.description} maxLength={200} onChange={e=>updateLine(i,"description",e.target.value)}/></label>
           <label>מק״ט<input value={line.item_code} maxLength={80} onChange={e=>updateLine(i,"item_code",e.target.value)}/></label>
           <label>יחידה<select value={line.unit} onChange={e=>updateLine(i,"unit",e.target.value)}>{units.map(u=><option key={u[0]} value={u[0]}>{u[1]}</option>)}</select></label>
-          <label>כמות כוללת<input type="number" min="0.001" step="0.001" required value={line.planned_quantity} onChange={e=>updateLine(i,"planned_quantity",e.target.value)}/></label>
+          <label>כמות כוללת<input type="number" min="0.001" step="0.001" required value={line.planned_quantity} onChange={e=>updateLine(i,"planned_quantity",e.target.value)}/></label>\n          {line.unit==="kg"||line.unit==="tonne"?<small className="shipment-weight-hint">משקל אוטומטי לפי יחידת המידה</small>:<label>משקל ליחידה בק״ג (לחלוקת עלויות)<input type="number" min="0.001" max="100000" step="0.001" value={line.unit_weight_kg} onChange={e=>updateLine(i,"unit_weight_kg",e.target.value)} placeholder="אופציונלי"/></label>}
           {form.lines.length>1&&<button type="button" className="secondary-btn" onClick={()=>setForm(old=>({...old,lines:old.lines.filter((_,j)=>j!==i),stops:old.stops.map(s=>({...s,allocations:s.allocations.filter((_,j)=>j!==i)}))}))}>הסרה</button>}
         </div>)}
         <div className="shipments-section-head"><div><h3>תחנות פריקה וחלוקת כמויות</h3><p>הסכום בכל התחנות חייב להיות שווה לכמות המתוכננת בכל פריט.</p></div><button type="button" className="secondary-btn" onClick={addStop}><Plus size={14}/> הוספת תחנה</button></div>
