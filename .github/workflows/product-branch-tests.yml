@@ -37,8 +37,5 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Run complete CI test suite
         run: npm run test:ci
-      - name: Build Next.js application without production credentials
+      - name: Build Next.js application without Supabase credentials
         run: npm run build
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-only-placeholder
