@@ -80,6 +80,8 @@ test("allocation release is reasoned, pre-execution only and audited", () => {
   assert.match(release, /daily_work_stop_shipment_stops/i);
   assert.match(release, /status='released'/i);
   assert.match(release, /shipment_line_allocation_released/i);
+  assert.match(release, /select a\.work_order_id into v_work_order_id/i);
+  assert.ok(release.indexOf("select * into v_order") < release.indexOf("select * into v_allocation"), "release locks work order before allocation row");
 });
 
 test("all work-order write RPCs deny anon and grant only authenticated execution", () => {
