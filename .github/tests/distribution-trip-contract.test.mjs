@@ -28,6 +28,7 @@ test("daily run trip start enforces pre-trip, driver, vehicle, registration and 
   assert.match(body, /private\.is_fleet_member/i);
   assert.match(body, /v_plan\.status<>'active'/i);
   assert.match(body, /v_driver\.license_expires_at::date<v_today/i);
+  assert.match(body, /v_vehicle\.assigned_driver_id is distinct from v_plan\.driver_id/i);
   assert.match(body, /v_vehicle\.test_due_at<v_today/i);
   assert.match(body, /registration_verification_status is distinct from 'verified'/i);
   assert.match(body, /storage\.objects/i);
