@@ -625,6 +625,28 @@ begin
  if not rejected then raise exception 'Assigned driver was allowed to bypass recipient signature'; end if;
  insert into pg_temp.shipment_test_results values('driver cannot issue a delivery note without signature or manager exception','PASS');
 
+ -- A removed driver membership must revoke delivery-proof RPC access immediately,
+ -- even while the driver row and shipment assignment still exist.
+ delete from public.fleet_members
+ where fleet_id=f.fleet_id and user_id=f.driver_user_id;
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000007'::uuid,null,null,'{}'::text[],null,null,null,
+   'signature missing',10,8,1);
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Only an active fleet member may record delivery proof%';
+ end;
+ if not rejected then
+  raise exception 'A driver removed from fleet membership reached delivery-proof validation';
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('delivery-proof RPC denies an assigned driver immediately after membership removal','PASS');
+ insert into public.fleet_members(fleet_id,user_id,role)
+ values(f.fleet_id,f.driver_user_id,'driver')
+ on conflict(fleet_id,user_id) do update set role='driver';
+
  perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
  perform public.update_delivery_note_settings(f.fleet_id,'חברת בדיקה בע״מ','515000000','אזור תעשייה צפון','04-0000000','ops@example.invalid','TN');
 
