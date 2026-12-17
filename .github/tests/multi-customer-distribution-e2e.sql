@@ -117,8 +117,8 @@ begin
     shipment_stop_ids := array_append(shipment_stop_ids,shipment_stop_id);
   end loop;
 
-  update public.shipments set scheduled_at=((current_date+2)::timestamp at time zone 'Asia/Jerusalem')
-  where id=shipment_ids[5] and fleet_id=fleet_id;
+  update public.shipments s set scheduled_at=((current_date+2)::timestamp at time zone 'Asia/Jerusalem')
+  where s.id=test_block.shipment_ids[5] and s.fleet_id=test_block.fleet_id;
   rejected := false;
   begin
     perform public.attach_daily_work_stop_shipment_stops(fleet_id,plan_id,
@@ -128,8 +128,8 @@ begin
     rejected := message ilike '%scheduled date must match%';
   end;
   if not rejected then raise exception 'A shipment scheduled for another day was attached to this run'; end if;
-  update public.shipments set scheduled_at=((current_date+1)::timestamp at time zone 'Asia/Jerusalem')
-  where id=shipment_ids[5] and fleet_id=fleet_id;
+  update public.shipments s set scheduled_at=((current_date+1)::timestamp at time zone 'Asia/Jerusalem')
+  where s.id=test_block.shipment_ids[5] and s.fleet_id=test_block.fleet_id;
 
   assignments := jsonb_build_array(
     jsonb_build_object('daily_work_stop_id',daily_stop_1,'shipment_stop_id',shipment_stop_ids[1]),
