@@ -71,6 +71,7 @@ test("pricing RPCs use a fixed search path and are not executable by anon", () =
 test("price-list activation and line-price snapshots have immutable audit evidence", () => {
   assert.match(hardening, /previous_default_price_list_ids/);
   assert.match(hardening, /work_order_line_price_snapshot_audit/);
+  assert.doesNotMatch(schema, /work_order_line_price_snapshot_audit/);
   assert.match(hardening, /work_order_line_priced/);
 });
 
