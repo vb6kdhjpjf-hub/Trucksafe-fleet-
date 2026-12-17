@@ -19,6 +19,7 @@ const FIXTURE_FILES = new Set([
   "task-assignment-eligibility-e2e.sql",
   "customer-master-e2e.sql",
   "multi-customer-distribution-e2e.sql",
+  "work-order-commercial-e2e.sql",
 ]);
 
 async function expandIncludes(file, stack = [], isIncludedMigration = false) {
