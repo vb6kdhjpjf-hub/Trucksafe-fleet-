@@ -223,3 +223,8 @@ The following details were checked against the current product branch's migratio
 5. Decide whether customer sites are first-class delivery addresses or whether the existing shipment stop address snapshot remains the execution source. Prefer a site reference plus immutable address snapshot.
 
 No schema changes should begin until these five decisions are resolved against the authoritative schema and a representative pilot workflow.
+
+
+### Role validator confirmation
+
+The application source `lib/fleet-membership.mjs` explicitly defines the supported roles as `owner`, `fleet_manager`, `dispatcher`, `safety_manager`, and `driver`. There is no `finance` or `accountant` role in that authoritative application allow-list. Therefore the first commercial release must not introduce policies that assume such a role exists. Before adding one, update the central role contract, database constraints/types (once located and verified), UI visibility, API authorization, and tests together. A permission capability may be safer than expanding the global role list, but this requires a deliberate authorization design.
