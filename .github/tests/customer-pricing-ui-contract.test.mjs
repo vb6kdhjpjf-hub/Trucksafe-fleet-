@@ -15,7 +15,9 @@ test("price-list workspace uses fleet-scoped RPCs and displays effective price h
   assert.match(page, /supabase\.rpc\("assign_customer_price_list"/);
   assert.match(page, /מחיר היסטורי/);
   assert.match(page, /המחירון האישי חל רק על הלקוח/);
-  assert.doesNotMatch(page, /\.insert\(|\.update\(|\.upsert\(/);\n  assert.match(page, /הפעולה נשמרה בהצלחה, אך רענון הנתונים נכשל/);\n  assert.match(page, /אין צורך לבצע את הפעולה שוב/);
+  assert.doesNotMatch(page, /\.insert\(|\.update\(|\.upsert\(/);
+  assert.match(page, /הפעולה נשמרה בהצלחה, אך רענון הנתונים נכשל/);
+  assert.match(page, /אין צורך לבצע את הפעולה שוב/);
 });
 
 test("work-order workspace shows stored price snapshots and routes overrides through approval RPC", async () => {
