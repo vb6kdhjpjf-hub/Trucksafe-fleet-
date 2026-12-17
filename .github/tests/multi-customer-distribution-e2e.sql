@@ -239,6 +239,7 @@ declare
   result jsonb;
   new_trip_id uuid;
   rejected boolean := false;
+  message text;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
   new_trip_id:=public.start_daily_work_plan_trip(
@@ -281,6 +282,25 @@ begin
   if result->>'stop_status'<>'completed' then
     raise exception 'Assigned driver could not complete one customer shipment stop during the active multi-customer run';
   end if;
+
+  rejected:=false;
+  begin
+    perform public.finish_trip(f.fleet_id,new_trip_id);
+  exception when others then
+    get stacked diagnostics message=message_text;
+    rejected:=message ilike '%every physical run stop%';
+  end;
+  if not rejected then raise exception 'GPS trip closed while a physical stop was still pending'; end if;
+
+  rejected:=false;
+  begin
+    perform public.skip_daily_work_stop(f.fleet_id,f.plan_id,f.daily_stop_2,'short');
+  exception when others then
+    get stacked diagnostics message=message_text;
+    rejected:=message ilike '%between 8 and 500 characters%';
+  end;
+  if not rejected then raise exception 'A physical stop was skipped without a valid reason'; end if;
+
   perform public.record_daily_load_operation(
     f.fleet_id,f.plan_id,f.daily_stop_1,gen_random_uuid(),'unload',
     3000,18000,8000,now(),'weighbridge_ticket','WB-MULTI-STOP-1',0
@@ -362,6 +382,8 @@ union all
 select 'pre-trip inspection opens a GPS trip and finishing it closes the distribution run','PASS'
 union all
 select 'assigned driver can save a GPS location on the multi-customer trip','PASS'
+union all
+select 'GPS trip cannot close with pending physical stops and skip requires a valid reason','PASS'
 union all
 select 'physical run stops must be completed or skipped with a reason before GPS trip closure','PASS'
 union all
