@@ -287,6 +287,10 @@ begin
   if not found or v_vehicle.status not in ('available','assigned') then
     raise exception 'הרכב אינו זמין לנסיעה או שאינו שייך לצי';
   end if;
+  if v_vehicle.assigned_driver_id is not null
+     and v_vehicle.assigned_driver_id is distinct from v_plan.driver_id then
+    raise exception 'הרכב משויך לנהג אחר. יש לתקן את השיבוץ לפני פתיחת קו החלוקה';
+  end if;
   if v_vehicle.test_due_at is null or v_vehicle.insurance_due_at is null
      or v_vehicle.registration_due_at is null then
     raise exception 'חסרים תאריכי תוקף למסמכי הרכב. יש להשלים טסט, ביטוח ורישיון רכב לפני פתיחת נסיעה';
