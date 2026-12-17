@@ -10,15 +10,24 @@ CREATE TEMP TABLE trucksafe_fk_results (
 ) ON COMMIT DROP;
 
 CREATE FUNCTION pg_temp.assert_fk_rejects(statement text, scenario text)
-RETURNS void LANGUAGE plpgsql AS $$
+RETURNS void LANGUAGE plpgsql AS $
 BEGIN
   EXECUTE statement;
   RAISE EXCEPTION 'Expected foreign-key rejection: %', scenario;
-EXCEPTION WHEN foreign_key_violation THEN
-  INSERT INTO pg_temp.trucksafe_fk_results VALUES (scenario, 'PASS');
-  RETURN;
+EXCEPTION
+  WHEN foreign_key_violation THEN
+    INSERT INTO pg_temp.trucksafe_fk_results VALUES (scenario, 'PASS');
+    RETURN;
+  WHEN SQLSTATE 'P0001' THEN
+    -- The trip vehicle guard can reject a cross-fleet vehicle before the
+    -- composite FK is evaluated. Accept only that exact integrity guard.
+    IF SQLERRM = 'Trip vehicle does not belong to this fleet' THEN
+      INSERT INTO pg_temp.trucksafe_fk_results VALUES (scenario, 'PASS');
+      RETURN;
+    END IF;
+    RAISE;
 END;
-$$;
+$;
 
 DO $test$
 DECLARE
