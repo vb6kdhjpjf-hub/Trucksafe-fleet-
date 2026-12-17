@@ -61,7 +61,7 @@ begin
     registration_verified_at=now(),
     registration_verified_by=owner_id,
     registration_verification_note='Synthetic rollback-only approval'
-  where public.vehicles.id=vehicle_id and public.vehicles.fleet_id=test_block.fleet_id;
+  where public.vehicles.id=vehicle_id;
   perform set_config('request.jwt.claim.role','authenticated',true);
 
   for i in 1..5 loop
