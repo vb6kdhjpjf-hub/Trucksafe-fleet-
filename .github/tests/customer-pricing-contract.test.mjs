@@ -90,3 +90,11 @@ test("customer and base price lists cannot introduce mixed currencies", async ()
   assert.match(guard, /Default base currency must match every assigned active customer price list/);
   assert.match(guard, /b\.currency<>v_list\.currency/);
 });
+
+test("manual price overrides inherit the customer's or fleet base currency", async () => {
+  const override = await read("supabase/migrations/20261217070437_use_fleet_currency_for_manual_price_overrides.sql");
+  assert.match(override, /cp\.currency into v_fallback_currency/);
+  assert.match(override, /bp\.currency into v_fallback_currency/);
+  assert.match(override, /coalesce\(v_line\.currency,v_fallback_currency,'ILS'\)/);
+  assert.match(override, /revoke all on function public\.apply_work_order_line_price_override/);
+});
