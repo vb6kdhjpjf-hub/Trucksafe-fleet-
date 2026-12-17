@@ -18,9 +18,13 @@ test("work-order UI reads customer-scoped records and uses only server RPCs for 
   assert.match(page,/from\("work_orders"\)/);
   assert.match(page,/from\("work_order_lines"\)/);
   assert.match(page,/from\("work_order_line_allocations"\)/);
-  for(const rpc of ["create_work_order","confirm_work_order","cancel_work_order","allocate_work_order_line_to_shipment_line","release_work_order_line_allocation"]){
-    assert.match(page,new RegExp('rpc\\("' + rpc + '"'));
+  for(const rpc of ["create_work_order","allocate_work_order_line_to_shipment_line","release_work_order_line_allocation"]){
+    assert.match(page,new RegExp('rpc\\\\("' + rpc + '"'));
   }
+  // Confirm/cancel intentionally share one role-checked RPC dispatcher.
+  assert.match(page,/supabase\\.rpc\\(action,args\\)/);
+  assert.match(page,/action==="confirm_work_order"/);
+  assert.match(page,/runOrderAction\\("cancel_work_order"/);
   assert.doesNotMatch(page,/\.from\("(?:work_orders|work_order_lines|work_order_line_allocations)"\)\s*\.insert/);
   assert.doesNotMatch(page,/\.from\("(?:work_orders|work_order_lines|work_order_line_allocations)"\)\s*\.update/);
 });
