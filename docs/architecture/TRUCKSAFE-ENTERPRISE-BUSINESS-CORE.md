@@ -199,3 +199,27 @@ Never claim “one-click migration” until these steps are implemented and test
 ## 11. Exit criteria for implementation
 
 The first implementation PR is ready for review only when the customer/work-order schema, tenant-safe shipment linkage, role matrix, deterministic migration tests, and a thin end-to-end test are complete. Financial dashboards must wait until cost and revenue provenance are implemented; no fabricated margin tiles.
+
+
+## 12. Repository verification findings (2026-12-17)
+
+The following details were checked against the current product branch's migration files, application authorization helpers, and tests. They are implementation constraints, not assumptions:
+
+- `shipments` already has tenant-scoped composite keys for its child records and same-fleet references to drivers and vehicles. The commercial layer should add a customer reference without removing the existing `customer_name` snapshot.
+- `shipments` currently has read policies for authorized fleet roles and assigned drivers; direct authenticated table mutations are revoked, with controlled RPCs used for writes. New commercial mutations should follow this controlled-write pattern rather than granting broad browser table writes.
+- The observed fleet-wide operational roles include `owner`, `fleet_manager`, `dispatcher`, and `safety_manager`; drivers receive assignment-scoped access in relevant workflows. Do not assume a `finance` or `accountant` role already exists. A finance-role proposal must be checked against the authoritative membership schema, app role validators, and all authorization tests before it is introduced.
+- The fuel ledger migration explicitly labels itself isolated-Test-only. Its original policies allow owner/fleet_manager access; a later migration revokes update/delete and leaves select/insert. Do not treat this as a verified Production capability or build a Production dependency on it until environment rollout is independently confirmed.
+- The enterprise import migration is also explicitly Test-only. The reference proposal and tests deliberately keep staging payloads inaccessible to authenticated clients and withhold client write grants. Preserve that posture.
+- The import authorization tests currently authorize enterprise migration for fleet owners only and explicitly reject fleet_manager. Keep owner approval as the baseline until a separately reviewed role/approval policy changes it.
+- Existing delivery proofs and delivery notes use immutable records with append-only correction/cancellation events. Financial posting should follow the same append-only principle.
+- The current repository contains a tested import schema contract and tests for fail-closed authorization; extend those tests for commercial data rather than replacing their security approach.
+
+### Open decisions before the first SQL migration
+
+1. Confirm the authoritative fleet membership role constraint/type and every application role validator. Decide whether finance is a new role or a permission capability; do not add a role by guesswork.
+2. Confirm whether the fuel ledger exists only in isolated Test or has a separately approved rollout. The migration itself is not evidence of Production availability.
+3. Decide whether a commercial work order maps to one shipment or many. The proposal supports many-to-many only with explicit allocation controls; implementation must enforce allocation totals transactionally.
+4. Decide revenue recognition and cost inclusion policy with real accounting examples. Invoiced, accrued, collected and quoted values remain separate.
+5. Decide whether customer sites are first-class delivery addresses or whether the existing shipment stop address snapshot remains the execution source. Prefer a site reference plus immutable address snapshot.
+
+No schema changes should begin until these five decisions are resolved against the authoritative schema and a representative pilot workflow.
