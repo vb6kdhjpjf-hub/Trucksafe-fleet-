@@ -9,6 +9,8 @@ on:
       - feature/enterprise-business-core-design-2026-12
       - feature/multi-customer-route-foundation-2026-12
       - feature/work-order-commercial-spine-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
+      - feature/work-order-commercial-spine-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
       - feature/trip-cost-allocation-profit-foundation-2026-12
       - feature/vehicle-operating-cost-model-2026-12
