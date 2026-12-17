@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, RefreshCw, Package, Link2, CheckCircle2, XCircle, Truck } from "lucide-react";
 
 const units = [
@@ -148,16 +149,22 @@ export default function WorkOrdersPage(){
       p_requested_window_start:start,p_requested_window_end:end,
       p_notes:form.notes.trim()||null,p_lines:normalizedLines
     };
-    const fingerprint=JSON.stringify(payload);
-    if(createAttemptRef.current&&createAttemptRef.current.fingerprint!==fingerprint){
-      setError("ניסיון השמירה הקודם עדיין לא הוכרע. כדי למנוע הזמנה כפולה, יש לרענן את הדף לפני יצירת הזמנה עם פרטים אחרים.");
-      return;
-    }
-    if(!createAttemptRef.current)createAttemptRef.current={fingerprint,key:crypto.randomUUID()};
     setSaving(true);setError("");setMessage("");
+    let storage=null;
+    try{if(typeof window!=="undefined")storage=window.localStorage;}catch{}
     try{
-      const {data,error:rpcError}=await supabase.rpc("create_work_order",{...payload,p_idempotency_key:createAttemptRef.current.key});
+      const fingerprint=await fingerprintCreateRequest(payload);
+      const storageKey=createRequestStorageKey("create_work_order",fleet.id,authUserIdRef.current);
+      let attempt=createAttemptRef.current;
+      if(!attempt||attempt.fingerprint!==fingerprint){
+        attempt=getOrCreateCreateRequestAttempt({storage,storageKey,fingerprint});
+        createAttemptRef.current={...attempt,storageKey};
+      }else if(!attempt.storageKey){
+        attempt.storageKey=storageKey;
+      }
+      const {data,error:rpcError}=await supabase.rpc("create_work_order",{...payload,p_idempotency_key:attempt.key});
       if(rpcError)throw rpcError;
+      clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
       createAttemptRef.current=null;
       setSelectedId(data);setForm(emptyForm());setShowForm(false);
       setMessage("הזמנת העבודה נשמרה כטיוטה.");
