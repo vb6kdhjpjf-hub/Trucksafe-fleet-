@@ -21,8 +21,10 @@ function toIso(value){
   return Number.isNaN(date.getTime())?null:date.toISOString();
 }
 function quantity(value){
-  const n=Number(value);
-  return Number.isFinite(n)&&n>0?Number(n.toFixed(3)):0;
+  const raw=String(value??"").trim();
+  if(!/^\\d+(?:\\.\\d{1,3})?$/.test(raw))return 0;
+  const n=Number(raw);
+  return Number.isFinite(n)&&n>0?n:0;
 }
 function fmt(value){
   return new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
@@ -57,7 +59,7 @@ export default function WorkOrdersPage(){
     const [customerResult,orderResult,shipmentResult]=await Promise.all([
       supabase.from("customers").select("id,display_name,customer_code").eq("fleet_id",fleetId).eq("status","active").order("display_name"),
       supabase.from("work_orders").select("id,customer_id,order_reference,status,requested_window_start,requested_window_end,notes,created_at,customers(display_name)").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
-      supabase.from("shipments").select("id,customer_id,customer_name,customer_reference,delivery_reference,status,scheduled_at").eq("fleet_id",fleetId).in("status",["planned","assigned"]).order("scheduled_at",{ascending:true}).limit(500)
+      supabase.from("shipments").select("id,customer_id,customer_name,customer_reference,delivery_reference,status,scheduled_at").eq("fleet_id",fleetId).order("scheduled_at",{ascending:true}).limit(1000)
     ]);
     if(customerResult.error||orderResult.error||shipmentResult.error)throw new Error(customerResult.error?.message||orderResult.error?.message||shipmentResult.error?.message||"טעינת הנתונים נכשלה");
     const nextOrders=orderResult.data||[];
