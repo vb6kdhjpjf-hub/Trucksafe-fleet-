@@ -31,7 +31,12 @@ create table public.work_orders (
   constraint work_orders_cancel_metadata_check
     check ((status = 'cancelled') = (cancelled_at is not null and cancelled_by is not null and cancellation_reason is not null)),
   constraint work_orders_confirm_metadata_check
-    check ((status in ('confirmed','cancelled')) = (confirmed_at is not null and confirmed_by is not null))
+    check (
+      (status='draft' and confirmed_at is null and confirmed_by is null)
+      or (status='confirmed' and confirmed_at is not null and confirmed_by is not null)
+      or (status='cancelled' and ((confirmed_at is null and confirmed_by is null)
+        or (confirmed_at is not null and confirmed_by is not null)))
+    )
 );
 
 create unique index work_orders_customer_reference_ci_key
@@ -193,7 +198,7 @@ declare
   v_order_id uuid;
   v_line jsonb;
   v_line_no integer:=0;
-  v_quantity numeric(14,3);
+  v_quantity numeric;
   v_description text;
   v_unit text;
   v_item_code text;
