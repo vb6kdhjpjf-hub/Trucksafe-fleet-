@@ -8,6 +8,9 @@ alter table public.daily_work_stops
   add column if not exists skipped_at timestamptz,
   add column if not exists skipped_by uuid references auth.users(id) on delete restrict;
 
+create unique index if not exists daily_work_stops_fleet_plan_id_uidx
+  on public.daily_work_stops(fleet_id,plan_id,id);
+
 create table public.daily_work_stop_status_events (
   id uuid primary key default gen_random_uuid(),
   fleet_id uuid not null,
@@ -21,7 +24,9 @@ create table public.daily_work_stop_status_events (
   foreign key (fleet_id,plan_id)
     references public.daily_work_plans(fleet_id,id) on delete restrict,
   foreign key (fleet_id,stop_id)
-    references public.daily_work_stops(fleet_id,id) on delete restrict
+    references public.daily_work_stops(fleet_id,id) on delete restrict,
+  foreign key (fleet_id,plan_id,stop_id)
+    references public.daily_work_stops(fleet_id,plan_id,id) on delete restrict
 );
 
 create index daily_work_stop_status_events_plan_idx
@@ -39,7 +44,8 @@ using (
     select 1
     from public.daily_work_plans p
     join public.drivers d on d.id=p.driver_id and d.fleet_id=p.fleet_id
-    where p.id=plan_id and p.fleet_id=fleet_id
+    where p.id=daily_work_stop_status_events.plan_id
+      and p.fleet_id=daily_work_stop_status_events.fleet_id
       and d.user_id=(select auth.uid())
   )
 );
