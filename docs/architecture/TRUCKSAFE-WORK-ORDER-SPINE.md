@@ -126,7 +126,14 @@ This phase captures order, run execution and delivery facts only. Do not invent 
 
 For large customers, integrate with existing ERP/TMS through external IDs, staged imports, reconciliation and controlled cutover. Do not require rip-and-replace.
 
-## 11. Acceptance tests
+## 11. Verification status
+
+- The new migration was executed together with the customer master migrations inside a rollback-only transaction on the dedicated Supabase Test project.
+- The rollback-only multi-customer SQL integration fixture passed six scenarios: multiple customers at one physical stop, activation gating for unassigned shipments/stops, address and duplicate-assignment rejection, driver authorization/RLS, driver delivery progression while the run is active, and immutable assignment audit history.
+- Post-rollback verification confirmed the new join/audit tables, customer master table and shipment customer column were absent, and no synthetic test fleet persisted.
+- GitHub Actions full unit/safety suite and production build remain the required branch checks before review; no schema was persistently applied.
+
+## 12. Acceptance tests
 
 - One daily run contains at least three shipment stops for three different customers.
 - Two customer shipment stops can be grouped at one physical address without merging their cargo or proof records.
@@ -140,7 +147,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 - Historical snapshots remain unchanged after customer/site edits.
 - All database integration tests run in rollback-only Test transactions before any persistent Test rollout.
 
-## 12. Explicit non-goals
+## 13. Explicit non-goals
 
 - No pricing, VAT, invoice issuance, payment collection or profit claims.
 - No automatic dispatch or autonomous safety decisions.
