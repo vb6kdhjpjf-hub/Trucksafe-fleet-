@@ -90,6 +90,8 @@ create trigger maintenance_records_clear_legacy_cost
 before insert or update of cost on public.maintenance_records
 for each row execute function private.clear_legacy_maintenance_cost();
 
+revoke all on function private.clear_legacy_maintenance_cost() from public,anon,authenticated;
+
 alter table public.maintenance_records
  alter column cost drop not null;
 
@@ -150,6 +152,7 @@ begin
   raise exception 'Actual service and direct repair costs can only be recorded on completed maintenance records';
  end if;
 
+ perform pg_advisory_xact_lock(hashtextextended(p_fleet_id::text||':'||v_actor::text||':'||p_idempotency_key::text,0));
  select * into v_existing from public.vehicle_maintenance_financials
  where fleet_id=p_fleet_id and created_by=v_actor and idempotency_key=p_idempotency_key for update;
  if found then
