@@ -12,6 +12,7 @@ on:
       - feature/customer-pricing-profit-foundation-2026-12
       - feature/trip-cost-allocation-profit-foundation-2026-12
       - feature/vehicle-operating-cost-model-2026-12
+      - feature/vehicle-operating-cost-model-2026-12
   pull_request:
     branches:
       - release/review-candidate-2026-12
