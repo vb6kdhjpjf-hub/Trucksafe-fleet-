@@ -36,7 +36,11 @@ test("allocation UI filters shipment candidates to the same customer and pre-exe
 test("ambiguous create retries retain an idempotency key instead of silently creating a duplicate",()=>{
   assert.match(page,/createAttemptRef/);
   assert.match(page,/fingerprint/);
-  assert.match(page,/p_idempotency_key:createAttemptRef\.current\.key/);
+  assert.match(page,/createRequestStorageKey\("create_work_order",fleet\.id,authUserIdRef\.current\)/);
+  assert.match(page,/fingerprintCreateRequest\(payload\)/);
+  assert.match(page,/getOrCreateCreateRequestAttempt\(\{storage,storageKey,fingerprint\}\)/);
+  assert.match(page,/p_idempotency_key:attempt\.key/);
+  assert.match(page,/clearCreateRequestAttempt\(\{storage,storageKey:attempt\.storageKey,key:attempt\.key\}\)/);
   assert.match(page,/מפתח הבקשה נשמר כדי למנוע כפילות/);
 });
 
