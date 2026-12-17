@@ -180,7 +180,7 @@ security definer
 set search_path = ''
 as $function$
 begin
-  if old.status='active' and new.status='completed' and exists (
+  if new.status='completed' and exists (
     select 1 from public.daily_work_stops s
     where s.fleet_id=new.fleet_id and s.plan_id=new.id and s.status='pending'
   ) then
