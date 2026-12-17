@@ -43,7 +43,8 @@ The new Hebrew RTL `/work-orders` workspace supports draft creation, line entry,
 
 - Both migrations applied successfully to Test; migration history versions `20261217054156` (work-order spine) and `20261217054605` (allocation release lock-order hardening) match the branch filenames exactly.
 - A rollback-only Test SQL exercise passed: create customer and shipments, create/replay work order, split one line across two shipments, reject cross-customer allocation, reject over-allocation, block cancellation with active allocations, release allocations and cancel a confirmed order, and cancel a draft order.
-- Catalog inspection confirmed RLS enabled and forced on all five tables; anon has no SELECT and authenticated has no INSERT/UPDATE; the private idempotency table has no client access.
+- Catalog inspection confirmed RLS enabled and forced on all five tables; anon has no SELECT and authenticated has no INSERT/UPDATE; the private idempotency table has no client access. The five new write RPCs are SECURITY DEFINER with fixed empty search_path, deny anon execution and grant authenticated execution only; the live catalog confirms these grants.
+- Supabase issue checks: zero critical findings and zero performance/health warnings. Generic security warnings remain for authenticated SECURITY DEFINER RPCs (including these five intentionally role-guarded API functions) and the Test project's pre-existing disabled leaked-password protection setting. Enable leaked-password protection before any Production rollout.
 - The dedicated SQL integration fixture `.github/tests/work-order-commercial-e2e.sql` is registered with the rollback SQL test runner.
 - Node contract tests cover database and UI authorization, lifecycle, idempotency, allocation and navigation. Latest CI result is pending until the branch's workflow run completes.
 
