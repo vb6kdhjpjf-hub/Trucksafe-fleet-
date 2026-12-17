@@ -9,7 +9,7 @@ const shipments=readFileSync(new URL("../../app/shipments/page.js",import.meta.u
 
 test("work-order workspace resolves a verified fleet and restricts access to commercial roles",()=>{
   assert.match(page,/resolveFleetWorkspace\(supabase,session\.user\.id\)/);
-  assert.match(page,/const managerRoles=\["owner","fleet_manager","dispatcher"\]/);
+  assert.match(page,/const managerRoles = \["owner","fleet_manager","dispatcher"\]/);
   assert.match(page,/if\(!managerRoles\.includes\(data\.fleet\.role\)\)/);
   assert.match(page,/authUserIdRef\.current&&session\.user\.id!==authUserIdRef\.current/);
 });
