@@ -154,6 +154,7 @@ begin
   insert into customer_master_test_results values
     ('composite foreign key prevents cross-fleet shipment-to-customer linkage','PASS');
 
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
   v_rejected := false;
   begin
     perform public.create_customer_site(
