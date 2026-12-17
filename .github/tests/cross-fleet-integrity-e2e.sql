@@ -10,7 +10,7 @@ CREATE TEMP TABLE trucksafe_fk_results (
 ) ON COMMIT DROP;
 
 CREATE FUNCTION pg_temp.assert_fk_rejects(statement text, scenario text)
-RETURNS void LANGUAGE plpgsql AS $
+RETURNS void LANGUAGE plpgsql AS $assert_fk$
 BEGIN
   EXECUTE statement;
   RAISE EXCEPTION 'Expected foreign-key rejection: %', scenario;
@@ -27,7 +27,7 @@ EXCEPTION
     END IF;
     RAISE;
 END;
-$;
+$assert_fk$;
 
 DO $test$
 DECLARE
