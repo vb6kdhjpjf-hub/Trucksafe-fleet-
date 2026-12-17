@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - product/profit-os-blueprint-2026-12
+      - feature/enterprise-business-core-design-2026-12
   pull_request:
     branches:
       - release/review-candidate-2026-12
+      - product/profit-os-blueprint-2026-12
 
 permissions:
   contents: read
