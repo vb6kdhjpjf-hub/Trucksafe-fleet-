@@ -1,0 +1,36 @@
+name: Delivery acceptance contract
+
+on:
+  push:
+    branches:
+      - feature/delivery-acceptance-accounting-2026-12
+  pull_request:
+    branches:
+      - feature/work-order-commercial-spine-2026-12
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-and-safety-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Run complete test suite
+        run: npm run test:ci
+      - name: Build application
+        run: npm run build

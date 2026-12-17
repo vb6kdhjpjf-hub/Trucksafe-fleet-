@@ -1,6 +1,6 @@
 # TruckSafe Enterprise Business Core — Architecture RFC
 
-**Status:** Design proposal; not an approved database migration  
+**Status:** Customer master, multi-customer distribution and work-order spine implemented on the dedicated Test project; later finance phases remain design proposals  
 **Branch:** `feature/multi-customer-route-foundation-2026-12` (stacked on the customer-master foundation)  
 **Baseline:** `64bcbf6588f2216286e996c2fd3c0a6c0985927e`  
 **Scope:** Tenant-safe commercial records and job-level profitability, layered onto existing fleet operations.
@@ -32,7 +32,7 @@ As of this branch, `20261217050801_add_commercial_customer_master.sql` adds the 
 
 ## 3. Proposed bounded contexts and tables
 
-The customer master, customer-specific shipment link, multi-customer daily distribution run and GPS trip linkage are implemented on the current development branch. The remaining commercial entities below are proposals and must be reconciled against the complete live migration history before implementation.
+The customer master, customer-specific shipment link, multi-customer daily distribution run/GPS trip linkage, and Phase 1 work-order spine are implemented on the current development branch and dedicated Test project. Contracts, pricing, quotes, cost ledger, invoicing, payments and profitability remain proposals and require separate accounting, authorization and migration review.
 
 ### A. Customer and commercial master data
 
@@ -55,11 +55,13 @@ Rate changes are versioned. A quote/order snapshots the exact contract and rate-
 
 - `commercial_quotes`: customer, quote number, state, validity, currency, revision, estimated revenue and assumptions.
 - `commercial_quote_lines`: service, quantity, unit, unit price, tax treatment, discounts and line totals.
-- `work_orders`: accepted commercial commitment; customer, source quote/revision, order reference, status, requested service window, currency, expected revenue snapshot, approved revision.
-- `work_order_lines`: service commitments and quantities.
-- `work_order_shipment_links`: many-to-many bridge from a work order to existing `shipments`, with allocated quantity/percentage and allocation validation.
+- `work_orders` (Phase 1 implemented): one customer, order reference, optional ERP/TMS source identity, requested service window, notes and controlled draft/confirmed/cancelled lifecycle. No pricing or revenue fields are populated in this phase.
+- `work_order_lines` (Phase 1 implemented): explicit item code, description, unit and ordered quantity (`numeric(14,3)`).
+- `work_order_line_allocations` (Phase 1 implemented): many-to-many quantity bridge between a work-order line and an existing shipment line. Every allocation is same-fleet, same-customer, unit-compatible and bounded by both source and destination quantities. Description-only matching requires a human review reason.
+- `work_order_audit_events` (Phase 1 implemented): append-only lifecycle and allocation history.
+- `work_order_request_bindings` (Phase 1 implemented): private idempotency binding; no client access.
 
-A work order may require multiple shipments; one shipment may only be allocated across multiple work orders when explicit allocation quantities sum within validated limits. No silent double counting.
+A work order may be fulfilled operationally through multiple customer shipments. A shipment line may be allocated across work orders only when explicit quantities remain within both limits. Allocation is planning evidence, not proof of delivery or revenue recognition. No silent double counting.
 
 ### D. Cost ledger and allocation
 
