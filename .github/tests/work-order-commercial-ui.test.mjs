@@ -40,6 +40,14 @@ test("ambiguous create retries retain an idempotency key instead of silently cre
   assert.match(page,/מפתח הבקשה נשמר כדי למנוע כפילות/);
 });
 
+test("successful writes are not reported as failed when the subsequent refresh fails",()=>{
+  assert.match(page,/ההזמנה נשמרה כטיוטה/);
+  assert.match(page,/ההזמנה נשמרה בהצלחה, אך רענון הרשימה נכשל/);
+  assert.match(page,/הפעולה נשמרה, אך רענון הרשימה נכשל/);
+  assert.match(page,/השיוך נשמר, אך רענון הרשימה נכשל/);
+  assert.match(page,/השחרור נשמר, אך רענון הרשימה נכשל/);
+});
+
 test("work orders are discoverable from the main commercial workspace navigation",()=>{
   assert.match(home,/href="\/work-orders">הזמנות עבודה/);
   assert.match(customers,/href="\/work-orders"/);
