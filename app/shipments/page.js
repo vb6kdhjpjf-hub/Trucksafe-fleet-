@@ -426,8 +426,11 @@ export default function ShipmentsPage(){
         accepted_quantity:Number(value.accepted_quantity??Number(value.delivered_quantity??item.planned_quantity)-Number(value.returned_quantity??0)),
         damaged_quantity:Number(value.damaged_quantity??0),rejected_quantity:Number(value.rejected_quantity??0),returned_quantity:Number(value.returned_quantity??0)};
     });
+    if(payload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
+      notify("הכמות שאושרה יחד עם הכמות שהוחזרה לא יכולה לעלות על הכמות שנמסרה.","error");return;
+    }
     const short=stop.items.some((item,i)=>payload[i].delivered_quantity+payload[i].damaged_quantity+payload[i].rejected_quantity<Number(item.planned_quantity)||payload[i].accepted_quantity+payload[i].returned_quantity<payload[i].delivered_quantity);
-    if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה או דחויה יש לציין סיבה.","error");return;}
+    if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה, דחויה או לא מאושרת במלואה יש לציין סיבה.","error");return;}
     setBusy(true);
     try{
       const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:eventKey(),p_results:payload,p_exception_reason:draft.exception_reason||null});
