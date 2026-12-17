@@ -228,7 +228,7 @@ insert into customer_master_test_results values
 set local role authenticated;
 do $rls_driver$
 declare
-  v_fleet_id uuid := 'b3000000-0000-4000-8000-000000000001';
+  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
   v_driver_id uuid := (select id from auth.users where email='customer-driver@example.invalid');
 begin
   perform set_config('request.jwt.claim.sub',v_driver_id::text,true);
@@ -245,8 +245,8 @@ insert into customer_master_test_results values
 set local role authenticated;
 do $rls_other_owner$
 declare
-  v_fleet_id uuid := 'b3000000-0000-4000-8000-000000000001';
-  v_other_fleet_id uuid := 'b3000000-0000-4000-8000-000000000002';
+  v_fleet_id uuid := current_setting('trucksafe_test.fleet_id')::uuid;
+  v_other_fleet_id uuid := current_setting('trucksafe_test.other_fleet_id')::uuid;
   v_owner_id uuid := (select id from auth.users where email='customer-other-owner@example.invalid');
 begin
   perform set_config('request.jwt.claim.sub',v_owner_id::text,true);
