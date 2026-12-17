@@ -24,3 +24,8 @@ The write remains one database transaction: quantities, stop state, shipment sta
 ## Important boundary
 
 This is operational delivery evidence, not yet an invoice, tax document, payment, revenue recognition or profit calculation. A signed delivery note remains proof-of-delivery documentation and does not by itself establish commercial acceptance for billing. Finance and dispute workflows will be a separate phase.
+
+
+## Historical records
+
+Acceptance was not explicitly captured by the older delivery workflow. Historical rows therefore keep accepted_quantity as NULL (unknown), not zero. The UI prints an em dash / "לא תועד" for those records. New stop-result writes always persist an explicit accepted quantity; older clients retain the documented compatibility fallback.
