@@ -19,6 +19,7 @@ The model is:
 `Daily Work Plan (one truck + one driver + one work date)`
 → `Daily Work Stops (physical stop sequence and measured kg)`
 → `Daily Work Stop ↔ Shipment Stop links`
+→ `GPS Trip (one-to-one execution record for the daily run)`
 → `Customer-specific Shipment → Shipment Lines → Shipment Stops → Delivery Proof / Delivery Note`
 
 A physical daily-work stop may link to several shipment stops from different customers when they refer to the same normalized address. Each shipment stop can be assigned to only one daily run at a time.
@@ -34,7 +35,8 @@ A physical daily-work stop may link to several shipment stops from different cus
 - `daily_work_stops`: physical ordered load/unload stops and measured weight changes.
 - `daily_work_stop_shipment_stops`: additive join table connecting a physical unload stop to one or more customer-specific delivery stops.
 - `daily_work_stop_shipment_events`: immutable audit ledger for attach/detach operations.
-- Existing `trips` and `tasks` remain separate workflows; a daily run cannot activate while the same vehicle is reserved by a conflicting trip/task.
+- `trips.daily_work_plan_id`: links the actual GPS-tracked trip to its daily multi-customer run. Legacy task trips continue to use `task_id`; a trip cannot reference both a task and a daily run.
+- Existing `tasks` and task-linked trips remain unchanged. A daily run cannot activate while the same vehicle is reserved by a conflicting task or unrelated trip; its own GPS trip is explicitly allowed.
 
 ## 4. Implemented run-to-customer-stop rules
 
@@ -129,7 +131,7 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 ## 11. Verification status
 
 - The new migration was executed together with the customer master migrations inside a rollback-only transaction on the dedicated Supabase Test project.
-- The rollback-only multi-customer SQL integration fixture passed seven scenarios: multiple customers at one physical stop, activation gating for unassigned shipments/stops, address and duplicate-assignment rejection, driver authorization/RLS, driver delivery progression while the run is active, and immutable assignment audit history, and releasing an undelivered stop from a completed run for rescheduling.
+- The rollback-only multi-customer SQL integration fixture passed eight scenarios: multiple customers at one physical stop, activation gating for unassigned shipments/stops, address and duplicate-assignment rejection, driver authorization/RLS, driver delivery progression while the run is active, and immutable assignment audit history, and releasing an undelivered stop from a completed run for rescheduling.
 - Post-rollback verification confirmed the new join/audit tables, customer master table and shipment customer column were absent, and no synthetic test fleet persisted.
 - GitHub Actions full unit/safety suite and production build remain the required branch checks before review; no schema was persistently applied.
 
@@ -141,7 +143,8 @@ For large customers, integrate with existing ERP/TMS through external IDs, stage
 - Cross-fleet links, customerless legacy shipments, wrong-address stops, wrong driver/vehicle assignments and non-delivery stops are rejected.
 - A run cannot activate with an open shipment assigned to its vehicle that is not attached to the run.
 - A run cannot activate while any pending delivery stop of an attached shipment remains outside that run.
-- Attached shipments can progress to delivery while the run is active; new/unlinked shipments cannot bypass the vehicle reservation.
+- Attached shipments can progress to delivery while the run and its GPS trip are active; new/unlinked shipments cannot bypass the vehicle reservation.
+- GPS trip can start only after pre-trip checklist and driver/vehicle compliance checks; finishing the trip closes the daily run.
 - Driver cannot read commercial master, another fleet or an unassigned run.
 - Detach is allowed only before activation and before the shipment stop starts; reason and immutable event are required.
 - Historical snapshots remain unchanged after customer/site edits.
