@@ -13,7 +13,7 @@ test("price-list workspace uses fleet-scoped RPCs and displays effective price h
   assert.match(page, /supabase\.rpc\("set_price_list_item"/);
   assert.match(page, /supabase\.rpc\("activate_price_list"/);
   assert.match(page, /supabase\.rpc\("assign_customer_price_list"/);
-  assert.match(page, /status==="retired"/);
+  assert.match(page, /מחיר היסטורי/);
   assert.match(page, /מחירון אישי חל רק על הלקוח/);
   assert.doesNotMatch(page, /\.insert\(|\.update\(|\.upsert\(/);
 });
