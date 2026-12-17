@@ -29,5 +29,5 @@ test("new shipments require a selected customer and use the customer-aware idemp
 });
 
 test("customer navigation is visible only to authorized commercial roles", () => {
-  assert.match(dashboard,/\["owner","fleet_manager","dispatcher"\]\.includes\(fleet\.role\)&&<a href="\/customers">/);
+  assert.match(dashboard,/\["owner","fleet_manager","dispatcher"\]\.includes\(fleet\.role\)&&<>[\s\S]*?<a href="\/customers">/);
 });
