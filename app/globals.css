@@ -408,3 +408,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .daily-run-link-form .secondary-btn{min-height:37px}
 .daily-run-link-form>small{flex-basis:100%}
 @media(max-width:760px){.daily-linked-shipment{align-items:flex-start;flex-direction:column}.daily-run-link-form{align-items:stretch;flex-direction:column}.daily-run-link-form .secondary-btn{width:100%;justify-content:center}}
+
+.daily-trip-state{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;border:1px solid #dce8fb;border-radius:10px;background:#f6f9ff;color:#34527f;font-size:12px}
+.daily-trip-state span{color:#66758b;font-size:11px}
+.daily-trip-state .nav-link{margin:0}
+@media(max-width:760px){.daily-trip-state{align-items:flex-start;flex-direction:column}}
