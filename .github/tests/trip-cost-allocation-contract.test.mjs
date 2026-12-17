@@ -51,3 +51,24 @@ test("automatic allocation requires complete GPS coverage and known cargo weight
  assert.match(coverage,/private\.trip_cost_gps_coverage_ok/);
  assert.match(coverage,/GPS coverage is incomplete/);
 });
+
+test("direct shipment expenses are customer-scoped, reasoned and auditable",async()=>{
+ const direct=await read("supabase/migrations/20261217072406_add_direct_shipment_cost_allocation.sql");
+ assert.match(direct,/direct_to_shipment/);
+ assert.match(direct,/p_reason is null or length\(btrim\(p_reason\)\) not between 8 and 500/);
+ assert.match(direct,/shipment must be a customer shipment assigned to this exact distribution trip/);
+ assert.match(direct,/cost_directly_allocated/);
+ assert.match(direct,/allocated_distance_km,allocation_method,details/);
+ assert.match(direct,/Every delivery stop for each shipment must be linked to this run/);
+ assert.match(direct,/completed time differs from physical stop time/);
+});
+
+test("trip cost creation is idempotent and direct creation is atomic",async()=>{
+ const migration=await read("supabase/migrations/20261217072641_make_trip_cost_creation_idempotent.sql");
+ assert.match(migration,/idempotency_key uuid not null default gen_random_uuid/);
+ assert.match(migration,/unique index trip_cost_entries_fleet_actor_idempotency_uidx/);
+ assert.match(migration,/Idempotency key was already used for a different trip expense/);
+ assert.match(migration,/create_direct_trip_cost_entry/);
+ assert.match(migration,/perform public\.allocate_trip_cost_direct_to_shipment/);
+ assert.match(migration,/revoke all on function public\.create_trip_cost_entry\(uuid,uuid,text,numeric,text\) from public,anon,authenticated/);
+});
