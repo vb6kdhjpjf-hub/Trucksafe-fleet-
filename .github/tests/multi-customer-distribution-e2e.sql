@@ -242,6 +242,11 @@ begin
     select 1 from public.trips tr
     where tr.id=trip_id and tr.daily_work_plan_id=f.plan_id and tr.status='active'
   ) then raise exception 'A passing pre-trip inspection did not open a GPS trip for the daily run'; end if;
+  insert into public.trip_locations(trip_id,driver_id,latitude,longitude,speed_kmh,heading_degrees)
+  values(trip_id,f.driver_id,32.8,35.5,0,180);
+  if not exists(select 1 from public.trip_locations l where l.trip_id=trip_id and l.driver_id=f.driver_id) then
+    raise exception 'The assigned driver could not save a GPS point for the multi-customer run';
+  end if;
 
   select count(*) into visible_links from public.daily_work_stop_shipment_stops
     where fleet_id=f.fleet_id;
@@ -320,6 +325,8 @@ union all
 select 'assigned driver can complete a customer-specific shipment stop during the active GPS trip','PASS'
 union all
 select 'pre-trip inspection opens a GPS trip and finishing it closes the distribution run','PASS'
+union all
+select 'assigned driver can save a GPS location on the multi-customer trip','PASS'
 union all
 select 'run shipment assignment audit history is immutable','PASS'
 union all
