@@ -415,3 +415,5 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media(max-width:760px){.daily-trip-state{align-items:flex-start;flex-direction:column}}
 
 .daily-trip-warning{margin:10px 0;padding:10px 12px;border:1px solid #f2d9a7;border-radius:9px;background:#fff9ed;color:#8a5b14;font-size:11px;line-height:1.6}
+
+.daily-skipped-reason{display:block;margin:5px 0 10px;color:#8a5b14;font-size:10px;line-height:1.6}
