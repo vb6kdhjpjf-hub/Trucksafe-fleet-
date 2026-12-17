@@ -66,5 +66,7 @@ test("GPS workspace displays daily distribution trips and uses the shared locati
   assert.match(tasksPage, /daily_work_plan_id/);
   assert.match(tasksPage, /קו חלוקה מרובה לקוחות/);
   assert.match(tasksPage, /startTracking\(trip\)/);
+  assert.match(tasksPage, /from\("trip_locations"\)/);
+  assert.match(tasksPage, /trip_id: trip\.id/);
   assert.match(tasksPage, /finish_trip/);
 });
