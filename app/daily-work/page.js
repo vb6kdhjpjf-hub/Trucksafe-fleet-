@@ -342,6 +342,7 @@ export default function DailyWorkPage() {
       <div className="drivers-header-actions">
         <a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a>
         <a className="nav-link" href="/tasks"><ClipboardList size={16}/> משימות ונסיעות</a>
+        <a className="nav-link" href="/shipments"><Truck size={15}/> משלוחים ותעודות מסירה</a>
       </div>
     </header>
     <section className="fleet-content">
@@ -352,7 +353,7 @@ export default function DailyWorkPage() {
       {message && <div className="auth-message" role="status" style={messageKind === "success" ? { background: "#eaf8f1", color: "#18794e" } : messageKind === "error" ? { background: "#fff0f0", color: "#9b1c1c" } : {}}>{message}</div>}
 
       {showForm && canManage && <form className="fleet-panel daily-plan-form" onSubmit={createPlan}>
-        <div className="fleet-panel-head"><div><h3>יצירת קו חלוקה / תוכנית עבודה</h3><p>תחילה מגדירים משאית, נהג ותחנות פיזיות; לאחר השמירה משייכים לכל תחנה משלוחים של לקוחות שונים.</p></div></div>
+        <div className="fleet-panel-head"><div><h3>יצירת קו חלוקה / תוכנית עבודה</h3><p>תחילה מגדירים משאית, נהג ותחנות פיזיות; לאחר השמירה משייכים לכל תחנה משלוחים של לקוחות שונים. כל משלוח ותעודת מסירה נשארים נפרדים.</p></div></div>
         <div className="task-form-grid">
           <label>תאריך עבודה<input type="date" required value={form.work_date} onChange={e => setForm({ ...form, work_date: e.target.value })}/></label>
           <label>נהג<select required value={form.driver_id} onChange={e => setForm({ ...form, driver_id: e.target.value })}><option value="">בחירת נהג</option>{drivers.filter(d => isDriverEligibleForVehicleAssignment(d)).map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
