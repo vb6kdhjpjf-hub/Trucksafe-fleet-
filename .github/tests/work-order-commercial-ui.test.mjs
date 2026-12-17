@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const page=readFileSync(new URL("../../app/work-orders/page.js",import.meta.url),"utf8");
 const home=readFileSync(new URL("../../app/page.js",import.meta.url),"utf8");
+const customers=readFileSync(new URL("../../app/customers/page.js",import.meta.url),"utf8");
+const shipments=readFileSync(new URL("../../app/shipments/page.js",import.meta.url),"utf8");
 
 test("work-order workspace resolves a verified fleet and restricts access to commercial roles",()=>{
   assert.match(page,/resolveFleetWorkspace\(supabase,session\.user\.id\)/);
