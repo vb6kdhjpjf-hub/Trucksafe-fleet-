@@ -154,7 +154,7 @@ export default function CustomersPage(){
           <article><Building2/><strong>{customers.filter(customer=>customer.business_number).length}</strong><span>לקוחות עם מספר עסק</span></article>
           <article><RefreshCw/><strong>{fleet?.role==="dispatcher"?"צפייה":"ניהול"}</strong><span>הרשאה לפי תפקיד</span></article>
         </div>
-        {showCustomerForm&&canManage&&<form className="form-card" onSubmit={createCustomer}>
+        {showCustomerForm&&canManage&&<form className="form-card driver-form" onSubmit={createCustomer}>
           <h3>רישום לקוח חדש</h3>
           <div className="driver-form-grid">
             <label>שם לקוח / חברה<input required maxLength={160} value={customerForm.display_name} onChange={event=>setCustomerForm({...customerForm,display_name:event.target.value})}/></label>
@@ -182,7 +182,7 @@ export default function CustomersPage(){
               </article>;
             })}</div>}
         </section>
-        {showSiteForm&&canManage&&selectedCustomer&&<form className="form-card" onSubmit={createSite} style={{marginTop:18}}>
+        {showSiteForm&&canManage&&selectedCustomer&&<form className="form-card driver-form" onSubmit={createSite} style={{marginTop:18}}>
           <h3>אתר אספקה חדש · {selectedCustomer.display_name}</h3>
           <div className="driver-form-grid">
             <label>שם האתר<input required maxLength={160} value={siteForm.site_name} onChange={event=>setSiteForm({...siteForm,site_name:event.target.value})}/></label>
