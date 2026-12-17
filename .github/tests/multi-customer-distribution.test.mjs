@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261217130000_link_daily_work_stops_to_customer_shipments.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261217050819_link_daily_work_stops_to_customer_shipments.sql", import.meta.url), "utf8");
 const page = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
 
 function functionBody(source, name) {
