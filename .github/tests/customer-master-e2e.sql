@@ -4,8 +4,8 @@
 -- @auth-fixture owner_b customer-master-owner-b@example.invalid
 -- Rollback-only customer master, tenant isolation and shipment linkage tests.
 begin;
-\ir ../../supabase/migrations/20261217100000_add_commercial_customer_master.sql
-\ir ../../supabase/migrations/20261217120000_add_shipment_customer_idempotency.sql
+\ir ../../supabase/migrations/20261217050801_add_commercial_customer_master.sql
+\ir ../../supabase/migrations/20261217050810_add_shipment_customer_idempotency.sql
 
 create temporary table customer_master_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table customer_master_fixture(
