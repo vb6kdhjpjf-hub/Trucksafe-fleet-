@@ -17,6 +17,7 @@ const FIXTURE_FILES = new Set([
   "cross-fleet-integrity-e2e.sql",
   "cross-fleet-preflight-detects-anomalies.sql",
   "task-assignment-eligibility-e2e.sql",
+  "customer-master-e2e.sql",
 ]);
 
 async function expandIncludes(file, stack = [], isIncludedMigration = false) {
@@ -247,6 +248,7 @@ const files = [
   ".github/tests/query-plan-performance-e2e.sql",
   ".github/tests/vehicle-special-equipment-schema-e2e.sql",
   ".github/tests/task-assignment-eligibility-e2e.sql",
+  ".github/tests/customer-master-e2e.sql",
 ];
 
 const { databaseUrl: verifiedDatabaseUrl, url, anonKey, serviceRoleKey } = readConfig();
