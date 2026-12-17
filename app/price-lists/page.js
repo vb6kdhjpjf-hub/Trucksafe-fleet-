@@ -73,8 +73,11 @@ export default function PriceListsPage(){
  }
  async function run(label,fn){
   if(!fleet||saving)return;setSaving(true);setError("");setMessage("");
-  try{await fn();await load(fleet.id);setMessage(label);}
-  catch(e){setError((e?.message||"הפעולה נכשלה")+" — לא בוצע שינוי נוסף; אפשר לבדוק את הנתונים ולנסות שוב.");}
+  try{
+   await fn();
+   try{await load(fleet.id);setMessage(label);}
+   catch(refreshError){setError("הפעולה נשמרה בהצלחה, אך רענון הנתונים נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
+  }catch(e){setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
   finally{setSaving(false);}
  }
  async function createItem(e){
