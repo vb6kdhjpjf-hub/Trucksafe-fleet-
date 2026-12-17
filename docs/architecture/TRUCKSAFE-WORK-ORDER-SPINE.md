@@ -40,7 +40,7 @@ A physical daily-work stop may link to several shipment stops from different cus
 
 ## 4. Implemented run-to-customer-stop rules
 
-Migration `20261217130000_link_daily_work_stops_to_customer_shipments.sql` adds:
+Migration `20261217050819_link_daily_work_stops_to_customer_shipments.sql` adds:
 
 1. Tenant-scoped composite foreign keys from the join table to `daily_work_stops` and `shipment_stops`.
 2. A unique fleet-scoped assignment for each shipment stop, preventing it from appearing in two runs simultaneously.
