@@ -11,11 +11,12 @@ create temporary table multi_customer_run_fixture(
   customer_1 uuid,customer_2 uuid,customer_3 uuid,customer_4 uuid,customer_5 uuid,
   shipment_1 uuid,shipment_2 uuid,shipment_3 uuid,shipment_4 uuid,shipment_5 uuid,
   shipment_stop_1 uuid,shipment_stop_2 uuid,shipment_stop_3 uuid,shipment_stop_4 uuid,shipment_stop_5 uuid,
-  shipment_line_1 uuid,daily_stop_1 uuid,daily_stop_2 uuid
+  daily_stop_1 uuid,daily_stop_2 uuid
 ) on commit drop;
 grant select on multi_customer_run_fixture to authenticated;
 
 do $test$
+<<test_block>>
 declare
   owner_id uuid := 'aa720000-0000-4000-8000-000000000001';
   driver_user_id uuid := 'aa720000-0000-4000-8000-000000000002';
@@ -61,7 +62,7 @@ begin
     registration_verified_at=now(),
     registration_verified_by=owner_id,
     registration_verification_note='Synthetic rollback-only approval'
-  where public.vehicles.id=vehicle_id;
+  where public.vehicles.id=test_block.vehicle_id;
   perform set_config('request.jwt.claim.role','authenticated',true);
 
   for i in 1..5 loop
@@ -70,21 +71,19 @@ begin
     ));
   end loop;
 
-  insert into public.daily_work_plans(
-    id,fleet_id,work_date,driver_id,vehicle_id,status,
-    tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,
-    current_gross_weight_kg,current_heaviest_axle_kg,
-    measurement_at,measurement_source,measurement_reference,created_by
-  ) values (
-    plan_id,fleet_id,current_date+1,driver_id,vehicle_id,'planned',
-    9000,26000,10000,21000,8500,now(),
-    'weighbridge_ticket','WB-MULTI-RUN',owner_id
+  plan_id := public.create_daily_work_plan(
+    fleet_id,current_date+1,driver_id,vehicle_id,9000,26000,10000,21000,8500,now(),
+    'weighbridge_ticket','WB-MULTI-RUN',
+    jsonb_build_array(
+      jsonb_build_object('operation_kind','unload','address','מרכז הפצה צפון, ישראל','planned_quantity_kg',3000),
+      jsonb_build_object('operation_kind','unload','address','מחסן דרום, ישראל','planned_quantity_kg',2000)
+    ),
+    gen_random_uuid()
   );
-
-  insert into public.daily_work_stops(id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg)
-  values
-    (daily_stop_1,fleet_id,plan_id,1,'unload','מרכז הפצה צפון, ישראל',3000),
-    (daily_stop_2,fleet_id,plan_id,2,'unload','מחסן דרום, ישראל',2000);
+  select id into daily_stop_1 from public.daily_work_stops
+    where plan_id=test_block.plan_id and fleet_id=test_block.fleet_id and sequence_no=1;
+  select id into daily_stop_2 from public.daily_work_stops
+    where plan_id=test_block.plan_id and fleet_id=test_block.fleet_id and sequence_no=2;
 
   for i in 1..5 loop
     customer_id := customer_ids[i];
@@ -101,7 +100,7 @@ begin
     shipment_ids := array_append(shipment_ids,shipment_id);
     select st.id into shipment_stop_id
     from public.shipment_stops st
-    where st.fleet_id=fleet_id and st.shipment_id=shipment_id
+    where st.fleet_id=test_block.fleet_id and st.shipment_id=test_block.shipment_id
     limit 1;
     shipment_stop_ids := array_append(shipment_stop_ids,shipment_stop_id);
   end loop;
@@ -115,7 +114,7 @@ begin
   attached_count := public.attach_daily_work_stop_shipment_stops(fleet_id,plan_id,assignments);
   if attached_count<>4
      or (select count(*) from public.daily_work_stop_shipment_stops a
-         where a.fleet_id=fleet_id and a.daily_work_stop_id=daily_stop_1)<>3 then
+         where a.fleet_id=test_block.fleet_id and a.daily_work_stop_id=test_block.daily_stop_1)<>3 then
     raise exception 'One physical stop did not accept several customer shipments';
   end if;
 
@@ -164,12 +163,12 @@ begin
   if (select count(distinct s.customer_id)
       from public.daily_work_stop_shipment_stops a
       join public.shipments s on s.id=a.shipment_id and s.fleet_id=a.fleet_id
-      where a.fleet_id=fleet_id and a.daily_work_stop_id in (daily_stop_1,daily_stop_2))<>5 then
+      where a.fleet_id=test_block.fleet_id and a.daily_work_stop_id in (test_block.daily_stop_1,test_block.daily_stop_2))<>5 then
     raise exception 'A single run did not preserve five distinct customer identities';
   end if;
 
   perform public.activate_daily_work_plan(fleet_id,plan_id);
-  if (select status from public.daily_work_plans where id=plan_id and fleet_id=fleet_id)<>'active' then
+  if (select status from public.daily_work_plans where id=test_block.plan_id and fleet_id=test_block.fleet_id)<>'active' then
     raise exception 'The fully assigned multi-customer run did not activate';
   end if;
 
