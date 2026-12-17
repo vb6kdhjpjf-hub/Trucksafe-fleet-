@@ -37,7 +37,7 @@ No price, tax, revenue, cost, invoice, payment or profit field is introduced.
 
 ## User interface
 
-The new Hebrew RTL `/work-orders` workspace supports draft creation, line entry, confirmation, customer-filtered shipment allocation, allocation history and reasoned release. It uses the verified fleet workspace and hides the commercial route from drivers. The main navigation, customer page and shipment page link to the work-order workspace.
+The new Hebrew RTL `/work-orders` workspace supports draft creation, line entry, confirmation, customer-filtered shipment allocation, allocation history and reasoned release. It uses the verified fleet workspace and hides the commercial route from drivers. Creation retries use the shared SHA-256 fingerprint/local-storage idempotency helper, scoped by fleet and signed-in user, so a lost response can be safely retried after a page reload. The main navigation, customer page and shipment page link to the work-order workspace.
 
 ## Validation
 
