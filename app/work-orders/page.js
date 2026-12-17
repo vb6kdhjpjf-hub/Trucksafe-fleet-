@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
-import { ArrowRight, ClipboardList, Plus, RefreshCw, Package, Link2, CheckCircle2, XCircle, Truck } from "lucide-react";
+import { ArrowRight, ClipboardList, Plus, RefreshCw, Package, Link2, CheckCircle2, XCircle, Truck, Tags } from "lucide-react";
 
 const units = [
   ["pallet","משטחים"],["carton","קרטונים"],["package","חבילות"],["piece","יחידות"],
@@ -29,6 +29,9 @@ function quantity(value){
 }
 function fmt(value){
   return new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
+}
+function money(value,currency="ILS"){
+  return new Intl.NumberFormat("he-IL",{style:"currency",currency,maximumFractionDigits:2}).format(Number(value)||0);
 }
 
 export default function WorkOrdersPage(){
@@ -68,7 +71,7 @@ export default function WorkOrdersPage(){
     const orderIds=nextOrders.map(o=>o.id);
     const shipmentIds=nextShipments.map(s=>s.id);
     const [lineResult,allocationResult,shipmentLineResult]=await Promise.all([
-      orderIds.length?supabase.from("work_order_lines").select("id,work_order_id,line_no,item_code,description,unit,ordered_quantity").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("line_no"):{data:[],error:null},
+      orderIds.length?supabase.from("work_order_lines").select("id,work_order_id,line_no,item_code,description,unit,ordered_quantity,unit_price,currency,vat_rate_bps,price_includes_vat,price_source,pricing_status,line_net_total,line_vat_amount,line_gross_total").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("line_no"):{data:[],error:null},
       orderIds.length?supabase.from("work_order_line_allocations").select("id,work_order_id,work_order_line_id,shipment_id,shipment_line_id,allocated_quantity,status,review_reason,release_reason,created_at").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("created_at",{ascending:false}):{data:[],error:null},
       shipmentIds.length?supabase.from("shipment_lines").select("id,shipment_id,item_code,description,unit,planned_quantity").eq("fleet_id",fleetId).in("shipment_id",shipmentIds):{data:[],error:null}
     ]);
@@ -214,6 +217,41 @@ export default function WorkOrdersPage(){
     finally{setSaving(false);}
   }
 
+  async function refreshLinePrice(line){
+    if(!fleet||!selected||saving)return;
+    setSaving(true);setError("");setMessage("");
+    try{
+      const {error:rpcError}=await supabase.rpc("refresh_work_order_line_price_from_list",{
+        p_fleet_id:fleet.id,p_work_order_id:selected.id,p_work_order_line_id:line.id
+      });
+      if(rpcError)throw rpcError;
+      setMessage("המחיר עודכן לפי המחירון הפעיל.");
+      await load(fleet.id);
+    }catch(e){setError("רענון המחיר נכשל: "+(e?.message||"שגיאה"));}
+    finally{setSaving(false);}
+  }
+
+  async function overrideLinePrice(line){
+    if(!fleet||!selected||saving||!canCancelRoles.includes(fleet.role))return;
+    const raw=window.prompt("מחיר מכירה ליחידה (עד 4 ספרות אחרי הנקודה):");
+    if(raw===null)return;
+    if(!/^\\d+(?:\\.\\d{1,4})?$/.test(raw.trim())){setError("מחיר היחידה אינו תקין.");return;}
+    const reason=window.prompt("סיבת אישור המחיר החריג (לפחות 8 תווים):");
+    if(reason===null)return;
+    if(reason.trim().length<8){setError("נדרשת סיבת אישור של לפחות 8 תווים.");return;}
+    setSaving(true);setError("");setMessage("");
+    try{
+      const {error:rpcError}=await supabase.rpc("apply_work_order_line_price_override",{
+        p_fleet_id:fleet.id,p_work_order_id:selected.id,p_work_order_line_id:line.id,
+        p_unit_price:Number(raw),p_vat_rate_bps:1800,p_price_includes_vat:false,p_reason:reason.trim()
+      });
+      if(rpcError)throw rpcError;
+      setMessage("המחיר החריג אושר ונשמר ביומן הביקורת.");
+      await load(fleet.id);
+    }catch(e){setError("אישור המחיר החריג נכשל: "+(e?.message||"שגיאה"));}
+    finally{setSaving(false);}
+  }
+
   async function releaseAllocation(allocation){
     if(!fleet||saving)return;
     const reason=window.prompt("סיבת שחרור ההקצאה (לפחות 8 תווים):");
@@ -240,7 +278,8 @@ export default function WorkOrdersPage(){
       <div className="drivers-header-actions">
         <a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a>
         <a className="nav-link" href="/customers"><Package size={16}/> לקוחות</a>
-        <a className="nav-link" href="/shipments"><Truck size={16}/> משלוחים</a>
+        <a className="nav-link" href="/shipments"><Truck size={16}/> משלוחים</a>\n        <a className="nav-link" href="/price-lists"><Tags size={16}/> מחירונים</a>
+        <a className="nav-link" href="/price-lists"><Tags size={16}/> מחירונים</a>
       </div>
     </header>
     <section className="fleet-content">
@@ -298,13 +337,32 @@ export default function WorkOrdersPage(){
             {canCancelRoles.includes(fleet?.role)&&selected.status!=="cancelled"&&<button className="secondary-btn" disabled={saving} onClick={()=>{const reason=window.prompt("סיבת ביטול ההזמנה (לפחות 8 תווים):");if(reason!==null&&reason.trim().length>=8)runOrderAction("cancel_work_order",selected,reason.trim());else if(reason!==null)setError("נדרשת סיבת ביטול של לפחות 8 תווים.");}}><XCircle size={15}/> ביטול</button>}
           </div>
         </div>
+        <div className="fleet-stats" style={{marginTop:12}}>
+          <article><Package/><strong>{selectedLines.filter(line=>line.pricing_status!=="unpriced").length}/{selectedLines.length}</strong><span>שורות עם מחיר</span></article>
+          <article><CheckCircle2/><strong>{money(selectedLines.reduce((sum,line)=>sum+Number(line.line_net_total||0),0),selectedLines.find(line=>line.currency)?.currency||"ILS")}</strong><span>סה״כ לפני מע״מ</span></article>
+          <article><Package/><strong>{money(selectedLines.reduce((sum,line)=>sum+Number(line.line_vat_amount||0),0),selectedLines.find(line=>line.currency)?.currency||"ILS")}</strong><span>מע״מ</span></article>
+          <article><Package/><strong>{money(selectedLines.reduce((sum,line)=>sum+Number(line.line_gross_total||0),0),selectedLines.find(line=>line.currency)?.currency||"ILS")}</strong><span>סה״כ כולל מע״מ</span></article>
+        </div>
         <div className="vehicle-list">
           {selectedLines.map(line=>{
             const active=selectedAllocations.filter(a=>a.work_order_line_id===line.id&&a.status==="active");
             const allocated=active.reduce((sum,a)=>sum+Number(a.allocated_quantity),0);
             return <article className="vehicle-row" key={line.id}>
-              <Package size={18}/><div style={{flex:1,minWidth:0}}><b>{line.description}</b><small>{line.item_code||"ללא קוד פריט"} · {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</small></div>
-              <div style={{textAlign:"left"}}><b>{fmt(allocated)} / {fmt(line.ordered_quantity)}</b><small>הוקצו / הוזמנו</small></div>
+              <Package size={18}/>
+              <div style={{flex:1,minWidth:0}}>
+                <b>{line.description}</b>
+                <small>{line.item_code||"ללא קוד פריט"} · {units.find(u=>u[0]===line.unit)?.[1]||line.unit}</small>
+                <small>{line.pricing_status==="unpriced"?"לא תומחר":line.price_source==="manual_override"?"מחיר חריג שאושר":line.price_source==="customer_list"?"מחירון לקוח":"מחירון בסיס"} · {line.unit_price===null?"—":money(line.unit_price,line.currency||"ILS")} ליחידה</small>
+                {line.pricing_status!=="unpriced"&&<small>נטו {money(line.line_net_total,line.currency||"ILS")} · מע״מ {money(line.line_vat_amount,line.currency||"ILS")} · כולל {money(line.line_gross_total,line.currency||"ILS")}</small>}
+              </div>
+              <div style={{textAlign:"left"}}>
+                <b>{fmt(allocated)} / {fmt(line.ordered_quantity)}</b><small>הוקצו / הוזמנו</small>
+                {selected.status==="draft"&&line.pricing_status==="unpriced"&&<small style={{color:"#a15c00"}}>נדרש מחיר לפני אישור</small>}
+              </div>
+              {selected.status==="draft"&&<div style={{display:"grid",gap:6}}>
+                {line.pricing_status!=="approved_override"&&<button type="button" className="secondary-btn" disabled={saving} onClick={()=>refreshLinePrice(line)}>רענון מחירון</button>}
+                {canCancelRoles.includes(fleet?.role)&&<button type="button" className="secondary-btn" disabled={saving} onClick={()=>overrideLinePrice(line)}>מחיר חריג</button>}
+              </div>}
             </article>;
           })}
         </div>
