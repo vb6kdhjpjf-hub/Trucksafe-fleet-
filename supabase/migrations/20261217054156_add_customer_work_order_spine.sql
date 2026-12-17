@@ -452,6 +452,7 @@ returns void language plpgsql security definer set search_path=''
 as $function$
 declare
   v_actor uuid:=auth.uid();
+  v_work_order_id uuid;
   v_allocation public.work_order_line_allocations%rowtype;
   v_order public.work_orders%rowtype;
   v_shipment public.shipments%rowtype;
@@ -463,12 +464,21 @@ begin
   if p_reason is null or length(btrim(p_reason)) not between 8 and 500 then
     raise exception 'A release reason between 8 and 500 characters is required';
   end if;
+
+  -- Keep the same lock order as allocation: work order, then allocation/lines,
+  -- then shipment. This avoids a release-vs-allocation deadlock on the same pair.
+  select a.work_order_id into v_work_order_id
+  from public.work_order_line_allocations a
+  where a.fleet_id=p_fleet_id and a.id=p_allocation_id;
+  if not found then raise exception 'Active allocation was not found'; end if;
+  select * into v_order from public.work_orders
+  where fleet_id=p_fleet_id and id=v_work_order_id for update;
+  if not found or v_order.status='cancelled' then raise exception 'Work order is not available for allocation changes'; end if;
   select * into v_allocation from public.work_order_line_allocations
   where fleet_id=p_fleet_id and id=p_allocation_id for update;
-  if not found or v_allocation.status<>'active' then raise exception 'Active allocation was not found'; end if;
-  select * into v_order from public.work_orders
-  where fleet_id=p_fleet_id and id=v_allocation.work_order_id for update;
-  if not found or v_order.status='cancelled' then raise exception 'Work order is not available for allocation changes'; end if;
+  if not found or v_allocation.status<>'active' or v_allocation.work_order_id is distinct from v_work_order_id then
+    raise exception 'Active allocation was not found';
+  end if;
   select * into v_shipment from public.shipments
   where fleet_id=p_fleet_id and id=v_allocation.shipment_id for update;
   if not found or v_shipment.status not in ('planned','assigned') then
