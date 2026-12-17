@@ -340,6 +340,18 @@ begin
   if not rejected then raise exception 'Cross-fleet plan access was not rejected'; end if;
   insert into pg_temp.daily_load_test_results values('daily plan cannot be accessed across fleets','PASS');
 
+  -- Resolve every physical stop before closing this synthetic run. The two
+  -- measured load operations are completed in this fixture; the untouched
+  -- third stop is explicitly skipped through the audited driver RPC.
+  update public.daily_work_stops
+     set status='completed',updated_at=now()
+   where fleet_id=test_block.fleet_id and plan_id=test_block.plan_id
+     and id in (test_block.stop_unload,test_block.stop_load);
+  perform public.skip_daily_work_stop(
+    test_block.fleet_id,test_block.plan_id,test_block.stop_overunload,
+    'Synthetic test fixture: no unloading was required at this stop'
+  );
+
   update public.daily_work_plans set status='completed' where id=plan_id;
 
   -- A daily plan must not activate while an open shipment already reserves its vehicle.
