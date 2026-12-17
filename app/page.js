@@ -701,7 +701,7 @@ export default function Home() {
       {fleet.role!=="driver"&&<nav className="fleet-nav-groups" aria-label="ניווט ראשי">
         <details className="fleet-nav-group"><summary>בית</summary><div className="fleet-nav-menu"><a href="/">לוח הבקרה</a></div></details>
         <details className="fleet-nav-group"><summary>עבודה</summary><div className="fleet-nav-menu">
-          <a href="/daily-work">תוכניות עבודה</a><a href="/tasks">משימות ונסיעות</a><a href="/shipments">משלוחים ותעודות</a><a href="/map">מפת נהגים</a><a href="/incidents">אירועי בטיחות</a>
+          <a href="/daily-work">תוכניות עבודה</a><a href="/tasks">משימות ונסיעות</a><a href="/shipments">משלוחים ותעודות</a>{["owner","fleet_manager","dispatcher"].includes(fleet.role)&&<a href="/customers">לקוחות ואתרי אספקה</a>}<a href="/map">מפת נהגים</a><a href="/incidents">אירועי בטיחות</a>
           {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
         </div></details>
         <details className="fleet-nav-group"><summary>צי</summary><div className="fleet-nav-menu">

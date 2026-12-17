@@ -16,7 +16,7 @@ const units = [
 ];
 const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_quantity:"" });
 const emptyStop = (count=1) => ({ address:"", allocations:Array.from({length:count},()=> "") });
-const emptyForm = () => ({ customer_name:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
+const emptyForm = () => ({ customer_id:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
 const eventKey = () => crypto.randomUUID();
 
 function SignaturePad({ canvasRef, onClear, onChange, disabled=false }) {
@@ -257,7 +257,7 @@ function DeliveryNotePrint({ note, onClose }) {
 export default function ShipmentsPage(){
   const router=useRouter();
   const [user,setUser]=useState(null),[fleet,setFleet]=useState(null);
-  const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]);
+  const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]),[customers,setCustomers]=useState([]);
   const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);
   const [form,setForm]=useState(emptyForm),[showForm,setShowForm]=useState(false);
   const [results,setResults]=useState({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
@@ -282,10 +282,13 @@ export default function ShipmentsPage(){
     if(!isCurrent())return;
     if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
-    const [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
+    const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
       supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
+      ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
+        ?supabase.from("customers").select("id,display_name").eq("fleet_id",currentFleet.id).eq("status","active").order("display_name")
+        :Promise.resolve({data:[],error:null}),
       supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity").eq("fleet_id",currentFleet.id).order("line_no"),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no"),
       supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
@@ -297,7 +300,7 @@ export default function ShipmentsPage(){
         :Promise.resolve({data:[],error:null})
     ]);
     if(!isCurrent())return;
-    for(const r of [ship,drv,veh,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    for(const r of [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
     const reassignmentSchemaAvailable=!assignmentEvents.error;
     if(assignmentEvents.error&&!["PGRST205","42P01"].includes(assignmentEvents.error.code)){
       notify("לא ניתן לטעון את היסטוריית החלפות הרכב: "+assignmentEvents.error.message,"error");
@@ -318,7 +321,7 @@ export default function ShipmentsPage(){
       }))
     }));
     if(!isCurrent())return;
-    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setNotes(enrichedNotes);
+    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setNotes(enrichedNotes);
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
@@ -375,7 +378,7 @@ export default function ShipmentsPage(){
     const lines=form.lines.map(l=>({...l,planned_quantity:Number(l.planned_quantity)}));
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     if(form.assigned_driver_id&&!isDriverEligibleForVehicleAssignment(drivers.find(driver=>driver.id===form.assigned_driver_id))){notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.","error");return;}
-    if(!form.customer_name.trim()||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
+    if(!form.customer_id||!customers.some(customer=>customer.id===form.customer_id)||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0)||stops.some(s=>!s.address.trim()||!s.items.length)){
       notify("יש למלא לקוח, פריטים, כמויות וכתובת לכל תחנה.","error");return;
     }
     for(let i=0;i<lines.length;i++){
@@ -390,14 +393,14 @@ export default function ShipmentsPage(){
     let attempt=null;
     try{
       const rpcArgs={
-        p_fleet_id:fleet.id,p_customer_name:form.customer_name.trim(),p_customer_reference:form.customer_reference.trim()||null,
+        p_fleet_id:fleet.id,p_customer_id:form.customer_id,p_customer_reference:form.customer_reference.trim()||null,
         p_delivery_reference:form.delivery_reference.trim()||null,p_scheduled_at:form.scheduled_at?new Date(form.scheduled_at).toISOString():null,
         p_assigned_driver_id:form.assigned_driver_id||null,p_assigned_vehicle_id:form.assigned_vehicle_id||null,
         p_notes:form.notes.trim()||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:"delivery",items:s.items}))
       };
       const fingerprint=await fingerprintCreateRequest(rpcArgs);
       if(actionAuthGeneration!==authGenerationRef.current)return;
-      const storageKey=createRequestStorageKey("create_shipment",fleet.id,user.id);
+      const storageKey=createRequestStorageKey("create_shipment_for_customer",fleet.id,user.id);
       attempt=createShipmentAttemptRef.current;
       if(!attempt||attempt.fingerprint!==fingerprint){
         attempt=getOrCreateCreateRequestAttempt({storage,storageKey,fingerprint});
@@ -405,7 +408,7 @@ export default function ShipmentsPage(){
       }else if(!attempt.storageKey){
         attempt.storageKey=storageKey;
       }
-      const {data,error}=await supabase.rpc("create_shipment",{...rpcArgs,p_idempotency_key:attempt.key});
+      const {data,error}=await supabase.rpc("create_shipment_for_customer",{...rpcArgs,p_idempotency_key:attempt.key});
       if(actionAuthGeneration!==authGenerationRef.current)return;
       if(error)throw error;
       clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
@@ -509,7 +512,7 @@ export default function ShipmentsPage(){
   return <main className="fleet-home">
     <header className="fleet-header"><a href="/" className="auth-brand"><span><Truck size={23}/></span><div><h1>TruckSafe</h1><small>ניהול צי חכם</small></div></a><div className="drivers-header-actions">
       <a className="nav-link" href="/"><ArrowRight size={15}/> ראשי</a><a className="nav-link" href="/daily-work"><Scale size={15}/> תוכניות עבודה</a>
-      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a><a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
+      <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a>{["owner","fleet_manager","dispatcher"].includes(role)&&<a className="nav-link" href="/customers">לקוחות</a>}<a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
     </div></header>
     <section className="fleet-content shipments-page">
       <div className="fleet-welcome"><div><small>תפעול משלוחים ואספקות</small><h2>משלוחים ותעודות משלוח</h2><p>{fleet?.name} · {shipments.length} משלוחים אחרונים</p></div>
@@ -527,8 +530,9 @@ export default function ShipmentsPage(){
       </form>}</div>}
       {showForm&&canManage&&<form className="fleet-panel" onSubmit={createShipment}>
         <div className="shipments-section-head"><div><h3>יצירת משלוח</h3><p>הכמויות מתחלקות בין התחנות; אין המרה אוטומטית בין משטחים למשקל.</p></div></div>
+        {customers.length===0&&<p className="fleet-empty">כדי ליצור משלוח, יש לרשום תחילה לקוח במאגר. <a href="/customers">מעבר למאגר הלקוחות</a></p>}
         <div className="shipment-form-grid">
-          <label>שם לקוח / נקודת אספקה<input required maxLength={160} value={form.customer_name} onChange={e=>setForm({...form,customer_name:e.target.value})}/></label>
+          <label>לקוח<select required value={form.customer_id} onChange={e=>setForm({...form,customer_id:e.target.value})}><option value="">בחר לקוח מהרשימה</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.display_name}</option>)}</select></label>
           <label>מספר הזמנת לקוח<input maxLength={120} value={form.customer_reference} onChange={e=>setForm({...form,customer_reference:e.target.value})}/></label>
           <label>אסמכתת משלוח<input maxLength={120} value={form.delivery_reference} onChange={e=>setForm({...form,delivery_reference:e.target.value})}/></label>
           <label>מועד מתוכנן<input type="datetime-local" value={form.scheduled_at} onChange={e=>setForm({...form,scheduled_at:e.target.value})}/></label>
