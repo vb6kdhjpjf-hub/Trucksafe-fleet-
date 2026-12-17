@@ -32,10 +32,20 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
+declare
+  v_is_daily_plan_driver boolean := false;
 begin
   if private.has_fleet_role(old.fleet_id,array['owner','fleet_manager','dispatcher']::text[]) then
     return new;
   end if;
+
+  select exists (
+    select 1
+    from public.daily_work_plans p
+    join public.drivers d on d.id=p.driver_id and d.fleet_id=p.fleet_id
+    where p.fleet_id=old.fleet_id and p.vehicle_id=old.id
+      and p.status='active' and d.user_id=(select auth.uid())
+  ) into v_is_daily_plan_driver;
 
   if not (
     exists (
@@ -44,13 +54,7 @@ begin
         and d.fleet_id=old.fleet_id
         and d.user_id=(select auth.uid())
     )
-    or exists (
-      select 1
-      from public.daily_work_plans p
-      join public.drivers d on d.id=p.driver_id and d.fleet_id=p.fleet_id
-      where p.fleet_id=old.fleet_id and p.vehicle_id=old.id
-        and p.status='active' and d.user_id=(select auth.uid())
-    )
+    or v_is_daily_plan_driver
   ) then
     raise exception 'אין הרשאה לעדכן רכב זה';
   end if;
@@ -60,6 +64,21 @@ begin
      (to_jsonb(old)-array['status','updated_at']) then
     raise exception 'נהג רשאי לעדכן רק את סטטוס הרכב';
   end if;
+
+  if v_is_daily_plan_driver then
+    if old.status in ('available','assigned') and new.status='on_trip' then
+      return new;
+    end if;
+    if old.status='on_trip' and new.status='available'
+       and not exists (
+         select 1 from public.trips tr
+         where tr.fleet_id=old.fleet_id and tr.vehicle_id=old.id and tr.status='active'
+       ) then
+      return new;
+    end if;
+    raise exception 'מעבר סטטוס הרכב אינו מורשה בזמן קו חלוקה פעיל';
+  end if;
+
   if not (
     (old.status in ('available','assigned') and new.status='on_trip')
     or (old.status='on_trip' and new.status='available')
@@ -439,6 +458,9 @@ begin
     raise exception 'רק מנהל הצי או הנהג המשויך לנסיעה יכולים לסיים אותה';
   end if;
 
+  update public.trips set status='completed',ended_at=now(),updated_at=now()
+  where id=p_trip_id and fleet_id=p_fleet_id;
+
   if not exists(
     select 1 from public.trips
     where fleet_id=p_fleet_id and vehicle_id=v_trip.vehicle_id
@@ -447,9 +469,6 @@ begin
     update public.vehicles set status='available',updated_at=now()
     where id=v_trip.vehicle_id and fleet_id=p_fleet_id and status='on_trip';
   end if;
-
-  update public.trips set status='completed',ended_at=now(),updated_at=now()
-  where id=p_trip_id and fleet_id=p_fleet_id;
 
   if v_trip.daily_work_plan_id is not null then
     update public.daily_work_plans set status='completed',updated_at=now()
