@@ -55,6 +55,54 @@ jobs:
       - name: Run isolated concurrent application smoke tests
         run: npm run test:smoke
 
+
+  local-trip-lifecycle:
+    # Fully local disposable Supabase stack; no hosted Test or Production credentials.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Start disposable local Supabase stack and apply migrations
+        run: npx supabase start
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY >> "$GITHUB_ENV"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$LOCAL_SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$LOCAL_SUPABASE_ANON_KEY"
+            echo "NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA"
+            echo "TRUCK_ROUTING_PROVIDER=disabled"
+            echo "TRUCK_RESTRICTION_COVERAGE_APPROVED=false"
+            echo "HERE_API_KEY="
+            echo "PTV_API_KEY="
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        run: npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
   database-integration:
     if: >-
       (github.event_name == 'push') ||
