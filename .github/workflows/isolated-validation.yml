@@ -82,21 +82,22 @@ jobs:
             --override-name api.url=LOCAL_SUPABASE_URL \
             --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
             --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY >> "$GITHUB_ENV"
-          {
-            echo "NEXT_PUBLIC_SUPABASE_URL=$LOCAL_SUPABASE_URL"
-            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$LOCAL_SUPABASE_ANON_KEY"
-            echo "NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA"
-            echo "TRUCK_ROUTING_PROVIDER=disabled"
-            echo "TRUCK_RESTRICTION_COVERAGE_APPROVED=false"
-            echo "HERE_API_KEY="
-            echo "PTV_API_KEY="
-          } >> "$GITHUB_ENV"
       - name: Install ephemeral Chromium browser test runtime
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
           npx playwright install --with-deps chromium
       - name: Build application against disposable local Supabase
-        run: npm run build
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
       - name: Run real Chromium trip lifecycle and mobile navigation E2E
         run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
       - name: Stop and destroy disposable local Supabase stack
