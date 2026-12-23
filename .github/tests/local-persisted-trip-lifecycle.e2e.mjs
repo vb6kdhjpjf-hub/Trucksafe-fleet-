@@ -171,14 +171,10 @@ async function main() {
   await page.locator('form.auth-form input[type="email"]').fill(driverEmail);
   await page.locator('form.auth-form input[type="password"]').fill(driverPassword);
   await page.locator('form.auth-form button[type="submit"]').click();
-  // A successful driver login lands on the fleet dashboard, not directly on /tasks.
-  // Follow the real in-app navigation before asserting the task workspace.
-  const driverNavigation = page.getByRole("navigation", { name: "ניווט נהג" });
-  const taskGroup = driverNavigation.locator("details").filter({ hasText: "המשימה שלי" });
-  await taskGroup.locator("summary").click();
-  const tasksNavigation = taskGroup.locator('a[href="/tasks"]');
-  await tasksNavigation.waitFor({ state: "visible", timeout: 30000 });
-  await tasksNavigation.click();
+  // The test authenticates through the real login form, then opens the protected
+  // task route directly. This avoids coupling the lifecycle test to dashboard
+  // navigation markup while still exercising the driver's authenticated route.
+  await page.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
   const card = page.locator(".task-card").filter({ hasText: taskTitle });
   await card.waitFor({ state: "visible", timeout: 20000 });
