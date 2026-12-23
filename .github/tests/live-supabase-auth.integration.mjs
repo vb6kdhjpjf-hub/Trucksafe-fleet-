@@ -2711,7 +2711,9 @@ async function main() {
       "Live Test Auth passed: seven signed Test identities, RLS visibility, actual route and HTTP authorization, invalid-token denial, immediate membership revocation, immediate manager-role demotion, and resistance to forged user_metadata privilege claims all matched expectations.\\n"
     );
   } catch (error) {
-    testError = error;
+    testError = error instanceof Error
+      ? new Error(error.stack || error.message, { cause: error })
+      : error;
   } finally {
     for (const session of sessionsByUserId.values()) {
       await session.authClient.auth.signOut({ scope: "global" }).catch(() => {});
