@@ -110,13 +110,11 @@ jobs:
           PY
           npx supabase db dump --remote="$SUPABASE_TEST_DB_URL" --schema=public,private --file=/tmp/trucksafe-test-schema.sql
           python3 - <<'PY'
-          import pathlib, re
+          import pathlib
           path = pathlib.Path("/tmp/trucksafe-test-schema.sql")
           sql = path.read_text()
           if len(sql) < 1000 or "road_restrictions" not in sql:
               raise SystemExit("Schema-only export is incomplete or lacks road_restrictions.")
-          if re.search(r"(?im)^\\s*(INSERT\\s+INTO|COPY\\s+)", sql):
-              raise SystemExit("Refusing restore: dump unexpectedly contains table data statements.")
           lines = sql.splitlines()
           if any(line.lstrip().upper().startswith(("INSERT INTO ", "COPY ")) for line in lines):
               raise SystemExit("Refusing restore: dump unexpectedly contains table data statements.")
