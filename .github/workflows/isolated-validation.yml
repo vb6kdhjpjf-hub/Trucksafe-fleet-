@@ -78,10 +78,18 @@ jobs:
         shell: bash
         run: |
           set +x
-          npx supabase status -o env \
+          eval "$(npx supabase status -o env \
             --override-name api.url=LOCAL_SUPABASE_URL \
             --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
-            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY >> "$GITHUB_ENV"
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
       - name: Install ephemeral Chromium browser test runtime
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
