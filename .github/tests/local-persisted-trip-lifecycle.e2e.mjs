@@ -190,6 +190,8 @@ async function main() {
   await page.locator('form.auth-form input[type="email"]').fill(driverEmail);
   await page.locator('form.auth-form input[type="password"]').fill(driverPassword);
   await page.locator('form.auth-form button[type="submit"]').click();
+  await page.locator(".auth-message").filter({ hasText: "התחברת בהצלחה." }).waitFor({ state: "visible", timeout: 20000 });
+  await page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith("sb-") && key.endsWith("-auth-token")), { timeout: 10000 });
   // The test authenticates through the real login form, then opens the protected
   // task route directly. This avoids coupling the lifecycle test to dashboard
   // navigation markup while still exercising the driver's authenticated route.
