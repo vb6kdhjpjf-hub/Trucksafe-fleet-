@@ -178,7 +178,11 @@ async function main() {
     };
   });
   const pageErrors = [];
+  const consoleErrors = [];
+  const failedRequests = [];
   page.on("pageerror", error => pageErrors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  page.on("requestfailed", request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText || "unknown" }));
   const rpcRequests = [];
   page.on("request", request => {
     if (request.method() === "POST" && /\/rest\/v1\/rpc\/(start_trip_with_inspection|finish_trip)/.test(request.url())) {
@@ -196,7 +200,18 @@ async function main() {
   // task route directly. This avoids coupling the lifecycle test to dashboard
   // navigation markup while still exercising the driver's authenticated route.
   await page.goto(baseUrl + "/tasks", { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
+  try {
+    await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
+  } catch (error) {
+    const diagnostics = {
+      url: page.url(),
+      body: (await page.locator("body").innerText().catch(() => "")).slice(0, 5000),
+      pageErrors,
+      consoleErrors: consoleErrors.slice(-20),
+      failedRequests: failedRequests.slice(-20)
+    };
+    throw new Error("Driver task page did not load after login: " + JSON.stringify(diagnostics) + "; " + error.message);
+  }
   const card = page.locator(".task-card").filter({ hasText: taskTitle });
   await card.waitFor({ state: "visible", timeout: 20000 });
   await card.getByRole("button", { name: /פתיחת נסיעה/ }).click();
