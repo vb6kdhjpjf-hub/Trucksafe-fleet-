@@ -173,7 +173,10 @@ async function main() {
   await page.locator('form.auth-form button[type="submit"]').click();
   // A successful driver login lands on the fleet dashboard, not directly on /tasks.
   // Follow the real in-app navigation before asserting the task workspace.
-  const tasksNavigation = page.locator('a.nav-link[href="/tasks"]');
+  const driverNavigation = page.getByRole("navigation", { name: "ניווט נהג" });
+  const taskGroup = driverNavigation.locator("details").filter({ hasText: "המשימה שלי" });
+  await taskGroup.locator("summary").click();
+  const tasksNavigation = taskGroup.locator('a[href="/tasks"]');
   await tasksNavigation.waitFor({ state: "visible", timeout: 30000 });
   await tasksNavigation.click();
   await page.getByRole("heading", { name: "משימות ונסיעות" }).waitFor({ state: "visible", timeout: 30000 });
