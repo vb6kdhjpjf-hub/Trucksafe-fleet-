@@ -146,6 +146,9 @@ jobs:
               AND array_length(storage.foldername(name), 1) = 2
               AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
             );"
+          # Bring the Test schema snapshot forward with the candidate-only guard fix.
+          # This runs solely inside the disposable local database, never against Test or Production.
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223170000_fix_driver_vehicle_task_assignment_guard.sql
           docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
       - name: Export local-only Supabase connection values
         shell: bash
