@@ -134,18 +134,14 @@ jobs:
             USING (
               bucket_id = 'vehicle-registrations'
               AND array_length(storage.foldername(name), 1) = 2
-              AND CASE
-                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+              AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
+            );
+            CREATE POLICY vehicle_registrations_manager_upload
             ON storage.objects FOR INSERT TO authenticated
             WITH CHECK (
               bucket_id = 'vehicle-registrations'
               AND array_length(storage.foldername(name), 1) = 2
-              AND CASE
-                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
-                ELSE false
-              END
+              AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
             );"
           docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
       - name: Export local-only Supabase connection values
