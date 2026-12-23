@@ -117,7 +117,33 @@ jobs:
               raise SystemExit("Schema-only export is incomplete or lacks road_restrictions.")
           if re.search(r"(?im)^\\s*(INSERT\\s+INTO|COPY\\s+)", sql):
               raise SystemExit("Refusing restore: dump unexpectedly contains table data statements.")
-          sql = re.sub(r'(?im)^CREATE SCHEMA\\s+(?:"public"|public)\\s*;\\s*
+          lines = sql.splitlines()
+          if any(line.lstrip().upper().startswith(("INSERT INTO ", "COPY ")) for line in lines):
+              raise SystemExit("Refusing restore: dump unexpectedly contains table data statements.")
+          lines = [
+              line for line in lines
+              if line.strip() not in ("CREATE SCHEMA public;", 'CREATE SCHEMA "public";')
+              and not line.strip().startswith(("ALTER SCHEMA public OWNER TO ", 'ALTER SCHEMA "public" OWNER TO '))
+          ]
+          path.write_text(chr(10).join(lines) + chr(10))
+          PY
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            CREATE POLICY vehicle_registrations_manager_upload
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
       - name: Export local-only Supabase connection values
         shell: bash
         run: |
