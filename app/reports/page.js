@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate, addIsraelCalendarDays } from "../../lib/israel-date.mjs";
+import { toIsraelDateKey } from "../../lib/report-date-filter.mjs";
+import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 const kmBetween = (a, b) => {
@@ -20,6 +24,7 @@ export default function ReportsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [fleetId, setFleetId] = useState(null);
+  const [fleetRole, setFleetRole] = useState("");
   const [trips, setTrips] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -29,20 +34,30 @@ export default function ReportsPage() {
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const [period, setPeriod] = useState("30");
   const [error, setError] = useState("");
+  const authGenerationRef = useRef(0);
+  const authUserIdRef = useRef(null);
+  const reportRequestGenerationRef = useRef(0);
 
-  async function loadReport(id) {
+  async function loadReport(id, authGeneration = authGenerationRef.current) {
     if (!id) return;
+    const requestGeneration = ++reportRequestGenerationRef.current;
+    const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current;
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const { data, error: tripError } = await supabase.from("trips")
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
       .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500);
+    if (!isCurrent()) return;
     if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return; }
     const { data: maintenanceRows, error: maintenanceError } = await supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500);
+    if (!isCurrent()) return;
     if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return; }
+    if (!isCurrent()) return;
     setMaintenance(maintenanceRows || []);
     const { data: incidentRows, error: incidentError } = await supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500);
+    if (!isCurrent()) return;
     if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return; }
+    if (!isCurrent()) return;
     setIncidents(incidentRows || []);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
     const vehicleIds = [...new Set((data || []).map(t => t.vehicle_id).filter(Boolean))];
@@ -50,51 +65,94 @@ export default function ReportsPage() {
       ids.length ? supabase.from("drivers").select("id,full_name").in("id", ids) : Promise.resolve({ data: [] }),
       vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").in("id", vehicleIds) : Promise.resolve({ data: [] })
     ]);
+    if (!isCurrent()) return;
     const rows = await Promise.all((data || []).map(async trip => {
       const { data: points } = await supabase.from("trip_locations").select("latitude,longitude,recorded_at")
         .eq("trip_id", trip.id).order("recorded_at", { ascending: true }).limit(3000);
       return { ...trip, points: points || [], km: distanceFor(points || []), minutes: durationFor(trip) };
     }));
+    if (!isCurrent()) return;
     setDrivers(driverRows.data || []);
     setVehicles(vehicleRows.data || []);
+    if (!isCurrent()) return;
     setTrips(rows);
     setError("");
   }
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setError("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!data.session) { router.replace("/"); return; }
-      const { data: member, error: memberError } = await supabase.from("fleet_members")
-        .select("fleet_id").eq("user_id", data.session.user.id).limit(1).maybeSingle();
-      if (memberError || !member) { setError("לא נמצא צי המשויך לחשבון."); setLoading(false); return; }
-      setFleetId(member.fleet_id);
-      await loadReport(member.fleet_id);
-      setLoading(false);
+    let alive = true;
+    const clearPrivateState = () => {
+      authGenerationRef.current += 1;
+      reportRequestGenerationRef.current += 1;
+      setFleetId(null); setFleetRole(""); setTrips([]); setMaintenance([]); setIncidents([]); setDrivers([]); setVehicles([]);
+      setDriverFilter("all"); setVehicleFilter("all"); setError("");
+    };
+    const initialAuthGeneration = authGenerationRef.current;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user?.id || null;
+      if (nextUserId && authUserIdRef.current && nextUserId !== authUserIdRef.current) {
+        clearPrivateState();
+        authUserIdRef.current = nextUserId;
+        if (typeof window !== "undefined") window.location.reload();
+        return;
+      }
+      if (nextUserId) authUserIdRef.current = nextUserId;
+      if (!nextSession) {
+        authUserIdRef.current = null;
+        clearPrivateState();
+        router.replace("/");
+      }
     });
+    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+      if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
+      if (sessionError || !data.session) { router.replace("/"); return; }
+      authUserIdRef.current = data.session.user.id;
+      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
+      if (workspaceError) {
+        if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
+        else setError("לא הצלחנו לאמת את הצי: " + workspaceError.message);
+        setLoading(false); return;
+      }
+      const role = workspace.membership?.role || "unknown";
+      if (!["owner", "fleet_manager"].includes(role)) {
+        setFleetRole(role);
+        setError("דוחות הכוללים נתוני נסיעות, עלויות תחזוקה ופרטי אירועים זמינים לבעל הצי ולמנהל הצי בלבד.");
+        setLoading(false);
+        return;
+      }
+      setFleetRole(role);
+      setFleetId(workspace.fleet.id);
+      await loadReport(workspace.fleet.id, initialAuthGeneration);
+      if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
+    }).catch(() => {
+      if (alive && initialAuthGeneration === authGenerationRef.current) { setError("לא ניתן לאמת את ההתחברות."); setLoading(false); }
+    });
+    return () => { alive = false; authGenerationRef.current += 1; reportRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
 
+  const cutoffDate = addIsraelCalendarDays(getIsraelCalendarDate(), -Number(period));
   const filtered = useMemo(() => {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - Number(period));
-    return trips.filter(t => (!t.started_at || new Date(t.started_at) >= cutoff) &&
+    return trips.filter(t => (!t.started_at || (toIsraelDateKey(t.started_at) || "") >= cutoffDate) &&
       (driverFilter === "all" || t.driver_id === driverFilter) &&
       (vehicleFilter === "all" || t.vehicle_id === vehicleFilter));
-  }, [trips, period, driverFilter, vehicleFilter]);
-  const cutoffDate = new Date(); cutoffDate.setDate(cutoffDate.getDate() - Number(period));
-  const filteredMaintenance = maintenance.filter(r => (!r.completed_at || new Date(r.completed_at+"T00:00:00") >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
-  const filteredIncidents = incidents.filter(r => (!r.reported_at || new Date(r.reported_at) >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
+  }, [trips, period, driverFilter, vehicleFilter, cutoffDate]);
+  const filteredMaintenance = maintenance.filter(r => (!r.completed_at || r.completed_at >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
+  const filteredIncidents = incidents.filter(r => (!r.reported_at || (toIsraelDateKey(r.reported_at) || "") >= cutoffDate) && (vehicleFilter === "all" || r.vehicle_id === vehicleFilter));
   const openIncidents = filteredIncidents.filter(r => !["resolved","closed"].includes(String(r.status||"").toLowerCase()));
   const highIncidents = filteredIncidents.filter(r => ["high","critical","חמור","גבוה","קריטי"].includes(String(r.severity||"").toLowerCase()));
   const maintenanceSpend = filteredMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0);
   const maintenanceByVehicle = vehicles.map(v=>({ ...v, spend: filteredMaintenance.filter(r=>r.vehicle_id===v.id).reduce((sum,r)=>sum+Number(r.cost||0),0), jobs: filteredMaintenance.filter(r=>r.vehicle_id===v.id).length })).filter(v=>v.jobs).sort((a,b)=>b.spend-a.spend);
   const monthlySnapshot = Array.from({length:6},(_,i)=>{
-    const d=new Date(); d.setDate(1); d.setHours(0,0,0,0); d.setMonth(d.getMonth()-(5-i));
-    const key=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
-    const monthTrips=trips.filter(t=>t.started_at && t.started_at.slice(0,7)===key && (driverFilter==="all"||t.driver_id===driverFilter) && (vehicleFilter==="all"||t.vehicle_id===vehicleFilter));
+    const israelToday = getIsraelCalendarDate().split("-").map(Number);
+    const d = new Date(Date.UTC(israelToday[0], israelToday[1] - 1, 15, 12));
+    d.setUTCMonth(d.getUTCMonth() - (5 - i));
+    const key = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+    const monthTrips=trips.filter(t=>t.started_at && (toIsraelDateKey(t.started_at)||"").slice(0,7)===key && (driverFilter==="all"||t.driver_id===driverFilter) && (vehicleFilter==="all"||t.vehicle_id===vehicleFilter));
     const monthMaintenance=maintenance.filter(r=>(r.completed_at||r.scheduled_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
-    const monthIncidents=incidents.filter(r=>(r.reported_at||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
-    return {key,label:d.toLocaleDateString("he-IL",{month:"short",year:"2-digit"}),trips:monthTrips.length,km:monthTrips.reduce((sum,t)=>sum+(t.km||0),0),spend:monthMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0),incidents:monthIncidents.length};
+    const monthIncidents=incidents.filter(r=>r.reported_at && (toIsraelDateKey(r.reported_at)||"").slice(0,7)===key && (vehicleFilter==="all"||r.vehicle_id===vehicleFilter));
+    return {key,label:new Intl.DateTimeFormat("he-IL",{month:"short",year:"2-digit",timeZone:"Asia/Jerusalem"}).format(d),trips:monthTrips.length,km:monthTrips.reduce((sum,t)=>sum+(t.km||0),0),spend:monthMaintenance.reduce((sum,r)=>sum+Number(r.cost||0),0),incidents:monthIncidents.length};
   });
   const currentMonth = monthlySnapshot[5];
   const previousMonth = monthlySnapshot[4];
@@ -106,7 +164,7 @@ export default function ReportsPage() {
   const withDistance = filtered.filter(t => t.km != null).length;
   const byDriver = drivers.map(d => ({ ...d, count: filtered.filter(t => t.driver_id === d.id).length, km: filtered.filter(t => t.driver_id === d.id).reduce((s,t)=>s+(t.km||0),0) })).filter(d => d.count).sort((a,b)=>b.km-a.km);
   const byVehicle = vehicles.map(v => ({ ...v, count: filtered.filter(t => t.vehicle_id === v.id).length, km: filtered.filter(t => t.vehicle_id === v.id).reduce((s,t)=>s+(t.km||0),0) })).filter(v => v.count).sort((a,b)=>b.km-a.km);
-  const date = v => v ? new Date(v).toLocaleDateString("he-IL") : "—";
+  const date = v => v ? new Date(v).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   function exportCsv() {
     const headers = ["סוג רשומה", "תאריך", "תאריך סיום", "נהג", "מספר רכב", "סטטוס", "חומרה", "סוג טיפול או אירוע", "תיאור", "עלות בש״ח", "מרחק משוער בק״מ", "משך בדקות", "נקודות GPS", "מוצא", "יעד"];
     const tripRows = filtered.map(t => [
@@ -130,19 +188,27 @@ export default function ReportsPage() {
       r.description || "", "", "", "", "", "", ""
     ]);
     const rows = [...tripRows, ...maintenanceRows, ...incidentRows];
-    const csv = [headers, ...rows].map(row => row.map(value => '"' + String(value ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const csv = serializeEnterpriseCsv([headers, ...rows]);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "trucksafe-fleet-report-" + new Date().toISOString().slice(0, 10) + ".csv";
+    link.download = "trucksafe-fleet-report-" + getIsraelCalendarDate() + ".csv";
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
+  if (!loading && fleetRole && !["owner", "fleet_manager"].includes(fleetRole)) {
+    return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
+      <h1>אין הרשאה לצפייה בדוחות</h1>
+      <p>{error}</p>
+      <button onClick={() => router.push("/")}>חזרה ללוח הבקרה</button>
+    </main>;
+  }
+
+  return <main className="fleet-reports-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>דוחות נסיעות</h1><p style={{ color: "#718096" }}>סיכום מרחקים וזמני נסיעה לפי נהג וכלי רכב</p></div>
       <div style={{ display: "flex", gap: 8 }}><button onClick={exportCsv} style={btn}><Download size={16}/> ייצוא לאקסל</button><button onClick={() => loadReport(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button><button onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button></div>

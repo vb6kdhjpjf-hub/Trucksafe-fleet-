@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { ArrowRight, Building2, MapPin, Plus, RefreshCw, Truck, Users, ClipboardList, Tags } from "lucide-react";
+
+const emptyCustomer = () => ({display_name:"",customer_code:"",legal_name:"",contact_name:"",phone:"",email:"",notes:""});
+const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact_name:"",contact_phone:"",delivery_instructions:""});
+const managerRoles = ["owner","fleet_manager","dispatcher"];
+const viewRoles = ["owner","fleet_manager","dispatcher"];
+
+export default function CustomersPage(){
+  const router = useRouter();
+  const [fleet,setFleet] = useState(null);
+  const [customers,setCustomers] = useState([]);
+  const [sites,setSites] = useState([]);
+  const [customerForm,setCustomerForm] = useState(emptyCustomer);
+  const [siteForm,setSiteForm] = useState(emptySite);
+  const [selectedCustomerId,setSelectedCustomerId] = useState("");
+  const [showCustomerForm,setShowCustomerForm] = useState(false);
+  const [showSiteForm,setShowSiteForm] = useState(false);
+  const [loading,setLoading] = useState(true);
+  const [saving,setSaving] = useState(false);
+  const [message,setMessage] = useState("");
+  const authUserIdRef = useRef(null);
+  const canManage = managerRoles.includes(fleet?.role);
+  const canView = viewRoles.includes(fleet?.role);
+  const selectedCustomer = customers.find(customer=>customer.id===selectedCustomerId) || null;
+
+  const load = useCallback(async(fleetId)=>{
+    const [customerResult,siteResult] = await Promise.all([
+      supabase.from("customers")
+        .select("id,display_name,customer_code,legal_name,contact_name,phone,email,notes,status,created_at")
+        .eq("fleet_id",fleetId).eq("status","active").order("display_name"),
+      supabase.from("customer_sites")
+        .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,is_active,created_at")
+        .eq("fleet_id",fleetId).eq("is_active",true).order("site_name")
+    ]);
+    if(customerResult.error || siteResult.error) throw new Error(customerResult.error?.message || siteResult.error?.message || "לא ניתן לטעון את מאגר הלקוחות");
+    const nextCustomers = customerResult.data || [];
+    setCustomers(nextCustomers);
+    setSites(siteResult.data || []);
+    setSelectedCustomerId(current=>nextCustomers.some(customer=>customer.id===current)?current:(nextCustomers[0]?.id||""));
+  },[]);
+
+  useEffect(()=>{
+    let alive=true;
+    (async()=>{
+      try{
+        if(!isSupabaseConfigured) throw new Error("חיבור Supabase לא מוגדר.");
+        const {data:{session},error:sessionError}=await supabase.auth.getSession();
+        if(sessionError || !session){router.replace("/");return;}
+        authUserIdRef.current=session.user.id;
+        const {data,error}=await resolveFleetWorkspace(supabase,session.user.id);
+        if(error) throw new Error(error.message || error.code || "לא ניתן לאמת את סביבת הצי.");
+        if(!alive)return;
+        setFleet(data.fleet);
+        if(!viewRoles.includes(data.fleet.role)){
+          setMessage("הגישה למאגר הלקוחות מוגבלת לבעלים, מנהל צי ומפעיל.");
+          setLoading(false);
+          return;
+        }
+        await load(data.fleet.id);
+        if(alive)setLoading(false);
+      }catch(error){
+        if(alive){setMessage("טעינת מאגר הלקוחות נכשלה: "+(error?.message||"שגיאה"));setLoading(false);}
+      }
+    })();
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
+      if(!session){
+        authUserIdRef.current=null;setFleet(null);setCustomers([]);setSites([]);router.replace("/");
+        return;
+      }
+      if(authUserIdRef.current && session.user.id!==authUserIdRef.current){
+        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setSites([]);router.replace("/");
+      }
+    });
+    return ()=>{alive=false;subscription.unsubscribe();};
+  },[router,load]);
+
+  async function refresh(){
+    if(!fleet)return;
+    try{await load(fleet.id);setMessage("מאגר הלקוחות עודכן.");}
+    catch(error){setMessage("רענון נכשל: "+(error?.message||"שגיאה"));}
+  }
+
+  async function createCustomer(event){
+    event.preventDefault();
+    if(!fleet || !canManage || saving)return;
+    if(!customerForm.display_name.trim()){setMessage("יש להזין שם לקוח.");return;}
+    setSaving(true);setMessage("");
+    try{
+      const {data,error}=await supabase.rpc("create_customer",{
+        p_fleet_id:fleet.id,
+        p_display_name:customerForm.display_name.trim(),
+        p_customer_code:customerForm.customer_code.trim()||null,
+        p_legal_name:customerForm.legal_name.trim()||null,
+        p_contact_name:customerForm.contact_name.trim()||null,
+        p_phone:customerForm.phone.trim()||null,
+        p_email:customerForm.email.trim().toLowerCase()||null,
+        p_notes:customerForm.notes.trim()||null
+      });
+      if(error)throw error;
+      await load(fleet.id);
+      if(data)setSelectedCustomerId(data);
+      setCustomerForm(emptyCustomer());setShowCustomerForm(false);
+      setMessage("הלקוח נשמר בהצלחה.");
+    }catch(error){setMessage("שמירת הלקוח נכשלה: "+(error?.message||"שגיאה"));}
+    finally{setSaving(false);}
+  }
+
+  async function createSite(event){
+    event.preventDefault();
+    if(!fleet || !canManage || !selectedCustomer || saving)return;
+    if(!siteForm.site_name.trim() || !siteForm.address.trim()){setMessage("יש להזין שם אתר וכתובת אספקה.");return;}
+    setSaving(true);setMessage("");
+    try{
+      const {error}=await supabase.rpc("create_customer_site",{
+        p_fleet_id:fleet.id,p_customer_id:selectedCustomer.id,
+        p_site_name:siteForm.site_name.trim(),p_address:siteForm.address.trim(),
+        p_city:siteForm.city.trim()||null,p_postal_code:siteForm.postal_code.trim()||null,
+        p_contact_name:siteForm.contact_name.trim()||null,p_contact_phone:siteForm.contact_phone.trim()||null,
+        p_delivery_instructions:siteForm.delivery_instructions.trim()||null
+      });
+      if(error)throw error;
+      await load(fleet.id);
+      setSiteForm(emptySite());setShowSiteForm(false);
+      setMessage("אתר האספקה נשמר בהצלחה.");
+    }catch(error){setMessage("שמירת אתר האספקה נכשלה: "+(error?.message||"שגיאה"));}
+    finally{setSaving(false);}
+  }
+
+  if(loading)return <main className="auth-wrap"><section className="auth-card">טוען מאגר לקוחות…</section></main>;
+
+  return <main className="fleet-home maintenance-page" dir="rtl">
+    <header className="fleet-header">
+      <div className="auth-brand"><span><Building2 size={24}/></span><div><h1>TruckSafe</h1><small>לקוחות ואתרי אספקה</small></div></div>
+      <div className="drivers-header-actions">
+        <a className="nav-link" href="/"><ArrowRight size={16}/> לוח הבקרה</a>
+        <a className="nav-link" href="/shipments"><Truck size={16}/> משלוחים</a>
+        <a className="nav-link" href="/work-orders"><ClipboardList size={16}/> הזמנות עבודה</a>
+        <a className="nav-link" href="/price-lists"><Tags size={16}/> מחירונים</a>
+      </div>
+    </header>
+    <section className="fleet-content">
+      <div className="fleet-welcome">
+        <div><small>צי: {fleet?.name||"הצי הפעיל"}</small><h2>מאגר לקוחות ואתרי אספקה</h2><p>פרטי לקוח מנוהלים בנפרד מכתובת המסירה שנשמרת בצילום המשלוח.</p></div>
+        {canManage&&<button className="primary-btn" onClick={()=>{setShowCustomerForm(value=>!value);setMessage("");}}><Plus size={16}/> לקוח חדש</button>}
+      </div>
+      {message&&<div className="notice" role="status">{message}</div>}
+      {!canView&&<div className="notice">אין לך הרשאה לצפות במאגר הלקוחות.</div>}
+      {canView&&<>
+        <div className="fleet-stats">
+          <article><Users/><strong>{customers.length}</strong><span>לקוחות פעילים</span></article>
+          <article><MapPin/><strong>{sites.length}</strong><span>אתרי אספקה פעילים</span></article>
+          <article><Building2/><strong>{customers.filter(customer=>customer.customer_code).length}</strong><span>לקוחות עם מספר עסק</span></article>
+          <article><RefreshCw/><strong>{fleet?.role==="dispatcher"?"תפעול":"ניהול"}</strong><span>הרשאה לפי תפקיד</span></article>
+        </div>
+        {showCustomerForm&&canManage&&<form className="form-card driver-form" onSubmit={createCustomer}>
+          <h3>רישום לקוח חדש</h3>
+          <div className="driver-form-grid">
+            <label>שם לקוח / חברה<input required maxLength={160} value={customerForm.display_name} onChange={event=>setCustomerForm({...customerForm,display_name:event.target.value})}/></label>
+            <label>שם משפטי<input maxLength={200} value={customerForm.legal_name} onChange={event=>setCustomerForm({...customerForm,legal_name:event.target.value})}/></label>
+            <label>קוד לקוח במערכת<input maxLength={80} value={customerForm.customer_code} onChange={event=>setCustomerForm({...customerForm,customer_code:event.target.value})}/></label>
+            <label>איש קשר<input maxLength={160} value={customerForm.contact_name} onChange={event=>setCustomerForm({...customerForm,contact_name:event.target.value})}/></label>
+            <label>טלפון<input type="tel" maxLength={40} value={customerForm.phone} onChange={event=>setCustomerForm({...customerForm,phone:event.target.value})}/></label>
+            <label>דוא״ל<input type="email" maxLength={254} value={customerForm.email} onChange={event=>setCustomerForm({...customerForm,email:event.target.value})}/></label>
+            <label className="shipment-wide">הערות<textarea rows="3" maxLength={2000} value={customerForm.notes} onChange={event=>setCustomerForm({...customerForm,notes:event.target.value})}/></label>
+          </div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר…":"שמירת לקוח"}</button><button type="button" className="secondary-btn" disabled={saving} onClick={()=>setShowCustomerForm(false)}>ביטול</button></div>
+        </form>}
+        <section className="fleet-panel" style={{marginTop:18}}>
+          <div className="fleet-panel-head"><div><h3>לקוחות פעילים</h3><p>רשומות הלקוחות של הצי הנוכחי בלבד</p></div><button className="nav-link" onClick={refresh}><RefreshCw size={15}/> רענון</button></div>
+          {customers.length===0?<div className="fleet-empty">עדיין לא נרשמו לקוחות. בעלים או מנהל צי יכולים להוסיף לקוח ראשון.</div>:
+            <div className="vehicle-list">{customers.map(customer=>{
+              const customerSites=sites.filter(site=>site.customer_id===customer.id);
+              return <article className="vehicle-row" key={customer.id}>
+                <Building2 size={20}/>
+                <div style={{flex:1,minWidth:0}}>
+                  <b>{customer.display_name}</b>
+                  <small>{[customer.legal_name,customer.customer_code?("קוד לקוח "+customer.customer_code):null,customer.contact_name,customer.phone,customer.email].filter(Boolean).join(" · ")||"לא הוזנו פרטי קשר נוספים"}</small>
+                  <small>{customerSites.length} אתרי אספקה פעילים</small>
+                  {customerSites.map(site=><div key={site.id} style={{display:"flex",gap:10,alignItems:"flex-start",marginTop:10,paddingTop:8,borderTop:"1px solid var(--border, #e5e7eb)"}}><MapPin size={14}/><span style={{display:"grid",gap:3,minWidth:0}}><b>{site.site_name}</b><small>{[site.address,site.city,site.contact_name,site.contact_phone].filter(Boolean).join(" · ")}</small>{site.delivery_instructions&&<small>{site.delivery_instructions}</small>}</span></div>)}
+                </div>
+                {canManage&&<button type="button" className="secondary-btn" onClick={()=>{setSelectedCustomerId(customer.id);setShowSiteForm(value=>!value);setSiteForm(emptySite());}}>הוספת אתר</button>}
+              </article>;
+            })}</div>}
+        </section>
+        {showSiteForm&&canManage&&selectedCustomer&&<form className="form-card driver-form" onSubmit={createSite} style={{marginTop:18}}>
+          <h3>אתר אספקה חדש · {selectedCustomer.display_name}</h3>
+          <div className="driver-form-grid">
+            <label>שם האתר<input required maxLength={160} value={siteForm.site_name} onChange={event=>setSiteForm({...siteForm,site_name:event.target.value})}/></label>
+            <label>כתובת מלאה<input required maxLength={300} value={siteForm.address} onChange={event=>setSiteForm({...siteForm,address:event.target.value})}/></label>
+            <label>עיר<input maxLength={100} value={siteForm.city} onChange={event=>setSiteForm({...siteForm,city:event.target.value})}/></label>
+            <label>מיקוד<input maxLength={20} value={siteForm.postal_code} onChange={event=>setSiteForm({...siteForm,postal_code:event.target.value})}/></label>
+            <label>איש קשר<input maxLength={160} value={siteForm.contact_name} onChange={event=>setSiteForm({...siteForm,contact_name:event.target.value})}/></label>
+            <label>טלפון איש קשר<input type="tel" maxLength={40} value={siteForm.contact_phone} onChange={event=>setSiteForm({...siteForm,contact_phone:event.target.value})}/></label>
+            <label className="shipment-wide">הנחיות פריקה<textarea rows="3" maxLength={1000} value={siteForm.delivery_instructions} onChange={event=>setSiteForm({...siteForm,delivery_instructions:event.target.value})}/></label>
+          </div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר…":"שמירת אתר אספקה"}</button><button type="button" className="secondary-btn" disabled={saving} onClick={()=>setShowSiteForm(false)}>ביטול</button></div>
+        </form>}
+        <p className="fleet-foot">שינוי או ארכוב של פרטי לקוח מתועד ביומן אירועים. כתובות משלוח קיימות נשארות צילום היסטורי ואינן משתנות כאשר כרטיס הלקוח מתעדכן.</p>
+      </>}
+    </section>
+  </main>;
+}
