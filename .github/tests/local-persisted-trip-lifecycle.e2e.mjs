@@ -216,7 +216,7 @@ async function main() {
   });
   page.on("response", async response => {
     if (response.request().method() === "POST" &&
-        /\\/rest\\/v1\\/rpc\\/(start_trip_with_inspection|finish_trip)/.test(response.url())) {
+        /\/rest\/v1\/rpc\/(start_trip_with_inspection|finish_trip)/.test(response.url())) {
       let body = null;
       try { body = await response.json(); } catch {}
       rpcResponses.push({ url: response.url(), status: response.status(), body });
