@@ -116,8 +116,11 @@ jobs:
           if len(sql) < 1000 or "road_restrictions" not in sql:
               raise SystemExit("Schema-only export is incomplete or lacks road_restrictions.")
           lines = sql.splitlines()
-          if any(line.lstrip().upper().startswith(("INSERT INTO ", "COPY ")) for line in lines):
-              raise SystemExit("Refusing restore: dump unexpectedly contains table data statements.")
+          # Supabase schema dumps include function bodies whose source may contain
+          # INSERT statements. Reject only pg_dump COPY data sections, not SQL text
+          # embedded inside CREATE FUNCTION definitions. The command above is schema-only.
+          if any(line.lstrip().upper().startswith("COPY ") and " FROM STDIN" in line.upper() for line in lines):
+              raise SystemExit("Refusing restore: schema-only dump unexpectedly contains a COPY data section.")
           lines = [
               line for line in lines
               if line.strip() not in ("CREATE SCHEMA public;", 'CREATE SCHEMA "public";')
