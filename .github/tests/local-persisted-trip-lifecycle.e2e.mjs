@@ -121,6 +121,12 @@ async function main() {
   vehicleId = vehicle.data.id;
   registrationPath = fleetId + "/" + vehicleId + "/local-trip-" + runId + ".pdf";
 
+  // The disposable local Storage bucket is test fixture configuration, not copied from Test.
+  const bucket = await admin.storage.createBucket("vehicle-registrations", { public: false });
+  if (bucket.error && !/already exists/i.test(bucket.error.message || "")) {
+    fail("Create local vehicle registration bucket", bucket.error);
+  }
+
   const ownerClient = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
