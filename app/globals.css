@@ -463,3 +463,34 @@ button, a { -webkit-tap-highlight-color: transparent; }
  .fleet-panel-head{align-items:flex-start}
  .fleet-page-actions{width:100%}
 }
+
+
+/* Keep grouped fleet navigation on one horizontally scrollable row on phones. */
+@media (max-width: 700px) {
+  .drivers-header-actions {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    justify-content: flex-start;
+  }
+  .drivers-header-actions > .fleet-nav-groups {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    width: max-content;
+    min-width: max-content;
+  }
+  .drivers-header-actions .fleet-nav-group {
+    flex: 0 0 auto;
+  }
+  .drivers-header-actions > .logout-btn {
+    flex: 0 0 auto;
+    width: max-content;
+    white-space: nowrap;
+  }
+}
