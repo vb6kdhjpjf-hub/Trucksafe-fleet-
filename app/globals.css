@@ -466,6 +466,17 @@ button, a { -webkit-tap-highlight-color: transparent; }
 
 
 /* Keep grouped fleet navigation on one horizontally scrollable row on phones. */
+  .drivers-header-actions > .fleet-nav-groups {
+    flex: 0 0 auto;
+  }
+  .drivers-header-actions .fleet-nav-group > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+    white-space: nowrap;
+  }
+
 @media (max-width: 700px) {
   .drivers-header-actions {
     display: flex;
