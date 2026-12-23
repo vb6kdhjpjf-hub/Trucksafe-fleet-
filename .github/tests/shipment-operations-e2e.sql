@@ -8,6 +8,7 @@ begin;
 \ir ../../supabase/migrations/20261130190000_add_audited_shipment_vehicle_reassignment.sql
 \ir ../../supabase/migrations/20261207091847_serialize_delivery_note_adjustments.sql
 \ir ../../supabase/migrations/20261207091907_persist_delivery_gps_fix_metadata.sql
+\ir ../../supabase/migrations/20261217115754_require_active_membership_for_delivery_proof.sql
 -- Schema is provisioned by the dedicated Test-only migration rollout; this file is rollback-only behavior coverage.
 create temporary table shipment_test_results(scenario text primary key,outcome text not null) on commit drop;
 create temporary table shipment_test_fixture(fleet_id uuid,shipment_id uuid,stop_id uuid,owner_id uuid,driver_user_id uuid,driver_id uuid,vehicle_id uuid) on commit drop;
@@ -612,6 +613,7 @@ on conflict(fleet_id,user_id) do update set role='driver';
 do $delivery_document_test$
 declare
  f record; result jsonb; note_id uuid; note_number text; snapshot jsonb; adjustment_id uuid; rejected boolean; msg text;
+ deleted_memberships integer;
  missing_meta_shipment_id uuid; missing_meta_stop_id uuid; missing_meta_stop_line_id uuid; missing_meta_result jsonb;
 begin
  select * into f from pg_temp.shipment_test_fixture;
@@ -624,6 +626,35 @@ begin
  exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%authorized manager%'; end;
  if not rejected then raise exception 'Assigned driver was allowed to bypass recipient signature'; end if;
  insert into pg_temp.shipment_test_results values('driver cannot issue a delivery note without signature or manager exception','PASS');
+
+ -- A removed driver membership must revoke delivery-proof RPC access immediately,
+ -- even while the driver row and shipment assignment still exist.
+ delete from public.fleet_members
+ where fleet_id=f.fleet_id and user_id=f.driver_user_id;
+ get diagnostics deleted_memberships = row_count;
+ if deleted_memberships<>1 then
+  raise exception 'Expected to remove exactly one driver membership, removed %',deleted_memberships;
+ end if;
+ if private.is_fleet_member(f.fleet_id) then
+  raise exception 'Fleet membership helper still reports access after the driver membership row was removed';
+ end if;
+ rejected:=false;
+ begin
+  perform public.complete_delivery_document(f.fleet_id,f.shipment_id,f.stop_id,
+   '13000000-0000-4000-8000-000000000007'::uuid,null,null,'{}'::text[],null,null,null,
+   'signature missing',10,8,1);
+ exception when others then
+  get stacked diagnostics msg=message_text;
+  rejected:=msg ilike '%Only an active fleet member may record delivery proof%';
+ end;
+ if not rejected then
+  raise exception 'A driver removed from fleet membership reached delivery-proof validation; actual RPC error: %',coalesce(msg,'no exception');
+ end if;
+ insert into pg_temp.shipment_test_results
+ values('delivery-proof RPC denies an assigned driver immediately after membership removal','PASS');
+ insert into public.fleet_members(fleet_id,user_id,role)
+ values(f.fleet_id,f.driver_user_id,'driver')
+ on conflict(fleet_id,user_id) do update set role='driver';
 
  perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
  perform public.update_delivery_note_settings(f.fleet_id,'חברת בדיקה בע״מ','515000000','אזור תעשייה צפון','04-0000000','ops@example.invalid','TN');

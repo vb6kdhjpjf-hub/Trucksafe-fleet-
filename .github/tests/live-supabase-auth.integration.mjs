@@ -16,10 +16,10 @@ import {
 const TEST_PROJECT_REF = "yxxrgblpqzhnnyojbwcr";
 const PAGE_SIZE = 1000;
 
-// A prior failed Test-only CI run created one immutable delivery proof without
-// an accompanying delivery note. Its BEFORE DELETE trigger intentionally
-// blocks fleet cascades, so preserve this exact marked fixture as an audit
-// artifact rather than disabling immutability or deleting referenced files.
+// Prior failed Test-only CI runs left two exact immutable artifacts: one
+// delivery proof and one customer-created audit event. Their retention rules
+// intentionally block fleet cascades, so preserve only these allowlisted
+// fixtures rather than disabling immutability or deleting audit evidence.
 const RETAINED_LEGACY_PROOF_FIXTURE = Object.freeze({
   runId: "cd14e032-4945-4f3e-8850-2611f3e272cc",
   fleetId: "e773391e-bf75-47d1-b487-bdf2c89151ee",
@@ -33,6 +33,19 @@ const RETAINED_LEGACY_PROOF_FIXTURE = Object.freeze({
   eventKey: "d142d489-86c7-492b-86d5-67a210a72179",
   signaturePath: "e773391e-bf75-47d1-b487-bdf2c89151ee/cf140548-399d-489f-a3bf-7867a66acdf1/a4f3ae70-0cd0-44cd-837d-ebd4f763f542/cd14e032-4945-4f3e-8850-2611f3e272cc-signature.png",
   photoPath: "e773391e-bf75-47d1-b487-bdf2c89151ee/cf140548-399d-489f-a3bf-7867a66acdf1/a4f3ae70-0cd0-44cd-837d-ebd4f763f542/cd14e032-4945-4f3e-8850-2611f3e272cc-photo.png"
+});
+// A failed customer-master browser fixture wrote an immutable customer_created
+// audit event. Preserve this exact fleet/customer as an audit artifact; future
+// browser fixtures use a service-role-only customer row with explicit cleanup.
+const RETAINED_CUSTOMER_AUDIT_FIXTURE = Object.freeze({
+  runId: "6bb38fd2-3df7-4654-bcdc-e35f2e7be2d3",
+  fleetId: "c36cb952-008e-40fa-b6b5-7d39e3ed8c7b",
+  fleetName: "TRUCKSAFE_CI_FIXTURE_6bb38fd2-3df7-4654-bcdc-e35f2e7be2d3",
+  ownerUserId: "25209c5b-51bf-43df-9f33-2ccd3dfa50e5",
+  customerId: "ebcb8376-a33a-44c3-aecd-be9d2ebe16b6",
+  customerCode: "CI-BROWSER-6bb38fd2-3df",
+  customerName: "Synthetic delivery-proof customer",
+  auditEventId: 153
 });
 const RETAINED_LEGACY_FIXTURE_ROLES = [
   "ambiguous", "dispatcher", "driver", "fleet_manager", "owner", "safety_manager", "unassigned"
@@ -73,88 +86,116 @@ async function listMarkedFixtureUsers(admin) {
   return matches;
 }
 
-async function identifyRetainedLegacyProofFixture(admin, users) {
-  const suffix = `-${RETAINED_LEGACY_PROOF_FIXTURE.runId}@example.com`;
-  const retainedUsers = users.filter(user => typeof user.email === "string" && user.email.endsWith(suffix));
-  if (retainedUsers.length === 0) return [];
-  const expectedEmails = new Set(RETAINED_LEGACY_FIXTURE_ROLES.map(
-    role => `trucksafe-ci-${role}${suffix}`
-  ));
-  // The first cleanup attempt may see all seven historical fixture users;
-  // after a partial or successful cleanup, only the owner and driver remain.
-  // Any in-between subset is also safe, provided every identity is allowlisted.
-  if (retainedUsers.length < 2 || retainedUsers.length > expectedEmails.size ||
-      retainedUsers.some(user => !expectedEmails.has(user.email) ||
-        user.app_metadata?.trucksafe_ci_fixture !== FIXTURE_MARKER)) {
-    throw new Error("Refusing to preserve a legacy Test fixture: its exact Auth identities do not match the approved immutable-proof marker.");
-  }
-  const owner = retainedUsers.find(user => user.email === `trucksafe-ci-owner${suffix}`);
-  const driver = retainedUsers.find(user => user.email === `trucksafe-ci-driver${suffix}`);
-  if (owner?.id !== RETAINED_LEGACY_PROOF_FIXTURE.ownerUserId ||
-      driver?.id !== RETAINED_LEGACY_PROOF_FIXTURE.driverUserId) {
-    throw new Error("Refusing to preserve a legacy Test fixture: owner or driver identity changed.");
+async function identifyRetainedImmutableTestFixtures(admin, users) {
+  const retainedUserIds = [];
+
+  const legacySuffix = `-${RETAINED_LEGACY_PROOF_FIXTURE.runId}@example.com`;
+  const legacyUsers = users.filter(user => typeof user.email === "string" && user.email.endsWith(legacySuffix));
+  if (legacyUsers.length > 0) {
+    const expectedEmails = new Set(RETAINED_LEGACY_FIXTURE_ROLES.map(
+      role => `trucksafe-ci-${role}${legacySuffix}`
+    ));
+    if (legacyUsers.length < 2 || legacyUsers.length > expectedEmails.size ||
+        legacyUsers.some(user => !expectedEmails.has(user.email) ||
+          user.app_metadata?.trucksafe_ci_fixture !== FIXTURE_MARKER)) {
+      throw new Error("Refusing to preserve a legacy Test fixture: its exact Auth identities do not match the approved immutable-proof marker.");
+    }
+    const owner = legacyUsers.find(user => user.email === `trucksafe-ci-owner${legacySuffix}`);
+    const driver = legacyUsers.find(user => user.email === `trucksafe-ci-driver${legacySuffix}`);
+    if (owner?.id !== RETAINED_LEGACY_PROOF_FIXTURE.ownerUserId ||
+        driver?.id !== RETAINED_LEGACY_PROOF_FIXTURE.driverUserId) {
+      throw new Error("Refusing to preserve a legacy Test fixture: owner or driver identity changed.");
+    }
+
+    const { data: fleet, error: fleetError } = await admin
+      .from("fleets").select("id,name,owner_user_id")
+      .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.fleetId).maybeSingle();
+    if (fleetError || !fleet ||
+        fleet.name !== RETAINED_LEGACY_PROOF_FIXTURE.fleetName ||
+        fleet.owner_user_id !== owner.id) {
+      throw new Error("Refusing to preserve a legacy Test fixture: the exact marked fleet does not match.");
+    }
+
+    const { data: proof, error: proofError } = await admin
+      .from("delivery_proofs")
+      .select("id,fleet_id,shipment_id,stop_id,event_key,proof_status,performed_by,signature_object_path,photo_object_paths")
+      .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.proofId).maybeSingle();
+    if (proofError || !proof ||
+        proof.fleet_id !== fleet.id ||
+        proof.shipment_id !== RETAINED_LEGACY_PROOF_FIXTURE.shipmentId ||
+        proof.stop_id !== RETAINED_LEGACY_PROOF_FIXTURE.stopId ||
+        proof.event_key !== RETAINED_LEGACY_PROOF_FIXTURE.eventKey ||
+        proof.proof_status !== "signed" ||
+        proof.performed_by !== driver.id ||
+        proof.signature_object_path !== RETAINED_LEGACY_PROOF_FIXTURE.signaturePath ||
+        JSON.stringify(proof.photo_object_paths) !== JSON.stringify([RETAINED_LEGACY_PROOF_FIXTURE.photoPath])) {
+      throw new Error("Refusing to preserve a legacy Test fixture: immutable delivery-proof evidence does not match the exact allowlist.");
+    }
+
+    const { data: driverRow, error: driverError } = await admin
+      .from("drivers").select("id,user_id")
+      .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.driverId)
+      .eq("fleet_id", fleet.id).maybeSingle();
+    if (driverError || !driverRow || driverRow.user_id !== driver.id) {
+      throw new Error("Refusing to preserve a legacy Test fixture: the marked proof performer no longer matches its driver record.");
+    }
+
+    const { data: shipment, error: shipmentError } = await admin
+      .from("shipments").select("id,fleet_id,assigned_driver_id")
+      .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.shipmentId).maybeSingle();
+    if (shipmentError || !shipment ||
+        shipment.fleet_id !== fleet.id ||
+        shipment.assigned_driver_id !== RETAINED_LEGACY_PROOF_FIXTURE.driverId) {
+      throw new Error("Refusing to preserve a legacy Test fixture: its shipment/driver relationship changed.");
+    }
+
+    const { data: notes, error: notesError } = await admin
+      .from("delivery_notes").select("id").eq("fleet_id", fleet.id);
+    if (notesError || notes?.length) {
+      throw new Error("Refusing to preserve a legacy Test fixture: unexpected immutable delivery notes were found.");
+    }
+    retainedUserIds.push(owner.id, driver.id);
   }
 
-  const { data: fleet, error: fleetError } = await admin
-    .from("fleets")
-    .select("id,name,owner_user_id")
-    .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.fleetId)
-    .maybeSingle();
-  if (fleetError || !fleet ||
-      fleet.name !== RETAINED_LEGACY_PROOF_FIXTURE.fleetName ||
-      fleet.owner_user_id !== owner.id) {
-    throw new Error("Refusing to preserve a legacy Test fixture: the exact marked fleet does not match.");
+  const customerSuffix = `-${RETAINED_CUSTOMER_AUDIT_FIXTURE.runId}@example.com`;
+  const customerOwner = users.find(user => user.email === `trucksafe-ci-owner${customerSuffix}`);
+  if (customerOwner) {
+    if (customerOwner.id !== RETAINED_CUSTOMER_AUDIT_FIXTURE.ownerUserId ||
+        customerOwner.app_metadata?.trucksafe_ci_fixture !== FIXTURE_MARKER) {
+      throw new Error("Refusing to preserve the customer-audit Test fixture: its exact owner identity changed.");
+    }
+    const { data: fleet, error: fleetError } = await admin
+      .from("fleets").select("id,name,owner_user_id")
+      .eq("id", RETAINED_CUSTOMER_AUDIT_FIXTURE.fleetId).maybeSingle();
+    if (fleetError || !fleet ||
+        fleet.name !== RETAINED_CUSTOMER_AUDIT_FIXTURE.fleetName ||
+        fleet.owner_user_id !== customerOwner.id) {
+      throw new Error("Refusing to preserve the customer-audit Test fixture: its exact marked fleet does not match.");
+    }
+    const { data: customer, error: customerError } = await admin
+      .from("customers").select("id,fleet_id,customer_code,display_name,created_by")
+      .eq("id", RETAINED_CUSTOMER_AUDIT_FIXTURE.customerId).maybeSingle();
+    if (customerError || !customer ||
+        customer.fleet_id !== fleet.id ||
+        customer.customer_code !== RETAINED_CUSTOMER_AUDIT_FIXTURE.customerCode ||
+        customer.display_name !== RETAINED_CUSTOMER_AUDIT_FIXTURE.customerName ||
+        customer.created_by !== customerOwner.id) {
+      throw new Error("Refusing to preserve the customer-audit Test fixture: the exact customer record does not match.");
+    }
+    const { data: audit, error: auditError } = await admin
+      .from("customer_audit_events").select("id,fleet_id,customer_id,event_type,actor_id")
+      .eq("id", RETAINED_CUSTOMER_AUDIT_FIXTURE.auditEventId).maybeSingle();
+    if (auditError || !audit ||
+        audit.fleet_id !== fleet.id ||
+        audit.customer_id !== customer.id ||
+        audit.event_type !== "customer_created" ||
+        audit.actor_id !== customerOwner.id) {
+      throw new Error("Refusing to preserve the customer-audit Test fixture: the exact immutable audit event does not match.");
+    }
+    retainedUserIds.push(customerOwner.id);
   }
 
-  const { data: proof, error: proofError } = await admin
-    .from("delivery_proofs")
-    .select("id,fleet_id,shipment_id,stop_id,event_key,proof_status,performed_by,signature_object_path,photo_object_paths")
-    .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.proofId)
-    .maybeSingle();
-  if (proofError || !proof ||
-      proof.fleet_id !== fleet.id ||
-      proof.shipment_id !== RETAINED_LEGACY_PROOF_FIXTURE.shipmentId ||
-      proof.stop_id !== RETAINED_LEGACY_PROOF_FIXTURE.stopId ||
-      proof.event_key !== RETAINED_LEGACY_PROOF_FIXTURE.eventKey ||
-      proof.proof_status !== "signed" ||
-      proof.performed_by !== driver.id ||
-      proof.signature_object_path !== RETAINED_LEGACY_PROOF_FIXTURE.signaturePath ||
-      JSON.stringify(proof.photo_object_paths) !== JSON.stringify([RETAINED_LEGACY_PROOF_FIXTURE.photoPath])) {
-    throw new Error("Refusing to preserve a legacy Test fixture: immutable delivery-proof evidence does not match the exact allowlist.");
-  }
-
-  const { data: driverRow, error: driverError } = await admin
-    .from("drivers")
-    .select("id,user_id")
-    .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.driverId)
-    .eq("fleet_id", fleet.id)
-    .maybeSingle();
-  if (driverError || !driverRow || driverRow.user_id !== driver.id) {
-    throw new Error("Refusing to preserve a legacy Test fixture: the marked proof performer no longer matches its driver record.");
-  }
-
-  const { data: shipment, error: shipmentError } = await admin
-    .from("shipments")
-    .select("id,fleet_id,assigned_driver_id")
-    .eq("id", RETAINED_LEGACY_PROOF_FIXTURE.shipmentId)
-    .maybeSingle();
-  if (shipmentError || !shipment ||
-      shipment.fleet_id !== fleet.id ||
-      shipment.assigned_driver_id !== RETAINED_LEGACY_PROOF_FIXTURE.driverId) {
-    throw new Error("Refusing to preserve a legacy Test fixture: its shipment/driver relationship changed.");
-  }
-
-  const { data: notes, error: notesError } = await admin
-    .from("delivery_notes")
-    .select("id")
-    .eq("fleet_id", fleet.id);
-  if (notesError || notes?.length) {
-    throw new Error("Refusing to preserve a legacy Test fixture: unexpected immutable delivery notes were found.");
-  }
-
-  // Only the owner and assigned driver are required to preserve and exercise
-  // the immutable proof. Any other allowlisted legacy accounts are removed.
-  return [owner.id, driver.id];
+  return [...new Set(retainedUserIds)];
 }
 async function removeOwnedFixtureFleets(admin, users, retainedUserIds = new Set()) {
   for (const user of users) {
@@ -173,10 +214,51 @@ async function removeOwnedFixtureFleets(admin, users, retainedUserIds = new Set(
           retainedUserIds.has(RETAINED_LEGACY_PROOF_FIXTURE.ownerUserId)) {
         if (user.id !== RETAINED_LEGACY_PROOF_FIXTURE.ownerUserId ||
             fleet.name !== RETAINED_LEGACY_PROOF_FIXTURE.fleetName) {
-          throw new Error("Refusing cleanup: retained immutable fixture fleet ownership unexpectedly changed.");
+          throw new Error("Refusing cleanup: retained immutable delivery-proof fixture ownership unexpectedly changed.");
         }
         continue;
       }
+      if (fleet.id === RETAINED_CUSTOMER_AUDIT_FIXTURE.fleetId &&
+          retainedUserIds.has(RETAINED_CUSTOMER_AUDIT_FIXTURE.ownerUserId)) {
+        if (user.id !== RETAINED_CUSTOMER_AUDIT_FIXTURE.ownerUserId ||
+            fleet.name !== RETAINED_CUSTOMER_AUDIT_FIXTURE.fleetName) {
+          throw new Error("Refusing cleanup: retained immutable customer-audit fixture ownership unexpectedly changed.");
+        }
+        continue;
+      }
+
+      // Disposable browser-form customers are inserted by the service-role test
+      // setup without an audit event and are removed explicitly before fleet
+      // deletion. Never delete a customer that has immutable audit history.
+      const { data: disposableCustomers, error: customerListError } = await admin
+        .from("customers")
+        .select("id")
+        .eq("fleet_id", fleet.id)
+        .like("customer_code", "CI-LIVE-AUTH-%")
+        .eq("notes", "Disposable live Auth browser fixture");
+      if (customerListError) {
+        throw new Error("Unable to identify exact disposable live Auth customer fixtures.");
+      }
+      for (const customer of (disposableCustomers ?? [])) {
+        const { data: auditRows, error: auditListError } = await admin
+          .from("customer_audit_events")
+          .select("id")
+          .eq("fleet_id", fleet.id)
+          .eq("customer_id", customer.id);
+        if (auditListError || auditRows?.length) {
+          throw new Error("Refusing cleanup of a customer with immutable audit events; its exact Test fleet must be retained.");
+        }
+        const { data: deletedCustomer, error: customerDeleteError } = await admin
+          .from("customers")
+          .delete()
+          .eq("fleet_id", fleet.id)
+          .eq("id", customer.id)
+          .select("id");
+        if (customerDeleteError || deletedCustomer?.length !== 1) {
+          throw new Error("Unable to delete the exact disposable live Auth customer fixture.");
+        }
+      }
+
       const { data: deleted, error: deleteError } = await admin
         .from("fleets")
         .delete()
@@ -207,8 +289,9 @@ async function removeOwnedFixtureFleets(admin, users, retainedUserIds = new Set(
 }
 
 async function cleanupMarkedFixtureUsers(admin) {
-  // One exact, previously verified orphan from a failed Test-only run. Its
-  // fleet was left behind because it contains an immutable delivery proof.
+  // One exact, previously verified orphaned Storage object from a failed
+  // Test-only run. Immutable proof and customer-audit fleets are allowlisted
+  // separately below and are never force-deleted.
   const { error: legacyOrphanError } = await admin.storage.from("incident-photos").remove([
     "3d9dd6dd-c0ad-48cd-a5fe-fb04319dd33c/incidents/53138cdb-4170-4857-97f4-d2cb0785a654.jpg"
   ]);
@@ -216,7 +299,7 @@ async function cleanupMarkedFixtureUsers(admin) {
     throw new Error("Unable to remove the exact verified orphaned Test incident-photo object.");
   }
   const users = await listMarkedFixtureUsers(admin);
-  const retainedUsers = await identifyRetainedLegacyProofFixture(admin, users);
+  const retainedUsers = await identifyRetainedImmutableTestFixtures(admin, users);
   const retainedUserIds = new Set(retainedUsers);
   await removeOwnedFixtureFleets(admin, users, retainedUserIds);
   for (const user of users) {
@@ -259,7 +342,7 @@ async function cleanupMarkedFixtureUsers(admin) {
     throw new Error("Post-cleanup assertion failed: unexpected marked disposable Test Auth users remain.");
   }
   if (retainedUserIds.size) {
-    process.stdout.write("Retained the exact legacy Test fleet and its two required Auth identities (owner and assigned driver); all other marked fixtures were cleaned.\\n");
+    process.stdout.write("Retained only the exact allowlisted immutable Test fixtures (delivery-proof owner/driver and customer-audit owner); all other marked fixtures were cleaned.\\n");
   }
   return users.length - retainedUserIds.size;
 }
@@ -281,11 +364,21 @@ async function createFixtureUser(admin, email, password) {
   return data.user;
 }
 
+async function waitForTestTurnstileToken(page, role) {
+  await page.waitForFunction(() => {
+    const field = document.querySelector('[name="cf-turnstile-response"]');
+    return field && field.value === "XXXX.DUMMY.TOKEN.XXXX";
+  }, null, { timeout: 20000 }).catch(() => {
+    throw new Error(role + " browser did not receive the expected Cloudflare Turnstile test token.");
+  });
+}
+
 async function signInFixtureUser(url, anonKey, user, password) {
   const client = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
-  const { data, error } = await client.auth.signInWithPassword({ email: user.email, password });
+  // Cloudflare's documented always-pass Turnstile test token; this runner targets only the isolated Test Auth project.
+  const { data, error } = await client.auth.signInWithPassword({ email: user.email, password, options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" } });
   if (error || !data?.session?.access_token) {
     throw new Error("Disposable Test user could not obtain a signed Supabase Auth session.");
   }
@@ -605,6 +698,8 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
       const payload = route.request().postDataJSON();
       assert.equal(String(payload?.email || "").toLowerCase(), email.toLowerCase(),
         "The recovery request must use the entered account email.");
+      assert.ok(JSON.stringify(payload).includes("XXXX.DUMMY.TOKEN.XXXX"),
+        "The password-recovery request must include the fresh Turnstile test token.");
       recoveryRequests += 1;
       await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     });
@@ -612,6 +707,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     const emailInput = requestPage.getByLabel("כתובת אימייל");
     await emailInput.waitFor({ state: "visible", timeout: 20000 });
     await emailInput.fill(email);
+    await waitForTestTurnstileToken(requestPage, "Password recovery");
     await requestPage.getByRole("button", { name: /שכחתי סיסמה/ }).click();
     await requestPage.getByText(/נשלח אליה קישור לאיפוס סיסמה/).waitFor({ state: "visible", timeout: 10000 });
     assert.equal(recoveryRequests, 1, "The UI must issue exactly one password-recovery request.");
@@ -696,6 +792,7 @@ async function assertPasswordRecoveryBrowserFlow({ admin, baseUrl, email }) {
     await loginPage.getByLabel("כתובת אימייל").waitFor({ state: "visible", timeout: 20000 });
     await loginPage.getByLabel("כתובת אימייל").fill(email);
     await loginPage.getByLabel("סיסמה", { exact: true }).fill(newPassword);
+    await waitForTestTurnstileToken(loginPage, "Recovered-password sign-in");
     const loginDiagnostics = [];
     loginPage.on("pageerror", error => loginDiagnostics.push("pageerror: " + error.message));
     loginPage.on("console", message => {
@@ -789,7 +886,29 @@ async function assertBrowserWorkspaceAccess({
       });
       await emailInput.fill(fixture.user.email);
       await passwordInput.fill(fixture.password);
+      await waitForTestTurnstileToken(page, role);
       await page.locator('form.auth-form button[type="submit"]').click();
+      // Supabase Auth is asynchronous; do not navigate away while the token
+      // exchange and fleet/workspace resolution are still in flight.
+      try {
+        await page.waitForFunction(() => {
+          const fleetHome = document.querySelector(".fleet-home");
+          const emptyWorkspace = Array.from(document.querySelectorAll("h2"))
+            .some(heading => ["לא נמצא ארגון בחשבון", "לא ניצור ארגון כפול"]
+              .includes((heading.textContent || "").trim()));
+          return Boolean(fleetHome || emptyWorkspace);
+        }, { timeout: 30000 });
+      } catch (error) {
+        const snapshot = await page.evaluate(() => ({
+          url: location.href,
+          body: (document.body?.innerText || "").slice(0, 1800),
+          authFormVisible: Boolean(document.querySelector("form.auth-form")),
+          fleetHomeVisible: Boolean(document.querySelector(".fleet-home"))
+        }));
+        throw new Error(role + " login did not reach an authenticated/workspace state: " +
+          JSON.stringify(snapshot) + " | Browser diagnostics: " +
+          browserDiagnostics.slice(-25).join(" || ") + " | " + error.message);
+      }
       return { context, page };
     }
 
@@ -797,27 +916,29 @@ async function assertBrowserWorkspaceAccess({
     // customer, cargo and delivery stop in Chromium, not only via PostgREST.
     const ownerBrowser = await loginFixture(owner, "owner");
     const ownerPage = ownerBrowser.page;
-    const shipmentLink = ownerPage.getByRole("link", { name: /משלוחים ותעודות/ });
-    await shipmentLink.waitFor({ state: "visible", timeout: 30000 }).catch(async error => {
-      const diagnostics = await ownerPage.evaluate(() => ({
-        url: location.href,
-        title: document.title,
-        readyState: document.readyState,
-        body: (document.body?.innerText || "").slice(0, 2200),
-        forms: Array.from(document.forms).map(form => form.className),
-        authStorageKeys: Object.keys(localStorage).filter(key => key.includes("auth-token"))
-      }));
-      throw new Error("Owner fleet workspace did not appear after sign-in. Browser state: " +
-        JSON.stringify(diagnostics) + " | Page errors: " + pageErrors.slice(-12).join(" || ") +
-        " | Browser diagnostics: " + browserDiagnostics.slice(-30).join(" || ") +
-        " | Requests: " + requestUrls.slice(-30).join(" || ") +
-        " | Original error: " + error.message);
-    });
-    await shipmentLink.click();
+    // Navigate directly to the authenticated shipment route. The current
+    // dashboard uses a compact Hebrew "עבודה" nav item rather than a
+    // dedicated "משלוחים ותעודות" anchor; route-level access is what this
+    // integration is intended to verify.
+    await ownerPage.goto(new URL("/shipments", ownerPage.url()).toString(), { waitUntil: "domcontentloaded" });
     await ownerPage.getByRole("heading", { name: "משלוחים ותעודות משלוח", level: 2 })
       .waitFor({ state: "visible", timeout: 30000 });
-    await ownerPage.getByText(shipmentCustomerName, { exact: true })
-      .waitFor({ state: "visible", timeout: 30000 });
+    try {
+      await ownerPage.getByText(shipmentCustomerName, { exact: true })
+        .waitFor({ state: "visible", timeout: 15000 });
+    } catch (error) {
+      const shipmentScreenDiagnostics = await ownerPage.evaluate(() => ({
+        url: location.href,
+        body: (document.body?.innerText || "").slice(0, 5000),
+        shipmentCards: Array.from(document.querySelectorAll(".shipment-card")).map(card => card.innerText.slice(0, 1200)),
+        headings: Array.from(document.querySelectorAll("h1,h2,h3")).map(node => node.innerText).slice(0, 30)
+      }));
+      throw new Error("Owner shipment-list visibility failed for synthetic fixture. Screen: " +
+        JSON.stringify(shipmentScreenDiagnostics) +
+        " | Browser diagnostics: " + browserDiagnostics.slice(-30).join(" || ") +
+        " | Requests: " + requestUrls.slice(-40).join(" || ") +
+        " | Original wait: " + error.message);
+    }
     await ownerPage.getByText(shipmentItemName, { exact: true }).first()
       .waitFor({ state: "visible", timeout: 30000 });
     await ownerPage.locator(".shipment-stop-title b")
@@ -854,7 +975,7 @@ async function assertBrowserWorkspaceAccess({
 
     // Keyboard navigation should follow the visible form order, and native
     // required-field validation must block an empty submission.
-    const customerField = createForm.getByLabel("שם לקוח / נקודת אספקה");
+    const customerField = createForm.locator("label").filter({ hasText: /^לקוח/ }).locator("select");
     const customerReferenceField = createForm.getByLabel("מספר הזמנת לקוח");
     await customerField.focus();
     await ownerPage.keyboard.press("Tab");
@@ -862,19 +983,19 @@ async function assertBrowserWorkspaceAccess({
       "Shipment form keyboard focus must advance to the next logical field.");
     const createShipmentRpcRequests = [];
     ownerPage.on("request", request => {
-      if (request.url().includes("/rest/v1/rpc/create_shipment")) {
+      if (request.url().includes("/rest/v1/rpc/create_shipment_for_customer")) {
         createShipmentRpcRequests.push(request.url());
       }
     });
     await createForm.getByRole("button", { name: "שמירת משלוח" }).click();
     assert.equal(await customerField.evaluate(el => el.validity.valid), false,
-      "Customer name is required before a shipment can be submitted.");
+      "An active customer must be selected before a shipment can be submitted.");
     assert.ok(await customerField.evaluate(el => Boolean(el.validationMessage)),
       "The browser must expose a native validation message for the required customer field.");
     assert.equal(createShipmentRpcRequests.length, 0,
       "An empty shipment form must be rejected before the create_shipment RPC.");
 
-    await customerField.fill("CI validation-only shipment");
+    await customerField.selectOption({ label: shipmentCustomerName });
     await createForm.getByLabel("תיאור פריט").fill("CI validation-only cargo");
     await createForm.getByLabel("כמות כוללת").fill("10");
     await createForm.getByLabel("כתובת / נקודת פריקה").fill("CI validation-only stop");
@@ -892,9 +1013,9 @@ async function assertBrowserWorkspaceAccess({
     // not exposed to a driver role.
     const driverBrowser = await loginFixture(driver, "driver");
     const driverPage = driverBrowser.page;
-    const driverShipmentLink = driverPage.getByRole("link", { name: /משלוחים ותעודות|המשלוחים שלי/ });
-    await driverShipmentLink.waitFor({ state: "visible", timeout: 30000 });
-    await driverShipmentLink.click();
+    // Verify the driver's authorized shipment route directly; navigation
+    // labels are responsive and differ between desktop and compact layouts.
+    await driverPage.goto(new URL("/shipments", driverPage.url()).toString(), { waitUntil: "domcontentloaded" });
     await driverPage.getByRole("heading", { name: "משלוחים ותעודות משלוח", level: 2 })
       .waitFor({ state: "visible", timeout: 30000 });
     await driverPage.getByText(shipmentCustomerName, { exact: true })
@@ -1473,6 +1594,9 @@ async function assertBrowserWorkspaceAccess({
       await addMaintenanceButton.click();
       const maintenanceForm = ownerPage.locator("form.form-card");
       await maintenanceForm.waitFor({ state: "visible", timeout: 10000 });
+      // The financial amount field is intentionally conditional on an explicit
+      // financial classification; select one before asserting its validation.
+      await maintenanceForm.getByLabel("סוג נתון כספי").selectOption("direct_repair");
       const maintenanceCost = maintenanceForm.getByLabel("עלות בש״ח");
       const maintenanceOdometer = maintenanceForm.getByLabel("קילומטראז׳ בעת הטיפול");
       await maintenanceCost.fill("-1");
@@ -2023,6 +2147,25 @@ async function main() {
     if (deliveryStopResultError) {
       throw new Error("Unable to prepare a completed Test-only delivery stop for browser proof validation: " +
         deliveryStopResultError.message);
+    }
+
+    // Use a service-role-only fixture row so cleanup can delete it before the
+    // disposable fleet is removed. The customer_created RPC writes immutable
+    // audit history by design and is covered by the rollback-only SQL suite.
+    const { data: browserCustomer, error: browserCustomerError } = await admin
+      .from("customers")
+      .insert({
+        fleet_id: createdFleet.id,
+        display_name: "Synthetic delivery-proof customer",
+        customer_code: "CI-LIVE-AUTH-" + runId.slice(0, 12),
+        notes: "Disposable live Auth browser fixture",
+        created_by: owner.user.id
+      })
+      .select("id")
+      .single();
+    if (browserCustomerError || !browserCustomer?.id) {
+      throw new Error("Unable to create the marked customer-master fixture for the live browser form: " +
+        (browserCustomerError?.message ?? "missing customer id"));
     }
 
     await assertBrowserWorkspaceAccess({

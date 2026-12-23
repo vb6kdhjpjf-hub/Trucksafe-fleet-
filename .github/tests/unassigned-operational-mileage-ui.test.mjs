@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const root=new URL("../../",import.meta.url);
+const read=async path=>readFile(new URL(path,root),"utf8");
+
+test("operational mileage page uses verified fleet workspace and manager-only RPCs",async()=>{
+ const page=await read("app/vehicle-usage/page.js");
+ assert.match(page,/resolveFleetWorkspace/);
+ assert.match(page,/\["owner","fleet_manager"\]/);
+ assert.match(page,/create_vehicle_non_distribution_usage/);
+ assert.match(page,/void_vehicle_non_distribution_usage/);
+ assert.match(page,/vehicle_unassigned_operational_costs/);
+ assert.doesNotMatch(page,/\.insert\(|\.update\(|\.upsert\(/);
+ assert.match(page,/לא שויכו ללקוחות/);
+ assert.match(page,/טווחי קילומטרים חופפים/);
+});
+
+test("dashboard exposes the non-distribution mileage ledger only in the finance area",async()=>{
+ const page=await read("app/page.js");
+ assert.match(page,/href="\/vehicle-usage"/);
+});
