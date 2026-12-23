@@ -423,7 +423,7 @@ async function main() {
       scrollWidth: element.scrollWidth,
       summaryHeight: firstSummary?.getBoundingClientRect().height ?? 0,
       logoutHeight: logout?.getBoundingClientRect().height ?? 0,
-      linkCount: element.querySelectorAll(".nav-link").length
+      linkCount: element.querySelectorAll(".fleet-nav-groups .fleet-nav-menu a[href]").length
     };
   });
   assert.equal(navMetrics.overflowX, "auto", "Mobile navigation must scroll horizontally instead of expanding the header into many rows.");
