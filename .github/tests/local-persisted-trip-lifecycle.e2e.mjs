@@ -390,7 +390,7 @@ async function main() {
 
   // Verify the fleet owner's real dashboard navigation at an iPhone-sized viewport.
   const mobileContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 320, height: 844 },
     isMobile: true,
     hasTouch: true
   });
@@ -414,22 +414,22 @@ async function main() {
   const mobileNav = mobilePage.locator(".drivers-header-actions");
   await mobileNav.waitFor({ state: "visible", timeout: 30000 });
   const navMetrics = await mobileNav.evaluate(element => {
-    const firstLink = element.querySelector(".nav-link");
+    const firstSummary = element.querySelector(".fleet-nav-group > summary");
     const logout = element.querySelector(".logout-btn");
     return {
       overflowX: getComputedStyle(element).overflowX,
       flexWrap: getComputedStyle(element).flexWrap,
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
-      linkHeight: firstLink?.getBoundingClientRect().height ?? 0,
+      summaryHeight: firstSummary?.getBoundingClientRect().height ?? 0,
       logoutHeight: logout?.getBoundingClientRect().height ?? 0,
       linkCount: element.querySelectorAll(".nav-link").length
     };
   });
   assert.equal(navMetrics.overflowX, "auto", "Mobile navigation must scroll horizontally instead of expanding the header into many rows.");
   assert.equal(navMetrics.flexWrap, "nowrap", "Mobile navigation links must remain on one horizontal row.");
-  assert.ok(navMetrics.scrollWidth > navMetrics.clientWidth, "The full navigation must be reachable by horizontal scrolling.");
-  assert.ok(navMetrics.linkHeight >= 44, "Navigation links must meet the 44px mobile touch target.");
+  assert.ok(navMetrics.scrollWidth > navMetrics.clientWidth, `The full navigation must be reachable by horizontal scrolling: ${JSON.stringify(navMetrics)}`);
+  assert.ok(navMetrics.summaryHeight >= 44, "Navigation group controls must meet the 44px mobile touch target.");
   assert.ok(navMetrics.logoutHeight >= 44, "The logout control must meet the 44px mobile touch target.");
   assert.ok(navMetrics.linkCount >= 10, "The fleet dashboard must expose its operational navigation links.");
   const scrollPositions = await mobileNav.evaluate(element => {
@@ -442,7 +442,7 @@ async function main() {
     "Mobile navigation must allow scrolling to links beyond the initial viewport.");
   await mobileContext.close();
   assert.deepEqual(pageErrors, [], "Desktop and mobile Chromium sessions must not report uncaught page errors.");
-  process.stdout.write("PASS: real Chromium trip lifecycle and 390px mobile fleet navigation; persisted trip lifecycle and 44px horizontally scrollable navigation verified.\n");
+  process.stdout.write("PASS: real Chromium trip lifecycle and 320px mobile fleet navigation; persisted trip lifecycle and 44px horizontally scrollable navigation verified.\n");
   await context.close();
 }
 
