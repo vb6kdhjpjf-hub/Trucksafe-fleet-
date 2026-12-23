@@ -48,6 +48,9 @@ async function startServer() {
     PORT: String(port),
     NEXT_PUBLIC_SUPABASE_URL: url,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
+    // Local Supabase has no production CAPTCHA provider. The browser harness
+    // supplies a deterministic Turnstile callback before the app loads.
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
     TRUCK_ROUTING_PROVIDER: "disabled",
     TRUCK_RESTRICTION_COVERAGE_APPROVED: "false",
     HERE_API_KEY: "",
@@ -158,6 +161,16 @@ async function main() {
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.turnstile = {
+      render(_container, options) {
+        queueMicrotask(() => options.callback("trucksafe-local-e2e-turnstile-token"));
+        return "trucksafe-local-e2e-widget";
+      },
+      reset() {},
+      remove() {}
+    };
+  });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
   const rpcRequests = [];
@@ -326,6 +339,16 @@ async function main() {
     hasTouch: true
   });
   const mobilePage = await mobileContext.newPage();
+  await mobilePage.addInitScript(() => {
+    window.turnstile = {
+      render(_container, options) {
+        queueMicrotask(() => options.callback("trucksafe-local-e2e-turnstile-token"));
+        return "trucksafe-local-e2e-widget";
+      },
+      reset() {},
+      remove() {}
+    };
+  });
   mobilePage.on("pageerror", error => pageErrors.push(error.message));
   const mobileResponse = await mobilePage.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
   assert.equal(mobileResponse?.status(), 200, "Mobile dashboard must return HTTP 200.");
