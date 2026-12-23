@@ -1,3 +1,34 @@
+## Superseding release-gate review — 23 December 2026
+
+This entry supersedes earlier dated verification notes where they conflict with the current candidate evidence. It is a review record, not a release approval.
+
+### Current candidate CI evidence
+
+- Candidate branch: `release/review-candidate-2026-12`
+- Reviewed commit: `d6e00b0d0439742ae14b1a872a683a23d5063866`
+- Isolated validation: [run 51391644097](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/51391644097) — all four jobs passed: local persisted trip lifecycle, application validation/build, rollback-only database integration, and signed Auth/HTTP integration.
+- Local migration replay: [run 51391644213](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/51391644213) — passed against a disposable local Supabase stack.
+- The latest test-only correction updates the mobile navigation E2E selector to count actual links inside grouped navigation menus. It does not change application authorization or production data.
+
+### Repository and release governance
+
+- PR #30 was merged on 23 December 2026 into `release/review-candidate-2026-12`, consistent with the specifically authorized target. This does not authorize a merge to `main` or a deployment.
+- PR #29 remains an open Draft whose base is `feat/ptv-safe-integration-v1`; it is not a release approval and must not be treated as permission to merge or deploy.
+- The candidate branch is currently reported by GitHub as unprotected. This is a governance gap to resolve before any release promotion. Do not weaken `main` protections or change branch rules without an explicit, reviewed policy decision.
+- No merge to `main`, deployment, hosted Test migration, or Production mutation is authorized by this verification.
+
+### Outstanding release blockers
+
+1. Physical iPhone/Safari acceptance remains outstanding, including explicit GPS permission, tracking start/stop, sign-out, cross-user isolation, stale-location display, and network recovery. Use only synthetic Test records and an explicitly approved HTTPS Preview.
+2. Truck routing remains disabled. The authoritative Israeli restriction-data coverage/licensing/freshness gate and independent routing-safety approval are not satisfied. A provider route is not proof of legal or physical truck-route safety.
+3. The current trip-start RPC is not atomically bound to a route assessment. Do not describe the product as guaranteeing bridge, height, weight, axle-load, or time-window clearance.
+4. Production migration history has provenance/version drift. Do not replay the repository migration directory, reset Production, copy Test migration-history rows, or run `supabase db push`. A separate evidence-based, reviewed migration plan and rollback strategy are required.
+5. Release promotion requires a separate explicit approval after the above gates, branch ancestry, required checks, secrets, and deployment target have been independently reviewed.
+
+**Current disposition: engineering candidate validated in isolated CI; not approved for Production release or operational truck routing.**
+
+---
+
 ## Superseding review-branch evidence — 6 December 2026
 
 PR [#29](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/pull/29) remains open, mergeable, and Draft. Its latest head `18112a4f54c6ce172abd10e7cc3f92ae809f899c` passed all three jobs in [CI run 47675821116](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47675821116): application validation/build, rollback-only Test database integration, and trusted-candidate signed Auth integration. Local migration replay [47668886401](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/47668886401) validated the same application/migration candidate before subsequent workflow-security-only changes (73 migrations, disposable local Supabase and persisted Chromium trip lifecycle). The latest head also tightens Test-secret exposure to the exact trusted same-repository candidate PR and tests that gate. No deployment, hosted Test schema migration, or Production change occurred. Routing remains disabled; physical iPhone/GPS/offline, authoritative restriction-data and Production migration gates remain open.
