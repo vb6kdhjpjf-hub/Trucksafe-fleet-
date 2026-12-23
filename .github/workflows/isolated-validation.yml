@@ -129,6 +129,2112 @@ jobs:
           test -n "$db_container"
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
           docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            CREATE POLICY vehicle_registrations_manager_read
+            ON storage.objects FOR SELECT TO authenticated
+            USING (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+, "", sql)
+          sql = re.sub(r'(?im)^ALTER SCHEMA\\s+(?:"public"|public)\\s+OWNER TO\\s+[^;]+;\\s*
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+, "", sql)
+          path.write_text(sql)
+          PY
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            CREATE POLICY vehicle_registrations_manager_upload
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+, "", sql)
+          sql = re.sub(r'(?im)^ALTER SCHEMA\\s+(?:"public"|public)\\s+OWNER TO\\s+[^;]+;\\s*
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+, "", sql)
+          path.write_text(sql)
+          PY
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            CREATE POLICY vehicle_registrations_manager_upload
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND CASE
+                WHEN (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                 AND (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+      - name: Export local-only Supabase connection values
+        shell: bash
+        run: |
+          set +x
+          eval "$(npx supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          test -n "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+            printf 'LOCAL_SUPABASE_SERVICE_ROLE_KEY=%s\n' "$LOCAL_SUPABASE_SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Install ephemeral Chromium browser test runtime
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build application against disposable local Supabase
+        shell: bash
+        run: |
+          set +x
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          export NEXT_PUBLIC_TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+          export TRUCK_ROUTING_PROVIDER="disabled"
+          export TRUCK_RESTRICTION_COVERAGE_APPROVED="false"
+          export HERE_API_KEY=""
+          export PTV_API_KEY=""
+          npm run build
+      - name: Run real Chromium trip lifecycle and mobile navigation E2E
+        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
+      - name: Stop and destroy disposable local Supabase stack
+        if: always()
+        run: npx supabase stop --no-backup
+
+  database-integration:
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for isolated test database secret
+        id: test-db
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ] || [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Database integration tests skipped because the dedicated Test DB/Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate that the connection targets only the isolated test project
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["SUPABASE_TEST_DB_URL"].strip()
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to run: database URI does not identify the dedicated TruckSafe Fleet Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to run: production project detected.")
+          PY
+      - name: Set up Node.js for database test runner
+        if: steps.test-db.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install PostgreSQL driver
+        id: install-db
+        if: steps.test-db.outputs.available == 'true'
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund pg
+      - name: Run rollback-only database integration tests
+        if: steps.test-db.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs
+      - name: Sweep disposable SQL Auth fixtures after test (also runs on failure)
+        if: always() && steps.test-db.outputs.available == 'true' && steps.install-db.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/run-sql-tests.mjs --cleanup-only
+
+
+  auth-integration:
+    needs: database-integration
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/test/isolated-e2e-ci' ||
+        github.ref == 'refs/heads/test/current-candidate-auth-e2e' ||
+        github.ref == 'refs/heads/test/profit-os-auth-e2e' ||
+        github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
+        github.ref == 'refs/heads/release/review-candidate-2026-12' ||
+        github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
+       github.event.pull_request.base.ref == 'feat/ptv-safe-integration-v1') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/test/isolated-e2e-ci' &&
+       inputs.confirm_test_auth == true)
+    # Playwright 1.55 has no ubuntu-26.04 browser dependency support yet.
+    # Pin the live browser job to the supported 24.04 runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+      SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+      SUPABASE_TEST_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_TEST_SERVICE_ROLE_KEY }}
+      # Cloudflare's documented always-pass test key; this job targets Test Auth only.
+      SUPABASE_TEST_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Check for dedicated Test Auth secrets
+        id: auth-secrets
+        shell: bash
+        run: |
+          set +x
+          if [ -z "$SUPABASE_TEST_URL" ] || [ -z "$SUPABASE_TEST_ANON_KEY" ] || [ -z "$SUPABASE_TEST_SERVICE_ROLE_KEY" ] || [ -z "$SUPABASE_TEST_TURNSTILE_SITE_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Live Auth integration skipped; dedicated Test Auth secrets are not all configured."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Node.js
+        id: setup-node
+        if: steps.auth-secrets.outputs.available == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        id: install
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install ephemeral Chromium browser test runtime
+        if: steps.auth-secrets.outputs.available == 'true'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Build production app for isolated local HTTP integration
+        if: steps.auth-secrets.outputs.available == 'true'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_TEST_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ env.SUPABASE_TEST_TURNSTILE_SITE_KEY }}
+          SUPABASE_TEST_SERVICE_ROLE_KEY: ""
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+        run: npm run build
+      - name: Verify signed Auth session and fail-closed membership over actual local HTTP server
+        if: steps.auth-secrets.outputs.available == 'true'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs
+      - name: Sweep disposable Auth fixtures after test (also runs on failure)
+        if: always() && steps.auth-secrets.outputs.available == 'true' && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +x
+          node .github/tests/live-supabase-auth.integration.mjs --cleanup-only
+
+                THEN private.has_fleet_role(((storage.foldername(name))[1])::uuid, ARRAY['owner','fleet_manager'])
+                ELSE false
+              END
+            );
             CREATE POLICY vehicle_registrations_manager_upload
             ON storage.objects FOR INSERT TO authenticated
             WITH CHECK (
