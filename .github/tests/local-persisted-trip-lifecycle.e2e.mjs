@@ -162,6 +162,30 @@ async function main() {
   fail("Create local assigned task", task.error);
   taskId = task.data.id;
 
+  // Capture the exact local fixture relationships before the authenticated browser flow.
+  const [fixtureDriver, fixtureTask, fixtureVehicle, fixtureMembership] = await Promise.all([
+    admin.from("drivers").select("id,user_id,fleet_id,status").eq("id", driverId).single(),
+    admin.from("tasks").select("id,fleet_id,assigned_driver_id,assigned_vehicle_id,status").eq("id", taskId).single(),
+    admin.from("vehicles").select("id,fleet_id,assigned_driver_id,status").eq("id", vehicleId).single(),
+    admin.from("fleet_members").select("role").eq("fleet_id", fleetId).eq("user_id", driverUserId).single()
+  ]);
+  for (const result of [fixtureDriver, fixtureTask, fixtureVehicle, fixtureMembership]) {
+    fail("Read local trip authorization fixture", result.error);
+  }
+  assert.equal(fixtureDriver.data.user_id, driverUserId);
+  assert.equal(fixtureTask.data.assigned_driver_id, driverId);
+  assert.equal(fixtureTask.data.assigned_vehicle_id, vehicleId);
+  assert.equal(fixtureTask.data.status, "assigned");
+  assert.equal(fixtureVehicle.data.fleet_id, fleetId);
+  assert.equal(fixtureMembership.data.role, "driver");
+  const driverAuthClient = createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+  });
+  const driverAuth = await driverAuthClient.auth.signInWithPassword({ email: driverEmail, password: driverPassword });
+  fail("Sign in local driver for authorization diagnostics", driverAuth.error);
+  assert.equal(driverAuth.data.user.id, driverUserId);
+  process.stdout.write("PASS: local driver JWT, fleet membership, task assignment, and vehicle fleet linkage match before browser trip start.\\n");
+
   await startServer();
   const { chromium } = await import("playwright");
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
@@ -184,9 +208,18 @@ async function main() {
   page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
   page.on("requestfailed", request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText || "unknown" }));
   const rpcRequests = [];
+  const rpcResponses = [];
   page.on("request", request => {
     if (request.method() === "POST" && /\/rest\/v1\/rpc\/(start_trip_with_inspection|finish_trip)/.test(request.url())) {
       rpcRequests.push({ url: request.url(), payload: request.postDataJSON() });
+    }
+  });
+  page.on("response", async response => {
+    if (response.request().method() === "POST" &&
+        /\\/rest\\/v1\\/rpc\\/(start_trip_with_inspection|finish_trip)/.test(response.url())) {
+      let body = null;
+      try { body = await response.json(); } catch {}
+      rpcResponses.push({ url: response.url(), status: response.status(), body });
     }
   });
   const response = await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
@@ -232,7 +265,7 @@ async function main() {
   await startResultMessage.waitFor({ state: "visible", timeout: 20000 });
   const startResultText = await startResultMessage.innerText();
   assert.equal(startResultText, "בדיקת הרכב נשמרה והנסיעה נפתחה בהצלחה.",
-    `Trip start must succeed; application reported: ${startResultText}`);
+    `Trip start must succeed; application reported: ${startResultText}; database response: ${JSON.stringify(rpcResponses)}`);
   assert.equal(rpcRequests.length, 1, "Exactly one real trip-start RPC must be sent.");
   assert.match(rpcRequests[0].url, /start_trip_with_inspection/);
   assert.equal(rpcRequests[0].payload.p_task_id, taskId);
