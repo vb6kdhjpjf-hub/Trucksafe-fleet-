@@ -123,3 +123,49 @@ test("compliance alert completion action scrolls the upload form into view on mo
  assert.match(docs,/document\.getElementById\("document-upload-panel"\)\?\.scrollIntoView\(\{\s*behavior:\s*"smooth",\s*block:\s*"start"\s*\}\)/);
  assert.match(docs,/id="document-upload-panel"/);
 });
+
+
+const cleanupMigration=readFileSync(new URL("../../supabase/migrations/20261224113238_allow_safety_manager_cleanup_of_unreferenced_compliance_uploads.sql",import.meta.url),"utf8");
+test("safety managers can clean up only unreferenced failed compliance uploads",()=>{
+ assert.match(cleanupMigration,/fleet_compliance_documents_delete_unreferenced/);
+ assert.match(cleanupMigration,/array\['owner','fleet_manager','safety_manager'\]/);
+ assert.match(cleanupMigration,/not exists\s*\(\s*select 1\s*from public\.fleet_compliance_documents/i);
+});
+
+test("document center bounds session, workspace and list loading time",()=>{
+ assert.match(docs,/function withTimeout\(promise, ms, message\)/);
+ assert.match(docs,/withTimeout\(Promise\.all\(\[/);
+ assert.match(docs,/בדיקת ההתחברות ארכה יותר מדי/);
+ assert.match(docs,/טעינת סביבת החברה ארכה יותר מדי/);
+});
+
+test("a saved document is not reported as a failed upload when refresh fails",()=>{
+ assert.match(docs,/המסמך נשמר בהצלחה, אך הרשימה לא התרעננה/);
+});
+
+test("signed document tabs open synchronously before requesting a URL for iOS Safari",()=>{
+ const start=docs.indexOf("async function openDocument(doc)");
+ const end=docs.indexOf("async function reviewDocument",start);
+ const body=docs.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(body.indexOf('window.open("about:blank","_blank")')<body.indexOf("createSignedUrl"));
+ assert.match(body,/tab\.location\.replace\(data\.signedUrl\)/);
+});
+
+test("vehicle and special-equipment document types match their entity constraints",()=>{
+ const vehicleOptions=docs.match(/vehicle:\s*\[([\s\S]*?)\n  \],/)?.[1]||"";
+ assert.match(vehicleOptions,/vehicle_test/);
+ assert.match(vehicleOptions,/vehicle_insurance/);
+ assert.doesNotMatch(vehicleOptions,/equipment_manual|equipment_certificate/);
+ assert.match(docs,/equipment:\s*\[\s*\["equipment_manual"/);
+});
+
+
+const turnstile=readFileSync(new URL("../../components/TurnstileCaptcha.jsx",import.meta.url),"utf8");
+test("Turnstile loader times out, clears stale scripts and offers an explicit retry",()=>{
+ assert.match(turnstile,/script-timeout/);
+ assert.match(turnstile,/staleScript\.remove\(\)/);
+ assert.match(turnstile,/setAttempt\(\(value\) => value \+ 1\)/);
+ assert.match(turnstile,/נסה לטעון שוב/);
+ assert.match(turnstile,/"error-callback": \(code\) => fail\(code \|\| "widget-error"\)/);
+});
