@@ -193,7 +193,7 @@ $$;
 revoke all on function public.enforce_trip_compliance_documents() from public,anon,authenticated;
 drop trigger if exists enforce_trip_compliance_documents_trigger on public.trips;
 create trigger enforce_trip_compliance_documents_trigger
-before insert on public.trips
+before insert or update of status on public.trips
 for each row execute function public.enforce_trip_compliance_documents();
 
 create or replace function public.sync_trailer_trip_status()
@@ -204,6 +204,9 @@ set search_path = ''
 as $$
 begin
   if tg_op='INSERT' and new.status='active' then
+    update public.trailers set status='in_use',updated_at=pg_catalog.now()
+    where fleet_id=new.fleet_id and assigned_vehicle_id=new.vehicle_id and status in ('available','assigned');
+  elsif tg_op='UPDATE' and old.status is distinct from 'active' and new.status='active' then
     update public.trailers set status='in_use',updated_at=pg_catalog.now()
     where fleet_id=new.fleet_id and assigned_vehicle_id=new.vehicle_id and status in ('available','assigned');
   elsif tg_op='UPDATE' and old.status='active' and new.status is distinct from 'active' then
