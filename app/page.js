@@ -4,6 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { Truck, ShieldCheck, LogOut, Plus, Users, Navigation, AlertTriangle, ClipboardList, BarChart3, Wrench, Route, Scale, FileText, Fuel, Tags, Wallet, Gauge } from "lucide-react";
 import TurnstileCaptcha from "../components/TurnstileCaptcha";
+
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
@@ -64,7 +74,20 @@ export default function Home() {
     setWorkspaceChecked(false);
     setWorkspaceError("");
     const isCurrent=()=>requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current;
-    const membershipResult=await supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2);
+    let membershipResult;
+    try {
+      membershipResult=await withTimeout(
+        supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2),
+        12000,
+        "הבדיקה מול מסד הנתונים נמשכה זמן רב מדי. בדוק את החיבור ונסה שוב."
+      );
+    } catch(error) {
+      if(!isCurrent())return;
+      setFleet(null);
+      setWorkspaceError(error?.message||"לא הצלחנו לבדוק את החברות בצי.");
+      setWorkspaceChecked(true);
+      return;
+    }
     if(!isCurrent())return;
     if(membershipResult.error){
       setFleet(null);
@@ -90,7 +113,20 @@ export default function Home() {
         return;
       }
       role=membership.role;
-      const fleetResult=await supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single();
+      let fleetResult;
+      try {
+        fleetResult=await withTimeout(
+          supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single(),
+          12000,
+          "טעינת פרטי הארגון נמשכה זמן רב מדי. אפשר לנסות שוב."
+        );
+      } catch(error) {
+        if(!isCurrent())return;
+        setFleet(null);
+        setWorkspaceError(error?.message||"לא הצלחנו לטעון את הארגון.");
+        setWorkspaceChecked(true);
+        return;
+      }
       if(!isCurrent())return;
       if(fleetResult.error){
         setFleet(null);
@@ -101,7 +137,20 @@ export default function Home() {
       current=fleetResult.data;
     }else{
       // Recover an existing owner's workspace before ever offering to create a new one.
-      const ownedResult=await supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2);
+      let ownedResult;
+      try {
+        ownedResult=await withTimeout(
+          supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2),
+          12000,
+          "בדיקת הארגונים שבבעלותך נמשכה זמן רב מדי. אפשר לנסות שוב."
+        );
+      } catch(error) {
+        if(!isCurrent())return;
+        setFleet(null);
+        setWorkspaceError(error?.message||"לא הצלחנו לבדוק ארגון קיים.");
+        setWorkspaceChecked(true);
+        return;
+      }
       if(!isCurrent())return;
       if(ownedResult.error){
         setFleet(null);
@@ -240,7 +289,7 @@ export default function Home() {
     // Read local Auth storage first. An unauthenticated browser should reach
     // the sign-in form immediately; only an existing persisted token needs a
     // round-trip to Auth for server-side identity validation.
-    supabase.auth.getSession().then(async ({data:sessionData,error:sessionError})=>{
+    withTimeout(supabase.auth.getSession(),12000,"בדיקת מצב ההתחברות נמשכה זמן רב מדי. רענן את הדף ונסה שוב.").then(async ({data:sessionData,error:sessionError})=>{
       if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
       if(sessionError){
         setMessage("לא הצלחנו לקרוא את מצב ההתחברות. יש להתחבר מחדש עם החשבון הפעיל.");
@@ -261,7 +310,11 @@ export default function Home() {
         return;
       }
 
-      const {data,error}=await supabase.auth.getUser(persistedSession.access_token);
+      const {data,error}=await withTimeout(
+        supabase.auth.getUser(persistedSession.access_token),
+        12000,
+        "אימות המשתמש נמשך זמן רב מדי. בדוק את החיבור ונסה שוב."
+      );
       if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
       if(error||!data?.user?.id){
         setMessage("פג תוקף ההתחברות או שהחשבון אינו זמין. יש להתחבר מחדש עם החשבון הפעיל.");
@@ -308,8 +361,8 @@ export default function Home() {
     try {
       const cleanEmail=email.trim().toLowerCase();
       const result=mode==="signup"
-        ? await supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/",captchaToken:verifiedCaptchaToken}})
-        : await supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}});
+        ? await withTimeout(supabase.auth.signUp({email:cleanEmail,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin+"/",captchaToken:verifiedCaptchaToken}}),15000,"בקשת ההרשמה לא קיבלה תשובה בזמן. נסה שוב.")
+        : await withTimeout(supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}}),15000,"בקשת ההתחברות לא קיבלה תשובה בזמן. בדוק את החיבור ונסה שוב.");
       if(result.error){
         const msg=result.error.message||"Unknown authentication error";
         const lower=msg.toLowerCase();
