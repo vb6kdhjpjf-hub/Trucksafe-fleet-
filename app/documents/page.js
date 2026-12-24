@@ -25,6 +25,9 @@ const TYPE_OPTIONS = {
   ],
   maintenance: [
     ["maintenance_invoice", "חשבונית טיפול / תיקון"], ["maintenance_warranty", "אחריות / כתב שירות"], ["other", "מסמך אחר"]
+  ],
+  equipment: [
+    ["equipment_manual", "ספר יצרן / הוראות ציוד"], ["equipment_certificate", "תעודת ציוד"], ["other", "מסמך אחר"]
   ]
 };
 
@@ -119,7 +122,7 @@ export default function DocumentsPage() {
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
     if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
     if(issuedAt&&issuedAt>getIsraelCalendarDate()){setMessage("תאריך ההנפקה אינו יכול להיות בעתיד.");return;}
-    const requiresExpiry=["vehicle_test","vehicle_insurance","driver_license","driver_permit","trailer_registration","trailer_test","trailer_insurance"].includes(documentType);
+    const requiresExpiry=["vehicle_test","vehicle_insurance","driver_license","driver_permit","driver_medical_certificate","trailer_registration","trailer_test","trailer_insurance"].includes(documentType);
     if(requiresExpiry&&!expiresAt){setMessage("למסמך זה חובה להזין תאריך תוקף.");return;}
     if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
     const documentId=globalThis.crypto.randomUUID();
@@ -130,7 +133,7 @@ export default function DocumentsPage() {
       if(uploadError)throw uploadError;
       const payload={
         id:documentId,fleet_id:fleet.id,entity_type:entityType,
-        vehicle_id:entityType==="vehicle"?entityId:null,
+        vehicle_id:entityType==="vehicle"||entityType==="equipment"?entityId:null,
         driver_id:entityType==="driver"?entityId:null,
         trailer_id:entityType==="trailer"?entityId:null,
         maintenance_record_id:entityType==="maintenance"?entityId:null,
