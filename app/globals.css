@@ -505,3 +505,75 @@ button, a { -webkit-tap-highlight-color: transparent; }
     white-space: nowrap;
   }
 }
+
+
+/* Reliable mobile dropdowns: do not place native details popovers inside scroll-clipping containers. */
+@media (max-width: 700px) {
+  .fleet-header {
+    position: relative;
+    z-index: 100;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .drivers-header-actions {
+    display: flex;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    overflow: visible;
+  }
+  .drivers-header-actions > .fleet-nav-groups {
+    display: flex;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+    white-space: normal;
+    gap: 5px;
+    padding: 2px 0 6px;
+  }
+  .fleet-nav-group {
+    position: relative;
+    flex: 0 0 auto;
+  }
+  .fleet-nav-group > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 10px 11px;
+    touch-action: manipulation;
+  }
+  .fleet-nav-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: auto;
+    width: min(300px, calc(100vw - 24px));
+    min-width: 0;
+    max-height: 60vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 1100;
+  }
+  .fleet-nav-menu a,
+  .fleet-nav-coming {
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    white-space: normal;
+  }
+  .drivers-header-actions > .logout-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+}
+@media (max-width: 380px) {
+  .fleet-nav-group > summary { padding: 9px 8px; font-size: 11px; }
+}
