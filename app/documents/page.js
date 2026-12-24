@@ -266,7 +266,7 @@ export default function DocumentsPage() {
           {complianceAlerts.map((alert,index)=><article className="data-row" key={alert.entityType+"-"+alert.entityId+"-"+alert.documentType}>
             <div style={{flex:"1 1 230px"}}><b>{alert.label} · {alert.entityName}</b><p>{alert.message}</p></div>
             <span className={alert.severity==="expired"?"status-late":alert.severity==="soon"?"status-pending":"status-late"}>{alert.severity==="expired"?"פג תוקף":alert.severity==="soon"?"מתקרב לפקיעה":"חסר / לא מאומת"}</span>
-            {canManage&&(alert.legacy?<a className="secondary-button" href="/">פתיחת כרטיס רכב</a>:<button className="secondary-button" onClick={()=>selectAlert(alert)}>{alert.documentType?"השלמת מסמך":"השלמת פרטי נגרר"}</button>)}
+            {canManage&&(alert.legacy?<a className="secondary-button" href="/">פתיחת כרטיס רכב</a>:alert.documentType?<button className="secondary-button" onClick={()=>selectAlert(alert)}>השלמת מסמך</button>:<a className="secondary-button" href="/trailers">השלמת פרטי נגרר</a>)}
           </article>)}
         </div>}
       </section>
