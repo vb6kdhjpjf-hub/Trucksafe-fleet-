@@ -117,3 +117,9 @@ test("trailer records reject invalid types, blank registration and tare above gr
  assert.match(integrityMigration,/trailers_type_allowed/);
  assert.match(integrityMigration,/trailers_tare_not_over_gross/);
 });
+
+
+test("compliance alert completion action scrolls the upload form into view on mobile",()=>{
+ assert.match(docs,/document\.getElementById\("document-upload-panel"\)\?\.scrollIntoView\(\{\s*behavior:\s*"smooth",\s*block:\s*"start"\s*\}\)/);
+ assert.match(docs,/id="document-upload-panel"/);
+});
