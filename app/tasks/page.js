@@ -66,7 +66,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -82,7 +82,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         router.replace("/");
       }
