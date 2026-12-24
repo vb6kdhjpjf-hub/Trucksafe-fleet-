@@ -792,7 +792,7 @@ export default function Home() {
           {["owner","fleet_manager"].includes(fleet.role)&&<><a href="/price-lists">מחירונים וקטלוג</a><a href="/routing">ניווט משאיות</a><a href="/road-restrictions">מגבלות דרך</a></>}
         </div></details>
         <details className="fleet-nav-group"><summary>צי</summary><div className="fleet-nav-menu">
-          <a href="/drivers">ניהול נהגים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
+          <a href="/drivers">ניהול נהגים</a><a href="/trailers">ניהול נגררים</a><a href="/documents">מרכז מסמכים</a><a href="/maintenance">תחזוקת רכבים</a><a href="/special-equipment">ציוד מיוחד ומנופים</a>
           {["owner","fleet_manager"].includes(fleet.role)&&<a href="/imports">קליטת נתונים</a>}
         </div></details>
         <details className="fleet-nav-group"><summary>כסף</summary><div className="fleet-nav-menu">{["owner","fleet_manager"].includes(fleet.role)&&<><a href="/fuel"><Fuel size={16}/> דלק ותדלוקים</a><a href="/trip-costs"><Wallet size={16}/> הוצאות נסיעה וחלוקת עלויות</a><a href="/vehicle-usage"><Gauge size={16}/> קילומטרים תפעוליים לא משויכים</a></>}<span className="fleet-nav-coming">רווחיות מלאה וחשבוניות — בהכנה</span></div></details>
