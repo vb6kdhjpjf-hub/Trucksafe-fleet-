@@ -1,0 +1,223 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { Truck, ArrowRight, FileText, Upload, ShieldCheck, Archive, ExternalLink, RefreshCw } from "lucide-react";
+
+const BUCKET = "fleet-compliance-documents";
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+const TYPE_OPTIONS = {
+  vehicle: [
+    ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"], ["vehicle_registration", "רישיון רכב"],
+    ["other", "מסמך אחר"]
+  ],
+  driver: [
+    ["driver_license", "רישיון נהיגה"], ["driver_permit", "היתר נהיגה"], ["driver_medical_certificate", "אישור רפואי"],
+    ["other", "מסמך אחר"]
+  ],
+  trailer: [
+    ["trailer_registration", "רישיון נגרר"], ["trailer_test", "אישור טסט לנגרר"], ["trailer_insurance", "ביטוח נגרר"],
+    ["other", "מסמך אחר"]
+  ]
+};
+
+export default function DocumentsPage() {
+  const router = useRouter();
+  const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false);
+  const [fleet,setFleet]=useState(null), [session,setSession]=useState(null);
+  const [vehicles,setVehicles]=useState([]), [drivers,setDrivers]=useState([]), [trailers,setTrailers]=useState([]);
+  const [documents,setDocuments]=useState([]), [message,setMessage]=useState("");
+  const [entityType,setEntityType]=useState("vehicle"), [entityId,setEntityId]=useState("");
+  const [documentType,setDocumentType]=useState("vehicle_test"), [title,setTitle]=useState("");
+  const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
+  const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
+
+  const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
+  const entityRows = entityType==="vehicle" ? vehicles : entityType==="driver" ? drivers : trailers;
+  const entityLabel = item => entityType==="vehicle"
+    ? [item.registration_number,item.make,item.model].filter(Boolean).join(" · ")
+    : entityType==="driver" ? item.full_name : [item.registration_number,item.make,item.model].filter(Boolean).join(" · ");
+
+  async function load(fleetId, role) {
+    const [v,d,t,docs] = await Promise.all([
+      supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
+      supabase.from("drivers").select("id,full_name,license_number").eq("fleet_id",fleetId).order("full_name"),
+      supabase.from("trailers").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
+      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
+    ]);
+    const error=v.error||d.error||t.error||docs.error;
+    if(error) throw error;
+    setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setDocuments(docs.data||[]);
+    if(!entityId) {
+      const initial=entityType==="vehicle"?v.data?.[0]?.id:entityType==="driver"?d.data?.[0]?.id:t.data?.[0]?.id;
+      if(initial)setEntityId(initial);
+    }
+  }
+
+  useEffect(()=>{
+    if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
+    let alive=true;
+    (async()=>{
+      try{
+        const {data,error}=await supabase.auth.getSession();
+        if(!alive)return;
+        if(error||!data.session){router.replace("/");return;}
+        setSession(data.session);
+        const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,data.session.user.id);
+        if(!alive)return;
+        if(workspaceError||!workspace?.fleet){router.replace("/");return;}
+        setFleet(workspace.fleet);
+        await load(workspace.fleet.id,workspace.fleet.role);
+      }catch(error){if(alive)setMessage("טעינת מרכז המסמכים נכשלה: "+(error?.message||"שגיאה"));}
+      finally{if(alive)setLoading(false);}
+    })();
+    return()=>{alive=false;};
+  },[router]);
+
+  useEffect(()=>{
+    const options=TYPE_OPTIONS[entityType]||[];
+    setDocumentType(options[0]?.[0]||"other");
+    const rows=entityType==="vehicle"?vehicles:entityType==="driver"?drivers:trailers;
+    setEntityId(rows[0]?.id||"");
+    setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
+  },[entityType]);
+
+  const entityMap=useMemo(()=>({
+    vehicle:Object.fromEntries(vehicles.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
+    driver:Object.fromEntries(drivers.map(x=>[x.id,x.full_name])),
+    trailer:Object.fromEntries(trailers.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")]))
+  }),[vehicles,drivers,trailers]);
+
+  function documentEntityName(doc){
+    const id=doc.vehicle_id||doc.driver_id||doc.trailer_id;
+    return entityMap[doc.entity_type]?.[id]||"פריט לא מזוהה";
+  }
+  function formatDate(value){return value?new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(value+"T12:00:00.000Z")):"לא הוזן";}
+  function expiryLabel(doc){
+    if(!doc.expires_at)return "ללא תאריך תפוגה";
+    const days=Math.ceil((new Date(doc.expires_at+"T00:00:00").getTime()-new Date(new Date().toDateString()).getTime())/86400000);
+    if(days<0)return "פג תוקף";
+    if(days<=30)return "יפוג בתוך "+days+" ימים";
+    return "בתוקף עד "+formatDate(doc.expires_at);
+  }
+
+  async function uploadDocument(e){
+    e.preventDefault();
+    if(!fleet||!session?.user?.id||!canManage||busy)return;
+    if(!entityId){setMessage("יש לבחור רכב, נהג או נגרר.");return;}
+    if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}
+    if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
+    if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
+    if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
+    const documentId=globalThis.crypto.randomUUID();
+    const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
+    setBusy(true);setMessage("");
+    try{
+      const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
+      if(uploadError)throw uploadError;
+      const payload={
+        id:documentId,fleet_id:fleet.id,entity_type:entityType,
+        vehicle_id:entityType==="vehicle"?entityId:null,
+        driver_id:entityType==="driver"?entityId:null,
+        trailer_id:entityType==="trailer"?entityId:null,
+        document_type:documentType,title:title.trim()||TYPE_OPTIONS[entityType].find(x=>x[0]===documentType)?.[1]||"מסמך",
+        file_path:path,original_filename:file.name,mime_type:file.type,file_size_bytes:file.size,
+        document_number:documentNumber.trim()||null,issued_at:issuedAt||null,expires_at:expiresAt||null,
+        uploaded_by:session.user.id
+      };
+      const {error:insertError}=await supabase.from("fleet_compliance_documents").insert(payload);
+      if(insertError){
+        await supabase.storage.from(BUCKET).remove([path]);
+        throw insertError;
+      }
+      setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
+      await load(fleet.id,fleet.role);setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
+    }catch(error){setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
+    finally{setBusy(false);}
+  }
+
+  async function openDocument(doc){
+    try{
+      const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60);
+      if(error)throw error;
+      window.open(data.signedUrl,"_blank","noopener,noreferrer");
+    }catch(error){setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
+  }
+
+  async function reviewDocument(doc,status){
+    if(!fleet||!canManage||busy)return;
+    const note=reviewNote.trim();
+    if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}
+    if(status==="rejected"&&note.length<5){setMessage("כדי לדחות מסמך יש להזין סיבת דחייה.");return;}
+    setBusy(true);setMessage("");
+    try{
+      const payload=status==="verified"
+        ?{verification_status:"verified",verified_at:new Date().toISOString(),verified_by:session.user.id,verification_note:note,rejection_reason:null}
+        :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note};
+      const {error}=await supabase.from("fleet_compliance_documents").update(payload).eq("id",doc.id).eq("fleet_id",fleet.id);
+      if(error)throw error;
+      setReviewId("");setReviewNote("");await load(fleet.id,fleet.role);
+      setMessage(status==="verified"?"המסמך אושר ונרשם ביומן הביקורת.":"המסמך נדחה וסיבת הדחייה נשמרה.");
+    }catch(error){setMessage("עדכון בדיקת המסמך נכשל: "+(error?.message||"שגיאה"));}
+    finally{setBusy(false);}
+  }
+
+  async function archiveDocument(doc){
+    if(!fleet||!canManage||busy)return;
+    if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק."))return;
+    setBusy(true);setMessage("");
+    try{
+      const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
+      if(error)throw error;
+      await load(fleet.id,fleet.role);setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
+    }catch(error){setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
+    finally{setBusy(false);}
+  }
+
+  if(loading)return <main className="auth-wrap"><section className="auth-card">טוען את מרכז המסמכים...</section></main>;
+  return <main className="fleet-home maintenance-page" dir="rtl">
+    <header className="fleet-header"><div className="auth-brand"><span><Truck size={24}/></span><div><h1>TruckSafe</h1><small>מרכז מסמכים ובקרת תוקף</small></div></div><div className="drivers-header-actions"><a className="nav-link" href="/"><ArrowRight size={16}/> חזרה ללוח הבקרה</a><button className="secondary-btn" onClick={()=>load(fleet.id,fleet.role)} disabled={busy}><RefreshCw size={15}/> רענון</button></div></header>
+    <section className="fleet-content">
+      <div className="section-heading"><div><h2>מרכז מסמכי צי</h2><p>מסמכי רכבים, נהגים ונגררים במקום אחד — עם תוקף, אימות והיסטוריית בדיקה</p></div><span className="role-pill">{documents.length} מסמכים פעילים</span></div>
+      {message&&<div className="auth-message" role="status">{message}</div>}
+      {canManage&&<section className="fleet-panel" style={{marginBottom:18}}>
+        <h3>העלאת מסמך חדש</h3>
+        <form className="driver-form" onSubmit={uploadDocument}>
+          <div className="driver-form-grid">
+            <label>סוג פריט<select value={entityType} onChange={e=>setEntityType(e.target.value)}><option value="vehicle">רכב</option><option value="driver">נהג</option><option value="trailer">נגרר</option></select></label>
+            <label>בחירת פריט<select value={entityId} onChange={e=>setEntityId(e.target.value)} required><option value="">בחר...</option>{entityRows.map(item=><option key={item.id} value={item.id}>{entityLabel(item)}</option>)}</select></label>
+            <label>סוג מסמך<select value={documentType} onChange={e=>setDocumentType(e.target.value)}>{TYPE_OPTIONS[entityType].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+            <label>שם המסמך<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="למשל: ביטוח חובה 2027"/></label>
+            <label>מספר מסמך<input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} placeholder="אופציונלי"/></label>
+            <label>תאריך הנפקה<input type="date" value={issuedAt} onChange={e=>setIssuedAt(e.target.value)}/></label>
+            <label>תוקף עד<input type="date" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)}/></label>
+            <label>קובץ (עד 10MB)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0]||null)} required/></label>
+          </div>
+          <div className="auth-message" role="note">המסמכים נשמרים באחסון פרטי. מסמך חדש מסומן כממתין לבדיקה ואינו מאשר כשירות לנסיעה באופן אוטומטי.</div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={busy||!entityId||!file}><Upload size={16}/>{busy?"מעלה ושומר...":"העלאת מסמך מאובטחת"}</button></div>
+        </form>
+      </section>}
+      <section className="fleet-panel">
+        <div className="fleet-panel-head"><div><h3>מסמכים ובדיקות</h3><p>מסמך ממתין, מאומת, נדחה או שפג תוקפו</p></div></div>
+        {documents.length===0?<div className="fleet-empty">אין עדיין מסמכים פעילים להצגה.</div>:<div className="driver-list">
+          {documents.map(doc=>{
+            const expired=doc.expires_at&&doc.expires_at<new Date().toISOString().slice(0,10);
+            const label=TYPE_OPTIONS[doc.entity_type]?.find(x=>x[0]===doc.document_type)?.[1]||doc.document_type;
+            return <article className="data-row" key={doc.id}>
+              <div style={{minWidth:220,flex:"1 1 260px"}}><b>{doc.title||label}</b><p>{documentEntityName(doc)} · {label}</p><p>{doc.original_filename} · {(doc.file_size_bytes/1024/1024).toFixed(2)}MB</p><p>הונפק: {formatDate(doc.issued_at)} · {expiryLabel(doc)}</p></div>
+              <span className={expired?"status-late":doc.verification_status==="verified"?"status-done":doc.verification_status==="rejected"?"status-late":"status-pending"}>{expired?"פג תוקף":doc.verification_status==="verified"?"מאומת":doc.verification_status==="rejected"?"נדחה":"ממתין לבדיקה"}</span>
+              <div className="row-actions"><button className="secondary-button" onClick={()=>openDocument(doc)}><ExternalLink size={14}/> פתיחת מסמך</button>
+                {canManage&&doc.verification_status!=="verified"&&<button className="secondary-button" onClick={()=>{setReviewId(reviewId===doc.id?"":doc.id);setReviewNote("");}}>בדיקת מסמך</button>}
+                {canManage&&<button className="secondary-button" onClick={()=>archiveDocument(doc)} disabled={busy}><Archive size={14}/> ארכיון</button>}
+              </div>
+              {canManage&&reviewId===doc.id&&<div style={{flex:"1 1 100%",padding:"10px 0"}}><label>הערת בדיקה / סיבת דחייה<textarea value={reviewNote} onChange={e=>setReviewNote(e.target.value)} rows={2} style={{width:"100%",border:"1px solid #e2e8f0",borderRadius:8,padding:10}}/></label><div className="row-actions"><button className="primary-button" onClick={()=>reviewDocument(doc,"verified")} disabled={busy}><ShieldCheck size={15}/> אישור מסמך</button><button className="secondary-button" onClick={()=>reviewDocument(doc,"rejected")} disabled={busy}>דחיית מסמך</button><button className="secondary-button" onClick={()=>{setReviewId("");setReviewNote("");}}>ביטול</button></div></div>}
+            </article>;
+          })}
+        </div>}
+      </section>
+    </section>
+  </main>;
+}
