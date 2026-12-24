@@ -30,6 +30,8 @@ test("document UI validates file type and size and requires human verification",
  assert.match(docs,/verification_status:"verified"/);
  assert.match(docs,/verification_note:note/);
  assert.match(docs,/אינו נחשב מאומת עד לאישור מורשה/);
+ assert.match(docs,/requiresExpiry&&!expiresAt/);
+ assert.match(docs,/לא ניתן לאשר מסמך שפג תוקפו/);
 });
 
 test("trailer management captures legal dates, dimensions and fleet assignment",()=>{
