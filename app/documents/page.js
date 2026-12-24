@@ -10,6 +10,14 @@ import { Truck, ArrowRight, FileText, Upload, ShieldCheck, Archive, ExternalLink
 const BUCKET = "fleet-compliance-documents";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
 const TYPE_OPTIONS = {
   vehicle: [
     ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"], ["equipment_manual", "ספר יצרן / הוראות ציוד"], ["equipment_certificate", "תעודת ציוד"],
@@ -50,13 +58,13 @@ export default function DocumentsPage() {
     : entityType==="driver" ? item.full_name : entityType==="maintenance" ? [item.maintenance_type,vehicles.find(v=>v.id===item.vehicle_id)?.registration_number,item.scheduled_at].filter(Boolean).join(" · ") : [item.registration_number,item.make,item.model].filter(Boolean).join(" · ");
 
   async function load(fleetId, role) {
-    const [v,d,t,m,docs] = await Promise.all([
+    const [v,d,t,m,docs] = await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name"),
       supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
       supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
-    ]);
+    ]),15000,"הטעינה ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
     const error=v.error||d.error||t.error||m.error||docs.error;
     if(error) throw error;
     setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setMaintenanceRecords(m.data||[]);setDocuments(docs.data||[]);
@@ -71,11 +79,11 @@ export default function DocumentsPage() {
     let alive=true;
     (async()=>{
       try{
-        const {data,error}=await supabase.auth.getSession();
+        const {data,error}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
         if(!alive)return;
         if(error||!data.session){router.replace("/");return;}
         setSession(data.session);
-        const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,data.session.user.id);
+        const {data:workspace,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
         if(!alive)return;
         if(workspaceError||!workspace?.fleet){router.replace("/");return;}
         setFleet(workspace.fleet);
@@ -212,17 +220,26 @@ export default function DocumentsPage() {
         throw insertError;
       }
       setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
-      await load(fleet.id,fleet.role);setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
+      try {
+        await load(fleet.id,fleet.role);
+        setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
+      } catch (refreshError) {
+        setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
+      }
     }catch(error){setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
     finally{setBusy(false);}
   }
 
   async function openDocument(doc){
+    // Open the tab synchronously inside the tap handler so iOS Safari does not block the later signed-URL navigation.
+    const tab=window.open("about:blank","_blank");
+    if(tab)tab.opener=null;
+    if(!tab){setMessage("הדפדפן חסם פתיחת מסמך. אפשר חלונות קופצים ונסה שוב.");return;}
     try{
-      const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60);
+      const {data,error}=await withTimeout(supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60),10000,"פתיחת המסמך ארכה יותר מדי.");
       if(error)throw error;
-      window.open(data.signedUrl,"_blank","noopener,noreferrer");
-    }catch(error){setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
+      tab.location.replace(data.signedUrl);
+    }catch(error){if(!tab.closed)tab.close();setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
   }
 
   async function reviewDocument(doc,status){
@@ -238,7 +255,8 @@ export default function DocumentsPage() {
         :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note,updated_at:new Date().toISOString()};
       const {error}=await supabase.from("fleet_compliance_documents").update(payload).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
-      setReviewId("");setReviewNote("");await load(fleet.id,fleet.role);
+      setReviewId("");setReviewNote("");
+      try{await load(fleet.id,fleet.role);}catch(refreshError){setMessage("הבדיקה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
       setMessage(status==="verified"?"המסמך אושר ונרשם ביומן הביקורת.":"המסמך נדחה וסיבת הדחייה נשמרה.");
     }catch(error){setMessage("עדכון בדיקת המסמך נכשל: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
@@ -251,7 +269,8 @@ export default function DocumentsPage() {
     try{
       const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
-      await load(fleet.id,fleet.role);setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
+      try{await load(fleet.id,fleet.role);}catch(refreshError){setMessage("המסמך הועבר לארכיון, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
+      setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
     }catch(error){setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
   }
