@@ -23,3 +23,10 @@ test("sign-in, sign-up, and password reset pass the fresh CAPTCHA token to Supab
   assert.match(page, /<TurnstileCaptcha ref=\{captchaRef\} onToken=\{setCaptchaToken\}\s*\/>/);
   assert.match(page, /finally\s*\{\s*resetCaptcha\(\);/);
 });
+
+test("auth and workspace bootstrap requests have bounded wait times", () => {
+  assert.match(page, /withTimeout\\(supabase\\.auth\\.getSession\\(\\),12000/);
+  assert.match(page, /withTimeout\\([\\s\\S]*?supabase\\.auth\\.getUser\\([\\s\\S]*?12000/);
+  assert.match(page, /withTimeout\\([\\s\\S]*?supabase\\.auth\\.signInWithPassword\\([\\s\\S]*?15000/);
+  assert.match(page, /setWorkspaceError\\(error\\?\\.message[\\s\\S]*?setWorkspaceChecked\\(true\\)/);
+});
