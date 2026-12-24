@@ -10,6 +10,6 @@ test("trailer form validates registration, weights and nonnegative dimensions",(
 });
 test("trailer updates are fleet scoped and status changes are explicit",()=>{
  assert.match(source,/\.eq\("id",editing\.id\)\.eq\("fleet_id",fleet\.id\)/);
- assert.match(source,/status:"inactive"/);
+ assert.match(source,/value="inactive"/);
  assert.match(source,/לא פעיל/);
 });
