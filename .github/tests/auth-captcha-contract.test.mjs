@@ -30,3 +30,10 @@ test("auth and workspace bootstrap requests have bounded wait times", () => {
   assert.ok(page.includes("supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}}),15000"));
   assert.ok(page.includes("setWorkspaceError(error?.message||") && page.includes("setWorkspaceChecked(true)"));
 });
+
+test("dashboard bootstrap and secondary reads have bounded wait times", () => {
+  assert.match(page, /withTimeout\\(\\s*Promise\\.all\\(\\[/);
+  assert.match(page, /טעינת נתוני לוח הבקרה נמשכה זמן רב מדי/);
+  assert.match(page, /בדיקת מסמכי הרכב נמשכה זמן רב מדי/);
+  assert.match(page, /טעינת מיקומי הנסיעות נמשכה זמן רב מדי/);
+});
