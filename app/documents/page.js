@@ -20,7 +20,7 @@ function withTimeout(promise, ms, message) {
 }
 const TYPE_OPTIONS = {
   vehicle: [
-    ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"], ["equipment_manual", "ספר יצרן / הוראות ציוד"], ["equipment_certificate", "תעודת ציוד"],
+    ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"],
     ["other", "מסמך אחר"]
   ],
   driver: [
