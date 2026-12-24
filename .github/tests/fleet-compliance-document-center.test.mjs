@@ -88,3 +88,15 @@ const indexMigration=readFileSync(new URL("../../supabase/migrations/20261224145
 test("compliance document foreign keys have supporting indexes",()=>{
  for(const indexName of ["fleet_documents_uploaded_by_idx","fleet_documents_verified_by_idx","fleet_documents_maintenance_fk_idx","fleet_document_audit_document_fk_idx","fleet_document_audit_actor_fk_idx"]) assert.ok(indexMigration.includes(indexName));
 });
+
+test("fleet compliance dashboard surfaces missing, expired and mismatched documents",()=>{
+ assert.match(docs,/const complianceAlerts=useMemo/);
+ assert.match(docs,/תאריך התוקף אינו תואם למסמך המאומת/);
+ assert.match(docs,/פג תוקף/);
+ assert.match(docs,/התראות מסמכים ותוקף/);
+ assert.match(docs,/השלמת מסמך/);
+});
+test("trailer alerts include missing physical dimensions and inactive status",()=>{
+ assert.match(docs,/חסרים משקל או מידות הנדרשים לבדיקת שילוב גרירה/);
+ assert.match(docs,/הנגרר אינו פעיל/);
+});
