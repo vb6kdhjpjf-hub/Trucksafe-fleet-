@@ -29,7 +29,7 @@ create table if not exists public.trailers (
   unique (fleet_id,registration_number),
   constraint trailers_assigned_vehicle_same_fleet_fkey
     foreign key (fleet_id,assigned_vehicle_id)
-    references public.vehicles(fleet_id,id) on delete set null,
+    references public.vehicles(fleet_id,id) on delete restrict,
   constraint trailers_positive_dimensions check (
     (gross_weight_kg is null or gross_weight_kg > 0) and
     (tare_weight_kg is null or tare_weight_kg >= 0) and
