@@ -8,7 +8,7 @@ const trailers=readFileSync(new URL("../../app/trailers/page.js",import.meta.url
 const dashboard=readFileSync(new URL("../../app/page.js",import.meta.url),"utf8");
 
 test("compliance documents use private storage and bounded file types",()=>{
- assert.match(migration,/values \\('fleet-compliance-documents','fleet-compliance-documents',false,10485760/);
+ assert.ok(migration.includes("values ('fleet-compliance-documents','fleet-compliance-documents',false,10485760"));
  assert.match(migration,/application\/pdf/);
  assert.match(migration,/fleet_compliance_documents_upload/);
  assert.match(migration,/fleet_compliance_documents_read/);
