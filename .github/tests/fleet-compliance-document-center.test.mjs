@@ -100,3 +100,20 @@ test("trailer alerts include missing physical dimensions and inactive status",()
  assert.match(docs,/חסרים משקל או מידות הנדרשים לבדיקת שילוב גרירה/);
  assert.match(docs,/הנגרר אינו פעיל/);
 });
+
+const integrityMigration=readFileSync(new URL("../../supabase/migrations/20261224150000_harden_compliance_document_integrity.sql",import.meta.url),"utf8");
+test("database binds document type to entity and requires expiry for regulated evidence",()=>{
+ assert.match(integrityMigration,/fleet_documents_type_matches_entity/);
+ assert.match(integrityMigration,/fleet_documents_required_expiry/);
+ assert.match(integrityMigration,/fleet_documents_metadata_bounds/);
+});
+test("document metadata cannot be detached from its private object or another fleet entity",()=>{
+ assert.match(integrityMigration,/Document storage path must be bound to its fleet, entity and document identifiers/);
+ assert.match(integrityMigration,/Stored document object, MIME type and byte size must match/);
+ assert.match(integrityMigration,/Document ownership and storage path are immutable/);
+});
+test("trailer records reject invalid types, blank registration and tare above gross weight",()=>{
+ assert.match(integrityMigration,/trailers_registration_nonempty/);
+ assert.match(integrityMigration,/trailers_type_allowed/);
+ assert.match(integrityMigration,/trailers_tare_not_over_gross/);
+});
