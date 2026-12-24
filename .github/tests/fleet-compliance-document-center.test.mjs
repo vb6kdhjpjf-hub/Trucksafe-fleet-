@@ -83,3 +83,8 @@ test("non-expiring invoices and equipment manuals can be reviewed without expiry
  assert.match(nonExpiringMigration,/new\.document_type in \('vehicle_test','vehicle_insurance','vehicle_registration','driver_license','driver_permit','driver_medical_certificate','trailer_registration','trailer_test','trailer_insurance'\)/);
  assert.match(nonExpiringMigration,/new\.verified_by is distinct from auth\.uid\(\)/);
 });
+
+const indexMigration=readFileSync(new URL("../../supabase/migrations/20261224145000_index_compliance_document_foreign_keys.sql",import.meta.url),"utf8");
+test("compliance document foreign keys have supporting indexes",()=>{
+ for(const indexName of ["fleet_documents_uploaded_by_idx","fleet_documents_verified_by_idx","fleet_documents_maintenance_fk_idx","fleet_document_audit_document_fk_idx","fleet_document_audit_actor_fk_idx"]) assert.ok(indexMigration.includes(indexName));
+});
