@@ -151,3 +151,11 @@ test("signed document tabs open synchronously before requesting a URL for iOS Sa
  assert.ok(body.indexOf('window.open("about:blank","_blank")')<body.indexOf("createSignedUrl"));
  assert.match(body,/tab\.location\.replace\(data\.signedUrl\)/);
 });
+
+test("vehicle and special-equipment document types match their entity constraints",()=>{
+ const vehicleOptions=docs.match(/vehicle:\s*\[([\s\S]*?)\n  \],/)?.[1]||"";
+ assert.match(vehicleOptions,/vehicle_test/);
+ assert.match(vehicleOptions,/vehicle_insurance/);
+ assert.doesNotMatch(vehicleOptions,/equipment_manual|equipment_certificate/);
+ assert.match(docs,/equipment:\s*\[\s*\["equipment_manual"/);
+});
