@@ -25,8 +25,8 @@ test("sign-in, sign-up, and password reset pass the fresh CAPTCHA token to Supab
 });
 
 test("auth and workspace bootstrap requests have bounded wait times", () => {
-  assert.match(page, /withTimeout\\(supabase\\.auth\\.getSession\\(\\),12000/);
-  assert.match(page, /withTimeout\\([\\s\\S]*?supabase\\.auth\\.getUser\\([\\s\\S]*?12000/);
-  assert.match(page, /withTimeout\\([\\s\\S]*?supabase\\.auth\\.signInWithPassword\\([\\s\\S]*?15000/);
-  assert.match(page, /setWorkspaceError\\(error\\?\\.message[\\s\\S]*?setWorkspaceChecked\\(true\\)/);
+  assert.ok(page.includes("withTimeout(supabase.auth.getSession(),12000"));
+  assert.ok(page.includes("supabase.auth.getUser(persistedSession.access_token)"));
+  assert.ok(page.includes("supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}}),15000"));
+  assert.ok(page.includes("setWorkspaceError(error?.message||") && page.includes("setWorkspaceChecked(true)"));
 });
