@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { getIsraelCalendarDate, differenceInCalendarDays } from "../../lib/israel-date.mjs";
 import { Truck, ArrowRight, FileText, Upload, ShieldCheck, Archive, ExternalLink, RefreshCw } from "lucide-react";
 
 const BUCKET = "fleet-compliance-documents";
@@ -11,7 +12,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 const TYPE_OPTIONS = {
   vehicle: [
-    ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"], ["vehicle_registration", "רישיון רכב"],
+    ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"], ["equipment_manual", "ספר יצרן / הוראות ציוד"], ["equipment_certificate", "תעודת ציוד"],
     ["other", "מסמך אחר"]
   ],
   driver: [
@@ -21,6 +22,9 @@ const TYPE_OPTIONS = {
   trailer: [
     ["trailer_registration", "רישיון נגרר"], ["trailer_test", "אישור טסט לנגרר"], ["trailer_insurance", "ביטוח נגרר"],
     ["other", "מסמך אחר"]
+  ],
+  maintenance: [
+    ["maintenance_invoice", "חשבונית טיפול / תיקון"], ["maintenance_warranty", "אחריות / כתב שירות"], ["other", "מסמך אחר"]
   ]
 };
 
@@ -28,7 +32,7 @@ export default function DocumentsPage() {
   const router = useRouter();
   const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false);
   const [fleet,setFleet]=useState(null), [session,setSession]=useState(null);
-  const [vehicles,setVehicles]=useState([]), [drivers,setDrivers]=useState([]), [trailers,setTrailers]=useState([]);
+  const [vehicles,setVehicles]=useState([]), [drivers,setDrivers]=useState([]), [trailers,setTrailers]=useState([]), [maintenanceRecords,setMaintenanceRecords]=useState([]);
   const [documents,setDocuments]=useState([]), [message,setMessage]=useState("");
   const [entityType,setEntityType]=useState("vehicle"), [entityId,setEntityId]=useState("");
   const [documentType,setDocumentType]=useState("vehicle_test"), [title,setTitle]=useState("");
@@ -36,23 +40,24 @@ export default function DocumentsPage() {
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
-  const entityRows = entityType==="vehicle" ? vehicles : entityType==="driver" ? drivers : trailers;
+  const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
   const entityLabel = item => entityType==="vehicle"
     ? [item.registration_number,item.make,item.model].filter(Boolean).join(" · ")
-    : entityType==="driver" ? item.full_name : [item.registration_number,item.make,item.model].filter(Boolean).join(" · ");
+    : entityType==="driver" ? item.full_name : entityType==="maintenance" ? [item.maintenance_type,vehicles.find(v=>v.id===item.vehicle_id)?.registration_number,item.scheduled_at].filter(Boolean).join(" · ") : [item.registration_number,item.make,item.model].filter(Boolean).join(" · ");
 
   async function load(fleetId, role) {
-    const [v,d,t,docs] = await Promise.all([
+    const [v,d,t,m,docs] = await Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("drivers").select("id,full_name,license_number").eq("fleet_id",fleetId).order("full_name"),
       supabase.from("trailers").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
-      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
+      supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
+      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
     ]);
-    const error=v.error||d.error||t.error||docs.error;
+    const error=v.error||d.error||t.error||m.error||docs.error;
     if(error) throw error;
-    setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setDocuments(docs.data||[]);
+    setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setMaintenanceRecords(m.data||[]);setDocuments(docs.data||[]);
     if(!entityId) {
-      const initial=entityType==="vehicle"?v.data?.[0]?.id:entityType==="driver"?d.data?.[0]?.id:t.data?.[0]?.id;
+      const initial=entityType==="vehicle"||entityType==="equipment"?v.data?.[0]?.id:entityType==="driver"?d.data?.[0]?.id:entityType==="trailer"?t.data?.[0]?.id:m.data?.[0]?.id;
       if(initial)setEntityId(initial);
     }
   }
@@ -80,7 +85,7 @@ export default function DocumentsPage() {
   useEffect(()=>{
     const options=TYPE_OPTIONS[entityType]||[];
     setDocumentType(options[0]?.[0]||"other");
-    const rows=entityType==="vehicle"?vehicles:entityType==="driver"?drivers:trailers;
+    const rows=entityType==="vehicle"||entityType==="equipment"?vehicles:entityType==="driver"?drivers:entityType==="trailer"?trailers:maintenanceRecords;
     setEntityId(rows[0]?.id||"");
     setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
   },[entityType]);
@@ -88,17 +93,18 @@ export default function DocumentsPage() {
   const entityMap=useMemo(()=>({
     vehicle:Object.fromEntries(vehicles.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
     driver:Object.fromEntries(drivers.map(x=>[x.id,x.full_name])),
-    trailer:Object.fromEntries(trailers.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")]))
+    trailer:Object.fromEntries(trailers.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
+    maintenance:Object.fromEntries(maintenanceRecords.map(x=>[x.id,[x.maintenance_type,vehicles.find(v=>v.id===x.vehicle_id)?.registration_number,x.scheduled_at].filter(Boolean).join(" · ")]))
   }),[vehicles,drivers,trailers]);
 
   function documentEntityName(doc){
-    const id=doc.vehicle_id||doc.driver_id||doc.trailer_id;
+    const id=doc.vehicle_id||doc.driver_id||doc.trailer_id||doc.maintenance_record_id;
     return entityMap[doc.entity_type]?.[id]||"פריט לא מזוהה";
   }
   function formatDate(value){return value?new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(value+"T12:00:00.000Z")):"לא הוזן";}
   function expiryLabel(doc){
     if(!doc.expires_at)return "ללא תאריך תפוגה";
-    const days=Math.ceil((new Date(doc.expires_at+"T00:00:00").getTime()-new Date(new Date().toDateString()).getTime())/86400000);
+    const days=differenceInCalendarDays(doc.expires_at,getIsraelCalendarDate());
     if(days<0)return "פג תוקף";
     if(days<=30)return "יפוג בתוך "+days+" ימים";
     return "בתוקף עד "+formatDate(doc.expires_at);
@@ -123,6 +129,7 @@ export default function DocumentsPage() {
         vehicle_id:entityType==="vehicle"?entityId:null,
         driver_id:entityType==="driver"?entityId:null,
         trailer_id:entityType==="trailer"?entityId:null,
+        maintenance_record_id:entityType==="maintenance"?entityId:null,
         document_type:documentType,title:title.trim()||TYPE_OPTIONS[entityType].find(x=>x[0]===documentType)?.[1]||"מסמך",
         file_path:path,original_filename:file.name,mime_type:file.type,file_size_bytes:file.size,
         document_number:documentNumber.trim()||null,issued_at:issuedAt||null,expires_at:expiresAt||null,
@@ -187,7 +194,7 @@ export default function DocumentsPage() {
         <h3>העלאת מסמך חדש</h3>
         <form className="driver-form" onSubmit={uploadDocument}>
           <div className="driver-form-grid">
-            <label>סוג פריט<select value={entityType} onChange={e=>setEntityType(e.target.value)}><option value="vehicle">רכב</option><option value="driver">נהג</option><option value="trailer">נגרר</option></select></label>
+            <label>סוג פריט<select value={entityType} onChange={e=>setEntityType(e.target.value)}><option value="vehicle">רכב</option><option value="driver">נהג</option><option value="trailer">נגרר</option><option value="maintenance">טיפול / תיקון</option><option value="equipment">ציוד מיוחד</option></select></label>
             <label>בחירת פריט<select value={entityId} onChange={e=>setEntityId(e.target.value)} required><option value="">בחר...</option>{entityRows.map(item=><option key={item.id} value={item.id}>{entityLabel(item)}</option>)}</select></label>
             <label>סוג מסמך<select value={documentType} onChange={e=>setDocumentType(e.target.value)}>{TYPE_OPTIONS[entityType].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
             <label>שם המסמך<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="למשל: ביטוח חובה 2027"/></label>
