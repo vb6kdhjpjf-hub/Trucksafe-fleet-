@@ -60,7 +60,7 @@ export default function TrailersPage(){
    length_cm:form.length_cm===""?null:Number(form.length_cm),width_cm:form.width_cm===""?null:Number(form.width_cm),
    height_cm:form.height_cm===""?null:Number(form.height_cm),axle_count:form.axle_count===""?null:Number(form.axle_count),
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
-   status:form.status,notes:form.notes.trim()||null
+   status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
   };
   setBusy(true);setMessage("");
   try{
