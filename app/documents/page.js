@@ -170,8 +170,8 @@ export default function DocumentsPage() {
     setBusy(true);setMessage("");
     try{
       const payload=status==="verified"
-        ?{verification_status:"verified",verified_at:new Date().toISOString(),verified_by:session.user.id,verification_note:note,rejection_reason:null}
-        :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note};
+        ?{verification_status:"verified",verified_at:new Date().toISOString(),verified_by:session.user.id,verification_note:note,rejection_reason:null,updated_at:new Date().toISOString()}
+        :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note,updated_at:new Date().toISOString()};
       const {error}=await supabase.from("fleet_compliance_documents").update(payload).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
       setReviewId("");setReviewNote("");await load(fleet.id,fleet.role);
@@ -185,7 +185,7 @@ export default function DocumentsPage() {
     if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק."))return;
     setBusy(true);setMessage("");
     try{
-      const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
+      const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
       await load(fleet.id,fleet.role);setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
     }catch(error){setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
