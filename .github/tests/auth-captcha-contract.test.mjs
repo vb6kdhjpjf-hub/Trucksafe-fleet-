@@ -23,3 +23,17 @@ test("sign-in, sign-up, and password reset pass the fresh CAPTCHA token to Supab
   assert.match(page, /<TurnstileCaptcha ref=\{captchaRef\} onToken=\{setCaptchaToken\}\s*\/>/);
   assert.match(page, /finally\s*\{\s*resetCaptcha\(\);/);
 });
+
+test("auth and workspace bootstrap requests have bounded wait times", () => {
+  assert.ok(page.includes("withTimeout(supabase.auth.getSession(),12000"));
+  assert.ok(page.includes("supabase.auth.getUser(persistedSession.access_token)"));
+  assert.ok(page.includes("supabase.auth.signInWithPassword({email:cleanEmail,password,options:{captchaToken:verifiedCaptchaToken}}),15000"));
+  assert.ok(page.includes("setWorkspaceError(error?.message||") && page.includes("setWorkspaceChecked(true)"));
+});
+
+test("dashboard bootstrap and secondary reads have bounded wait times", () => {
+  assert.ok(page.includes("dashboardResults=await withTimeout("));
+  assert.match(page, /טעינת נתוני לוח הבקרה נמשכה זמן רב מדי/);
+  assert.match(page, /בדיקת מסמכי הרכב נמשכה זמן רב מדי/);
+  assert.match(page, /טעינת מיקומי הנסיעות נמשכה זמן רב מדי/);
+});
