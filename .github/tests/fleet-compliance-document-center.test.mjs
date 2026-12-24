@@ -57,3 +57,20 @@ test("trailer assignments synchronize vehicle trailer_count through a trigger",(
  assert.match(trailerSyncMigration,/set trailer_count =/);
  assert.match(trailerSyncMigration,/registration review/i);
 });
+
+const tripGateMigration=readFileSync(new URL("../../supabase/migrations/20261224140000_enforce_verified_documents_for_active_trips.sql",import.meta.url),"utf8");
+test("active trip creation and activation require verified current driver and vehicle evidence",()=>{
+ assert.match(tripGateMigration,/before insert or update of status on public\.trips/i);
+ assert.match(tripGateMigration,/driver_license/);
+ assert.match(tripGateMigration,/vehicle_test/);
+ assert.match(tripGateMigration,/vehicle_insurance/);
+ assert.match(tripGateMigration,/registration_verification_status is distinct from 'verified'/);
+ assert.match(tripGateMigration,/storage\.objects/);
+});
+test("assigned trailers require matching verified documents and physical configuration",()=>{
+ for(const type of ["trailer_registration","trailer_test","trailer_insurance"]) assert.ok(tripGateMigration.includes(type));
+ assert.match(tripGateMigration,/v_trailer_count<>v_vehicle\.trailer_count/);
+ assert.match(tripGateMigration,/gross_weight_kg is null/);
+ assert.match(tripGateMigration,/length_cm is null or t\.width_cm is null or t\.height_cm is null/);
+ assert.match(tripGateMigration,/sync_trailer_trip_status_trigger/);
+});
