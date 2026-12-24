@@ -41,6 +41,7 @@ export default function DocumentsPage() {
   const [documentType,setDocumentType]=useState("vehicle_test"), [title,setTitle]=useState("");
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
+  const [pendingTarget,setPendingTarget]=useState(null);
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
   const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
@@ -50,9 +51,9 @@ export default function DocumentsPage() {
 
   async function load(fleetId, role) {
     const [v,d,t,m,docs] = await Promise.all([
-      supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
-      supabase.from("drivers").select("id,full_name,license_number").eq("fleet_id",fleetId).order("full_name"),
-      supabase.from("trailers").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
+      supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number"),
+      supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at").eq("fleet_id",fleetId).order("full_name"),
+      supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
       supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
     ]);
@@ -89,7 +90,10 @@ export default function DocumentsPage() {
     const options=TYPE_OPTIONS[entityType]||[];
     setDocumentType(options[0]?.[0]||"other");
     const rows=entityType==="vehicle"||entityType==="equipment"?vehicles:entityType==="driver"?drivers:entityType==="trailer"?trailers:maintenanceRecords;
-    setEntityId(rows[0]?.id||"");
+    const target=pendingTarget?.entityType===entityType?pendingTarget:null;
+    setEntityId(target?.entityId||rows[0]?.id||"");
+    setDocumentType(target?.documentType||options[0]?.[0]||"other");
+    if(target)setPendingTarget(null);
     setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
   },[entityType]);
 
@@ -100,6 +104,58 @@ export default function DocumentsPage() {
     trailer:Object.fromEntries(trailers.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
     maintenance:Object.fromEntries(maintenanceRecords.map(x=>[x.id,[x.maintenance_type,vehicles.find(v=>v.id===x.vehicle_id)?.registration_number,x.scheduled_at].filter(Boolean).join(" · ")]))
   }),[vehicles,drivers,trailers,maintenanceRecords]);
+
+  const complianceAlerts=useMemo(()=>{
+    const today=getIsraelCalendarDate();
+    const alerts=[];
+    const add=(entityType,entityId,entityName,documentType,label,dueDate,document,legacy=false)=>{
+      let severity="ok",message="בתוקף";
+      if(legacy){
+        if(!document){severity="missing";message="מסמך רישוי הרכב טרם אומת";}
+      }else if(!document||document.verification_status!=="verified"){
+        severity="missing";message="חסר מסמך מאומת";
+      }
+      const expiry=dueDate||document?.expires_at||null;
+      if(!expiry){if(severity==="ok"){severity="missing";message="חסר תאריך תוקף";}}
+      else{
+        const days=differenceInCalendarDays(expiry,today);
+        if(days<0){severity="expired";message="פג תוקף";}
+        else if(days<=30&&severity==="ok"){severity="soon";message="יפוג בתוך "+days+" ימים";}
+      }
+      if(severity!=="ok")alerts.push({entityType,entityId,entityName,documentType,label,message,severity,legacy});
+    };
+    for(const v of vehicles){
+      const name=[v.registration_number,v.make,v.model].filter(Boolean).join(" · ");
+      const test=documents.find(d=>d.entity_type==="vehicle"&&d.vehicle_id===v.id&&d.document_type==="vehicle_test"&&!d.archived_at);
+      const insurance=documents.find(d=>d.entity_type==="vehicle"&&d.vehicle_id===v.id&&d.document_type==="vehicle_insurance"&&!d.archived_at);
+      add("vehicle",v.id,name,"vehicle_test","טסט",v.test_due_at,test);
+      add("vehicle",v.id,name,"vehicle_insurance","ביטוח",v.insurance_due_at,insurance);
+      add("vehicle",v.id,name,"vehicle_registration","רישיון רכב",v.registration_due_at,v.registration_verification_status==="verified"&&v.registration_document_path?{verification_status:"verified",expires_at:v.registration_due_at}:null,true);
+    }
+    for(const d of drivers){
+      const document=documents.find(x=>x.entity_type==="driver"&&x.driver_id===d.id&&x.document_type==="driver_license"&&!x.archived_at);
+      add("driver",d.id,d.full_name,"driver_license","רישיון נהיגה",d.license_expires_at,document);
+    }
+    for(const t of trailers){
+      const name=[t.registration_number,t.make,t.model].filter(Boolean).join(" · ");
+      const registration=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_registration"&&!d.archived_at);
+      const test=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_test"&&!d.archived_at);
+      const insurance=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_insurance"&&!d.archived_at);
+      add("trailer",t.id,name,"trailer_registration","רישיון נגרר",t.registration_due_at,registration);
+      add("trailer",t.id,name,"trailer_test","טסט נגרר",t.test_due_at,test);
+      add("trailer",t.id,name,"trailer_insurance","ביטוח נגרר",t.insurance_due_at,insurance);
+    }
+    const order={expired:0,missing:1,soon:2};
+    return alerts.sort((a,b)=>order[a.severity]-order[b.severity]);
+  },[vehicles,drivers,trailers,documents]);
+
+  function selectAlert(alert){
+    if(alert.legacy){setMessage("לרישיון רכב יש תהליך אימות ייעודי בכרטיס הרכב. פתח את ניהול הרכבים בלוח הבקרה והשלם את ההעלאה והאישור.");return;}
+    const target={entityType:alert.entityType,entityId:alert.entityId,documentType:alert.documentType};
+    if(alert.entityType===entityType){setEntityId(alert.entityId);setDocumentType(alert.documentType);}
+    else{setPendingTarget(target);setEntityType(alert.entityType);}
+    setMessage("בחר את המסמך המתאים והעלה אותו. לאחר מכן מנהל מורשה יוכל לבדוק ולאשר אותו.");
+  }
 
   function documentEntityName(doc){
     const id=doc.vehicle_id||doc.driver_id||doc.trailer_id||doc.maintenance_record_id;
@@ -198,6 +254,16 @@ export default function DocumentsPage() {
     <section className="fleet-content">
       <div className="section-heading"><div><h2>מרכז מסמכי צי</h2><p>מסמכי רכבים, נהגים ונגררים במקום אחד — עם תוקף, אימות והיסטוריית בדיקה</p></div><span className="role-pill">{documents.length} מסמכים פעילים</span></div>
       {message&&<div className="auth-message" role="status">{message}</div>}
+      <section className="fleet-panel" style={{marginBottom:18}}>
+        <div className="fleet-panel-head"><div><h3>התראות מסמכים ותוקף</h3><p>מסמכים חסרים, ממתינים לאימות או מתקרבים לפקיעה</p></div><span className="role-pill">{complianceAlerts.length} התראות</span></div>
+        {complianceAlerts.length===0?<div className="fleet-empty">לא זוהו כרגע פערי מסמכי חובה ברשומות שנטענו.</div>:<div className="driver-list">
+          {complianceAlerts.map((alert,index)=><article className="data-row" key={alert.entityType+"-"+alert.entityId+"-"+alert.documentType}>
+            <div style={{flex:"1 1 230px"}}><b>{alert.label} · {alert.entityName}</b><p>{alert.message}</p></div>
+            <span className={alert.severity==="expired"?"status-late":alert.severity==="soon"?"status-pending":"status-late"}>{alert.severity==="expired"?"פג תוקף":alert.severity==="soon"?"מתקרב לפקיעה":"חסר / לא מאומת"}</span>
+            {canManage&&(alert.legacy?<a className="secondary-button" href="/">פתיחת כרטיס רכב</a>:<button className="secondary-button" onClick={()=>selectAlert(alert)}>השלמת מסמך</button>)}
+          </article>)}
+        </div>}
+      </section>
       {canManage&&<section className="fleet-panel" style={{marginBottom:18}}>
         <h3>העלאת מסמך חדש</h3>
         <form className="driver-form" onSubmit={uploadDocument}>
