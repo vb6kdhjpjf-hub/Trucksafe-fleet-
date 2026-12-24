@@ -118,6 +118,9 @@ export default function DocumentsPage() {
     if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
     if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
+    if(issuedAt&&issuedAt>getIsraelCalendarDate()){setMessage("תאריך ההנפקה אינו יכול להיות בעתיד.");return;}
+    const requiresExpiry=["vehicle_test","vehicle_insurance","driver_license","driver_permit","trailer_registration","trailer_test","trailer_insurance"].includes(documentType);
+    if(requiresExpiry&&!expiresAt){setMessage("למסמך זה חובה להזין תאריך תוקף.");return;}
     if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
     const documentId=globalThis.crypto.randomUUID();
     const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
@@ -159,6 +162,7 @@ export default function DocumentsPage() {
     if(!fleet||!canManage||busy)return;
     const note=reviewNote.trim();
     if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}
+    if(status==="verified"&&doc.expires_at&&doc.expires_at<getIsraelCalendarDate()){setMessage("לא ניתן לאשר מסמך שפג תוקפו. יש להעלות מסמך עדכני.");return;}
     if(status==="rejected"&&note.length<5){setMessage("כדי לדחות מסמך יש להזין סיבת דחייה.");return;}
     setBusy(true);setMessage("");
     try{
