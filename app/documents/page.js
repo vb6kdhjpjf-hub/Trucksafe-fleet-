@@ -160,7 +160,9 @@ export default function DocumentsPage() {
     const target={entityType:alert.entityType,entityId:alert.entityId,documentType:alert.documentType};
     if(alert.entityType===entityType){setEntityId(alert.entityId);setDocumentType(alert.documentType);}
     else{setPendingTarget(target);setEntityType(alert.entityType);}
-    setMessage("בחר את המסמך המתאים והעלה אותו. לאחר מכן מנהל מורשה יוכל לבדוק ולאשר אותו.");
+    setMessage("הטופס מוכן להשלמת המסמך. בחר קובץ והעלה אותו; לאחר מכן מנהל מורשה יוכל לבדוק ולאשר אותו.");
+    // The form is below the alert list; bring it into view so the action is visible on mobile.
+    document.getElementById("document-upload-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function documentEntityName(doc){
@@ -270,7 +272,7 @@ export default function DocumentsPage() {
           </article>)}
         </div>}
       </section>
-      {canManage&&<section className="fleet-panel" style={{marginBottom:18}}>
+      {canManage&&<section id="document-upload-panel" className="fleet-panel" style={{marginBottom:18, scrollMarginTop: 16 }}>
         <h3>העלאת מסמך חדש</h3>
         <form className="driver-form" onSubmit={uploadDocument}>
           <div className="driver-form-grid">
