@@ -29,6 +29,8 @@ test("document UI validates file type and size and requires human verification",
  assert.match(docs,/MIME_TYPES\.includes\(file\.type\)/);
  assert.match(docs,/verification_status:"verified"/);
  assert.match(docs,/verification_note:note/);
+ assert.match(docs,/vehicle_id:entityType==="vehicle"\|\|entityType==="equipment"\?entityId:null/);
+ assert.match(docs,/equipment:\s*\[/);
  assert.match(docs,/אינו נחשב מאומת עד לאישור מורשה/);
  assert.match(docs,/requiresExpiry&&!expiresAt/);
  assert.match(docs,/לא ניתן לאשר מסמך שפג תוקפו/);
@@ -66,6 +68,7 @@ test("active trip creation and activation require verified current driver and ve
  assert.match(tripGateMigration,/vehicle_insurance/);
  assert.match(tripGateMigration,/registration_verification_status is distinct from 'verified'/);
  assert.match(tripGateMigration,/storage\.objects/);
+ assert.match(tripGateMigration,/sync_verified_compliance_document_expiry_trigger/);
 });
 test("assigned trailers require matching verified documents and physical configuration",()=>{
  for(const type of ["trailer_registration","trailer_test","trailer_insurance"]) assert.ok(tripGateMigration.includes(type));
