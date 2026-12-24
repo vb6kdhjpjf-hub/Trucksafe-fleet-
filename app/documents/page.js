@@ -92,10 +92,11 @@ export default function DocumentsPage() {
 
   const entityMap=useMemo(()=>({
     vehicle:Object.fromEntries(vehicles.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
+    equipment:Object.fromEntries(vehicles.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
     driver:Object.fromEntries(drivers.map(x=>[x.id,x.full_name])),
     trailer:Object.fromEntries(trailers.map(x=>[x.id,[x.registration_number,x.make,x.model].filter(Boolean).join(" · ")])),
     maintenance:Object.fromEntries(maintenanceRecords.map(x=>[x.id,[x.maintenance_type,vehicles.find(v=>v.id===x.vehicle_id)?.registration_number,x.scheduled_at].filter(Boolean).join(" · ")]))
-  }),[vehicles,drivers,trailers]);
+  }),[vehicles,drivers,trailers,maintenanceRecords]);
 
   function documentEntityName(doc){
     const id=doc.vehicle_id||doc.driver_id||doc.trailer_id||doc.maintenance_record_id;
