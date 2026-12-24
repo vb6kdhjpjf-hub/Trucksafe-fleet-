@@ -43,3 +43,17 @@ test("dashboard exposes document center and trailer management",()=>{
  assert.match(dashboard,/<a href="\/trailers">ניהול נגררים<\/a>/);
  assert.match(dashboard,/<a href="\/documents">מרכז מסמכים<\/a>/);
 });
+
+const grantsMigration=readFileSync(new URL("../../supabase/migrations/20261224133000_grant_compliance_table_privileges.sql",import.meta.url),"utf8");
+const trailerSyncMigration=readFileSync(new URL("../../supabase/migrations/20261224130000_sync_vehicle_trailer_count.sql",import.meta.url),"utf8");
+test("new tables receive only the minimum authenticated privileges",()=>{
+ assert.match(grantsMigration,/grant select,insert,update on public\.trailers to authenticated/i);
+ assert.match(grantsMigration,/grant select,insert,update on public\.fleet_compliance_documents to authenticated/i);
+ assert.match(grantsMigration,/grant select on public\.fleet_compliance_document_audit to authenticated/i);
+ assert.doesNotMatch(grantsMigration,/grant delete|grant all|grant truncate/i);
+});
+test("trailer assignments synchronize vehicle trailer_count through a trigger",()=>{
+ assert.match(trailerSyncMigration,/sync_vehicle_trailer_count_trigger/);
+ assert.match(trailerSyncMigration,/set trailer_count =/);
+ assert.match(trailerSyncMigration,/registration review/i);
+});
