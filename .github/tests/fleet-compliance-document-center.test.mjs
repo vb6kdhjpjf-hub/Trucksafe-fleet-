@@ -159,3 +159,13 @@ test("vehicle and special-equipment document types match their entity constraint
  assert.doesNotMatch(vehicleOptions,/equipment_manual|equipment_certificate/);
  assert.match(docs,/equipment:\s*\[\s*\["equipment_manual"/);
 });
+
+
+const turnstile=readFileSync(new URL("../../components/TurnstileCaptcha.jsx",import.meta.url),"utf8");
+test("Turnstile loader times out, clears stale scripts and offers an explicit retry",()=>{
+ assert.match(turnstile,/script-timeout/);
+ assert.match(turnstile,/staleScript\.remove\(\)/);
+ assert.match(turnstile,/setAttempt\(\(value\) => value \+ 1\)/);
+ assert.match(turnstile,/נסה לטעון שוב/);
+ assert.match(turnstile,/"error-callback": \(code\) => fail\(code \|\| "widget-error"\)/);
+});
