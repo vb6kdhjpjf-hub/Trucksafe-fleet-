@@ -505,3 +505,37 @@ button, a { -webkit-tap-highlight-color: transparent; }
     white-space: nowrap;
   }
 }
+
+
+/* iOS/mobile navigation fix: dropdowns must not be clipped by the header scroller. */
+@media (max-width: 700px) {
+  .drivers-header-actions {
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+    flex-wrap: wrap !important;
+  }
+
+  .fleet-nav-groups {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .fleet-nav-group {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .fleet-nav-menu {
+    position: absolute;
+    z-index: 1000;
+    top: calc(100% + 7px);
+    right: 0;
+    max-height: min(65vh, 420px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
