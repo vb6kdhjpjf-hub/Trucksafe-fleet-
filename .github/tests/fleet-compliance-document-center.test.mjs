@@ -77,3 +77,9 @@ test("assigned trailers require matching verified documents and physical configu
  assert.match(tripGateMigration,/length_cm is null or t\.width_cm is null or t\.height_cm is null/);
  assert.match(tripGateMigration,/sync_trailer_trip_status_trigger/);
 });
+
+const nonExpiringMigration=readFileSync(new URL("../../supabase/migrations/20261224143000_allow_nonexpiring_document_verification.sql",import.meta.url),"utf8");
+test("non-expiring invoices and equipment manuals can be reviewed without expiry dates",()=>{
+ assert.match(nonExpiringMigration,/new\.document_type in \('vehicle_test','vehicle_insurance','vehicle_registration','driver_license','driver_permit','driver_medical_certificate','trailer_registration','trailer_test','trailer_insurance'\)/);
+ assert.match(nonExpiringMigration,/new\.verified_by is distinct from auth\.uid\(\)/);
+});
