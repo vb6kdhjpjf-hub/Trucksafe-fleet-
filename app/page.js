@@ -53,6 +53,9 @@ export default function Home() {
   const [liveLocations,setLiveLocations]=useState([]);
   const [showVehicle,setShowVehicle]=useState(false);
   const [registration,setRegistration]=useState("");
+  const [testDueAt,setTestDueAt]=useState("");
+  const [insuranceDueAt,setInsuranceDueAt]=useState("");
+  const [registrationDueAt,setRegistrationDueAt]=useState("");
   const [vehicleType,setVehicleType]=useState("משאית");
   const [bodyType,setBodyType]=useState("rigid_truck");
   const [vehicleMake,setVehicleMake]=useState("");
@@ -496,13 +499,13 @@ export default function Home() {
       setBusy(false);
       return;
     }
-    const payload={fleet_id:fleet.id,registration_number:registration.trim(),vehicle_type:vehicleType,body_type:bodyType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,
+    const payload={fleet_id:fleet.id,registration_number:registration.trim(),vehicle_type:vehicleType,body_type:bodyType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,test_due_at:testDueAt||null,insurance_due_at:insuranceDueAt||null,registration_due_at:registrationDueAt||null,
       ...(supplied?routing:{height_cm:null,width_cm:null,length_cm:null,gross_weight_kg:null,empty_weight_kg:null,axle_count:null,trailer_count:0,weight_per_axle_kg:null,routing_vehicle_type:null})
     };
     const {error}=await supabase.from("vehicles").insert(payload);
     if(error)setMessage("לא הצלחנו להוסיף רכב: "+error.message);
     else {
-      setRegistration("");setVehicleMake("");setAssignedDriverId("");setBodyType("rigid_truck");setShowVehicle(false);
+      setRegistration("");setTestDueAt("");setInsuranceDueAt("");setRegistrationDueAt("");setVehicleMake("");setAssignedDriverId("");setBodyType("rigid_truck");setShowVehicle(false);
       setRoutingVehicleType("StraightTruck");setHeightCm("");setWidthCm("");setLengthCm("");setGrossWeightKg("");setEmptyWeightKg("");setAxleCount("");setTrailerCount("0");setWeightPerAxleKg("");
       await loadFleet(session.user);setMessage("הרכב נוסף לצי.");
     }
@@ -513,6 +516,9 @@ export default function Home() {
     setShowVehicle(false);
     setEditingVehicleId(vehicle.id);
     setVehicleType(vehicle.vehicle_type || "משאית");
+    setTestDueAt(vehicle.test_due_at || "");
+    setInsuranceDueAt(vehicle.insurance_due_at || "");
+    setRegistrationDueAt(vehicle.registration_due_at || "");
     setBodyType(vehicle.body_type || "rigid_truck");
     setVehicleMake(vehicle.make || "");
     setAssignedDriverId(vehicle.assigned_driver_id || "");
@@ -566,6 +572,9 @@ export default function Home() {
       body_type:bodyType,
       make:vehicleMake.trim()||null,
       assigned_driver_id:assignedDriverId||null,
+      test_due_at:testDueAt||null,
+      insurance_due_at:insuranceDueAt||null,
+      registration_due_at:registrationDueAt||null,
       ...(supplied?routing:{height_cm:null,width_cm:null,length_cm:null,gross_weight_kg:null,empty_weight_kg:null,axle_count:null,trailer_count:0,weight_per_axle_kg:null,routing_vehicle_type:null})
     };
     const {data,error}=await supabase.from("vehicles").update(payload).eq("id",editingVehicleId).eq("fleet_id",fleet.id).eq("is_demo",false).select("id").maybeSingle();
@@ -811,6 +820,10 @@ export default function Home() {
         <label>סוג רכב<select value={vehicleType} onChange={e=>setVehicleType(e.target.value)}><option>משאית</option><option>גורר</option><option>נגרר</option><option>מסחרית</option><option>רכב אחר</option></select></label>
         <label>סיווג מרכב<select value={bodyType} onChange={e=>setBodyType(e.target.value)}><option value="rigid_truck">משאית קשיחה</option><option value="tractor_unit">ראש גורר</option><option value="semi_trailer">סמי־טריילר</option><option value="full_trailer">משאית עם גרור</option><option value="articulated_crane">משאית מנוף זרוע מפרקית</option><option value="telescopic_crane">משאית מנוף טלסקופי</option><option value="loader_crane">משאית מנוף העמסה</option><option value="heavy_lift_crane">משאית מנוף כבד</option><option value="mobile_crane">עגורן נייד</option><option value="aerial_platform">משאית סל / במת הרמה</option><option value="recovery_crane">רכב חילוץ עם מנוף</option><option value="concrete_mixer">מערבל בטון</option><option value="concrete_pump">משאבת בטון</option><option value="tipper">משאית רכינה</option><option value="tanker">מכלית</option><option value="refrigerated">משאית קירור</option><option value="car_carrier">מובילית</option><option value="low_loader">מוביל חריג / low-loader</option><option value="other_special">רכב כבד מיוחד – אחר</option></select></label>
   <label>יצרן / דגם<input value={vehicleMake} onChange={e=>setVehicleMake(e.target.value)} placeholder="לדוגמה: Volvo FH"/></label>
+  <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}><b>תוקף מסמכי רכב</b><p style={{fontSize:12,color:"#718096",margin:"5px 0 10px"}}>יש להזין לפי המסמכים הרשמיים. אין להזין תאריך משוער.</p></div>
+  <label>תוקף טסט<input type="date" value={testDueAt} onChange={e=>setTestDueAt(e.target.value)}/></label>
+  <label>תוקף ביטוח<input type="date" value={insuranceDueAt} onChange={e=>setInsuranceDueAt(e.target.value)}/></label>
+  <label>תוקף רישיון רכב<input type="date" value={registrationDueAt} onChange={e=>setRegistrationDueAt(e.target.value)}/></label>
         <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>isDriverEligibleForVehicleAssignment(d)).map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select><small>מוצגים רק נהגים פעילים עם תאריך תוקף רישיון תקין שלא פג. יש לוודא בנפרד שדרגת הרישיון מתאימה לרכב.</small></label>
         <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}>
           <b>נתוני משאית לניווט (אופציונלי)</b>
@@ -834,6 +847,12 @@ export default function Home() {
   <label>סיווג מרכב<select value={bodyType} onChange={e=>setBodyType(e.target.value)}><option value="rigid_truck">משאית קשיחה</option><option value="tractor_unit">ראש גורר</option><option value="semi_trailer">סמי־טריילר</option><option value="full_trailer">משאית עם גרור</option><option value="articulated_crane">משאית מנוף זרוע מפרקית</option><option value="telescopic_crane">משאית מנוף טלסקופי</option><option value="loader_crane">משאית מנוף העמסה</option><option value="heavy_lift_crane">משאית מנוף כבד</option><option value="mobile_crane">עגורן נייד</option><option value="aerial_platform">משאית סל / במת הרמה</option><option value="recovery_crane">רכב חילוץ עם מנוף</option><option value="concrete_mixer">מערבל בטון</option><option value="concrete_pump">משאבת בטון</option><option value="tipper">משאית רכינה</option><option value="tanker">מכלית</option><option value="refrigerated">משאית קירור</option><option value="car_carrier">מובילית</option><option value="low_loader">מוביל חריג / low-loader</option><option value="other_special">רכב כבד מיוחד – אחר</option></select></label>
   <label>יצרן / דגם<input value={vehicleMake} onChange={e=>setVehicleMake(e.target.value)} placeholder="לדוגמה: Volvo FH"/></label>
   <label>נהג משויך<select value={assignedDriverId} onChange={e=>setAssignedDriverId(e.target.value)}><option value="">ללא נהג משויך</option>{drivers.filter(d=>isDriverEligibleForVehicleAssignment(d)).map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select><small>מוצגים רק נהגים פעילים עם תאריך תוקף רישיון תקין שלא פג. יש לוודא בנפרד שדרגת הרישיון מתאימה לרכב.</small></label>
+  <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}>
+    <b>תוקף מסמכי רכב</b><p style={{fontSize:12,color:"#718096",margin:"5px 0 10px"}}>יש להזין לפי המסמכים הרשמיים. אין להזין תאריך משוער.</p>
+  </div>
+  <label>תוקף טסט<input type="date" value={testDueAt} onChange={e=>setTestDueAt(e.target.value)}/></label>
+  <label>תוקף ביטוח<input type="date" value={insuranceDueAt} onChange={e=>setInsuranceDueAt(e.target.value)}/></label>
+  <label>תוקף רישיון רכב<input type="date" value={registrationDueAt} onChange={e=>setRegistrationDueAt(e.target.value)}/></label>
   <div style={{gridColumn:"1 / -1",borderTop:"1px solid #e5eaf1",paddingTop:12,marginTop:4}}>
     <b>נתוני משאית לניווט</b>
     <p style={{fontSize:12,color:"#718096",margin:"5px 0 10px"}}>יש להזין רק נתונים שמופיעים ברישיון או שנמדדו בפועל. שינוי נתוני ניתוב יחייב בדיקה מחדש של הרישיון.</p>
