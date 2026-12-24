@@ -125,7 +125,7 @@ test("compliance alert completion action scrolls the upload form into view on mo
 });
 
 
-const cleanupMigration=readFileSync(new URL("../../supabase/migrations/20261224153000_allow_safety_manager_cleanup_of_unreferenced_compliance_uploads.sql",import.meta.url),"utf8");
+const cleanupMigration=readFileSync(new URL("../../supabase/migrations/20261224113238_allow_safety_manager_cleanup_of_unreferenced_compliance_uploads.sql",import.meta.url),"utf8");
 test("safety managers can clean up only unreferenced failed compliance uploads",()=>{
  assert.match(cleanupMigration,/fleet_compliance_documents_delete_unreferenced/);
  assert.match(cleanupMigration,/array\['owner','fleet_manager','safety_manager'\]/);
