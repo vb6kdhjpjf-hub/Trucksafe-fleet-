@@ -32,30 +32,31 @@ export default function ReportsPage() {
   const reportRequestGenerationRef = useRef(0);
 
   async function loadReport(id, authGeneration = authGenerationRef.current) {
-    if (!id) return;
+    if (!id) return false;
     const requestGeneration = ++reportRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current;
+    try{
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const { data, error: tripError } = await withTimeout(supabase.from("trips")
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
       .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500),15000,"טעינת הנסיעות לדוחות ארכה יותר מדי.");
-    if (!isCurrent()) return;
-    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return; }
+    if (!isCurrent()) return false;
+    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }
     const { data: maintenanceRows, error: maintenanceError } = await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500),15000,"טעינת הוצאות התחזוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return; }
+    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }
     if (!isCurrent()) return;
     setMaintenance(maintenanceRows || []);
     const { data: incidentRows, error: incidentError } = await withTimeout(supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500),15000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return; }
+    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }
     if (!isCurrent()) return;
     setIncidents(incidentRows || []);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
     const vehicleIds = [...new Set((data || []).map(t => t.vehicle_id).filter(Boolean))];
     const [driverRows, vehicleRows] = await withTimeout(Promise.all([
-      ids.length ? supabase.from("drivers").select("id,full_name").in("id", ids) : Promise.resolve({ data: [] }),
+      ids.length ? supabase.from("drivers").select("id,full_name").eq("fleet_id",id).in("id", ids) : Promise.resolve({ data: [],error:null }),
       vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").eq("fleet_id",id).in("id", vehicleIds) : Promise.resolve({ data: [],error:null })
     ]),15000,"טעינת פרטי הנהגים והרכבים ארכה יותר מדי.");
     if (!isCurrent()) return;
@@ -65,7 +66,7 @@ export default function ReportsPage() {
       "חישוב מרחקי ה-GPS לדוחות ארך יותר מדי."
     );
     if(!isCurrent())return;
-    if(distanceError){setError("לא ניתן לחשב מרחקי GPS לדוחות: "+distanceError.message);return;}
+    if(distanceError){setError("לא ניתן לחשב מרחקי GPS לדוחות: "+distanceError.message);return false;}
     const distanceByTrip=new Map((distanceRows||[]).map(row=>[row.trip_id,row]));
     const rows=(data||[]).map(trip=>{
       const summary=distanceByTrip.get(trip.id);
@@ -77,6 +78,11 @@ export default function ReportsPage() {
     if (!isCurrent()) return;
     setTrips(rows);
     setError("");
+    return true;
+    }catch(error){
+      if(isCurrent())setError("טעינת הדוחות נכשלה: "+(error?.message||"שגיאה"));
+      return false;
+    }
   }
 
   useEffect(() => {
