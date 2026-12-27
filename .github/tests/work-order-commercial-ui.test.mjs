@@ -69,3 +69,7 @@ test("work-order reads and mutations are guarded against stale tenant state",()=
   assert.match(page,/clearPrivateState/);
   assert.match(page,/if\(!authContext\.isCurrent\(\)\)return/);
 });
+
+test("work-order pending create keys are cleared when tenant identity changes",()=>{
+  assert.match(page,/createAttemptRef\.current=null/);
+});
