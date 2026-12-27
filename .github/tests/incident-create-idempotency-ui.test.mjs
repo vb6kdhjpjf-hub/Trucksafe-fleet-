@@ -6,7 +6,7 @@ const page=readFileSync(new URL("../../app/incidents/page.js",import.meta.url),"
 
 test("incident and photo submissions reuse one stable request ID across ambiguous retries",()=>{
   assert.match(page,/incidentCreateRequestRef=useRef\(null\)/);
-  assert.match(page,/incidentSubmitInFlightRef=useRef\(false\)/);
+  assert.match(page,/incidentSubmitInFlightRef=useRef\(null\)/);
   assert.match(page,/trucksafe:incident-create:/);
   assert.match(page,/fingerprintIncidentPhoto\(photoFile\)/);
   assert.match(page,/fleetId\+"\/incidents\/"+requestId/);
@@ -20,7 +20,7 @@ test("incident and photo submissions reuse one stable request ID across ambiguou
 test("incident save failures retain the retry key and do not delete a possibly referenced photo",()=>{
   assert.match(page,/מפתח הבקשה נשמר כדי למנוע כפילות/);
   assert.match(page,/window\.sessionStorage\.removeItem\(storageKey\)/);
-  assert.match(page,/incidentSubmitInFlightRef\.current=false/);
+  assert.match(page,/incidentSubmitInFlightRef\.current===incidentLockToken\)incidentSubmitInFlightRef\.current=null/);
   assert.match(page,/האירוע נשמר, אך הרשימה לא התרעננה/);
   assert.doesNotMatch(page,/storage\.from\("incident-photos"\)\.remove\(\[photoPath\]\)/);
 });
@@ -41,4 +41,9 @@ test("incident changed submissions wait for the previous request to settle befor
   assert.match(page,/ageMs<30000/);
   assert.match(page,/createdAt:stored\?\.createdAt\|\|Date\.now\(\)/);
   assert.match(page,/דיווח קודם עדיין עשוי להישמר/);
+});
+
+test("incident submission lock cannot be released by a stale request from another account",()=>{
+ assert.match(page,/const incidentLockToken=\{\};incidentSubmitInFlightRef\.current=incidentLockToken/);
+ assert.match(page,/if\(!preserveLock&&incidentSubmitInFlightRef\.current===incidentLockToken\)incidentSubmitInFlightRef\.current=null/);
 });
