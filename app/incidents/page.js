@@ -187,6 +187,8 @@ export default function IncidentsPage() {
         }catch{}
         const previousAttempt=pending?.storageKey===storageKey?pending:storedAttempt;
         if(previousAttempt&&previousAttempt.fingerprint!==requestFingerprint){
+          const ageMs=Date.now()-Number(previousAttempt.createdAt||0);
+          if(ageMs<30000){setMessage("דיווח קודם עדיין עשוי להישמר. המתן מעט ורענן לפני שינוי פרטי הדיווח.");return;}
           const {data:previousIncident,error:previousLookupError}=await withTimeout(
             supabase.from("incidents").select("id,created_by").eq("fleet_id",fleetId).eq("id",previousAttempt.id).maybeSingle(),
             10000,
@@ -205,7 +207,7 @@ export default function IncidentsPage() {
         const requestId=stored?.id||globalThis.crypto.randomUUID();
         const extension=photoFile?(photoFile.type==="image/png"?"png":photoFile.type==="image/webp"?"webp":"jpg"):null;
         pending={
-          fingerprint:requestFingerprint,id:requestId,reportedAt:stored?.reportedAt||new Date().toISOString(),
+          fingerprint:requestFingerprint,id:requestId,reportedAt:stored?.reportedAt||new Date().toISOString(),createdAt:stored?.createdAt||Date.now(),
           photoPath:photoFile?(stored?.photoPath||fleetId+"/incidents/"+requestId+"."+extension):null,
           storageKey
         };
