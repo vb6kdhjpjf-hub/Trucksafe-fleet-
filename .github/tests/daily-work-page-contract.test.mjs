@@ -37,7 +37,9 @@ test("daily route planning lookup datasets use deterministic bounded pagination"
  for(const table of ["drivers","vehicles","daily_work_plans","shipments","shipment_stops","daily_work_stop_shipment_stops","tasks","daily_work_plan_tasks","daily_work_stops","trips"]){
   assert.ok(page.includes('from("'+table+'")'),"missing query for "+table);
  }
- assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("daily_work_plans"\)/);\n assert.match(page,/טעינת תוכניות קווי החלוקה נכשלה/);\n assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("daily_work_stops"\)/);
+ assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("daily_work_plans"\)/);
+ assert.match(page,/טעינת תוכניות קווי החלוקה נכשלה/);
+ assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("daily_work_stops"\)/);
  assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("trips"\)/);
  assert.match(page,/טעינת נתוני קווי החלוקה ארכה יותר מדי/);
 });
