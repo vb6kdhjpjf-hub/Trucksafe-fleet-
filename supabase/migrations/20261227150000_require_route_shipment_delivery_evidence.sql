@@ -75,6 +75,7 @@ begin
         or not exists (
           select 1 from public.shipment_stops st
           where st.fleet_id=s.fleet_id and st.shipment_id=s.id
+            and st.stop_type='delivery'
         )
         or exists (
           select 1
@@ -89,9 +90,9 @@ begin
            and dn.stop_id=st.id
            and dn.proof_id=dp.id
           where st.fleet_id=s.fleet_id and st.shipment_id=s.id
+            and st.stop_type='delivery'
             and (
-              st.stop_type is distinct from 'delivery'
-              or st.status not in ('completed','partially_completed')
+              st.status not in ('completed','partially_completed')
               or dp.id is null
               or dn.id is null
               or not exists (
