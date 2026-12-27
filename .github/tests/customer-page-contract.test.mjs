@@ -88,3 +88,37 @@ test("customer idempotency migration prevents bypass through legacy direct RPCs"
   assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_idempotent/);
   assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_site_idempotent/);
 });
+
+test("enterprise customer and delivery-site catalogues paginate fully and fail closed at the safety cap",()=>{
+  assert.match(customerPage,/async function loadAllRows\(buildQuery,\{pageSize=500,maxRows=10000/);
+  assert.match(customerPage,/\.range\(offset,offset\+pageSize-1\)/);
+  assert.match(customerPage,/if\(page\.length<pageSize\)return rows/);
+  assert.match(customerPage,/המאגר חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית/);
+  assert.match(customerPage,/\.order\("display_name"\)\.order\("id"\)/);
+  assert.match(customerPage,/\.order\("site_name"\)\.order\("id"\)/);
+});
+
+test("customer and delivery-site editing uses audited role-restricted RPCs only",()=>{
+  assert.match(customerPage,/const masterDataRoles = \["owner","fleet_manager"\]/);
+  assert.match(customerPage,/const canEditMasterData = masterDataRoles\.includes\(fleet\?\.role\)/);
+  assert.match(customerPage,/rpc\("update_customer",\{[\s\S]*?p_fleet_id:fleet\.id[\s\S]*?p_customer_id:editingCustomerId/);
+  assert.match(customerPage,/rpc\("update_customer_site",\{[\s\S]*?p_customer_id:selectedCustomer\.id[\s\S]*?p_site_id:editingSiteId/);
+  assert.match(customerPage,/beginEditCustomer\(customer\)/);
+  assert.match(customerPage,/beginEditSite\(site\)/);
+  assert.doesNotMatch(customerPage,/from\("customers"\)\.(?:insert|update|delete)/);
+  assert.doesNotMatch(customerPage,/from\("customer_sites"\)\.(?:insert|update|delete)/);
+});
+test("customer and site archiving is confirmed, audited through RPCs, and preserves history",()=>{
+  assert.match(customerPage,/window\.confirm\("לארכב את "\+customer\.display_name/);
+  assert.match(customerPage,/rpc\("archive_customer",\{p_fleet_id:fleet\.id,p_customer_id:customer\.id\}\)/);
+  assert.match(customerPage,/window\.confirm\("לארכב את אתר האספקה "\+site\.site_name/);
+  assert.match(customerPage,/rpc\("archive_customer_site",\{p_fleet_id:fleet\.id,p_customer_id:site\.customer_id,p_site_id:site\.id\}\)/);
+  assert.match(customerPage,/היסטוריית המשלוחים תישמר/);
+  assert.match(customerPage,/canEditMasterData&&/);
+});
+test("customer edit and site edit forms are distinct from create flows and reset safely on cancel",()=>{
+  assert.match(customerPage,/onSubmit=\{editingCustomerId\?saveCustomerEdit:createCustomer\}/);
+  assert.match(customerPage,/onSubmit=\{editingSiteId\?saveSiteEdit:createSite\}/);
+  assert.match(customerPage,/setEditingCustomerId\("?"\)/);
+  assert.match(customerPage,/setEditingSiteId\("?"\)/);
+});

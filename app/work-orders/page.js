@@ -16,6 +16,30 @@ const emptyForm = () => ({customer_id:"",order_reference:"",requested_window_sta
 const managerRoles = ["owner","fleet_manager","dispatcher"];
 const canCancelRoles = ["owner","fleet_manager"];
 
+function withTimeout(promise,ms,message){
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})
+  ]).finally(()=>clearTimeout(timer));
+}
+
+async function loadAllRows(buildQuery,message){
+  const rows=[];
+  const pageSize=500,maxRows=10000;
+  for(let offset=0;offset<maxRows;offset+=pageSize){
+    const {data,error}=await withTimeout(buildQuery().range(offset,offset+pageSize-1),15000,message);
+    if(error)throw new Error(error.message||message);
+    const page=data||[];
+    rows.push(...page);
+    if(page.length<pageSize)return rows;
+  }
+  const {data,error}=await withTimeout(buildQuery().range(maxRows,maxRows),15000,message);
+  if(error)throw new Error(error.message||message);
+  if((data||[]).length)throw new Error(message+" היקף הנתונים חורג מ־10,000 רשומות ולא הוצגה רשימה חלקית.");
+  return rows;
+}
+
 function toIso(value){
   if(!value)return null;
   const date=new Date(value);
@@ -46,6 +70,7 @@ export default function WorkOrdersPage(){
   const [form,setForm]=useState(emptyForm);
   const [selectedId,setSelectedId]=useState("");
   const [showForm,setShowForm]=useState(false);
+  const [visibleOrderCount,setVisibleOrderCount]=useState(100);
   const [allocationForm,setAllocationForm]=useState({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -57,6 +82,7 @@ export default function WorkOrdersPage(){
   const canManage=managerRoles.includes(fleet?.role);
   const captureAuthContext=()=>{const generation=authGenerationRef.current,userId=authUserIdRef.current;return {generation,isCurrent:()=>generation===authGenerationRef.current&&userId===authUserIdRef.current};};
   const selected=orders.find(order=>order.id===selectedId)||orders[0]||null;
+  const visibleOrders=orders.slice(0,visibleOrderCount);
   const selectedLines=lines.filter(line=>line.work_order_id===selected?.id);
   const selectedAllocations=allocations.filter(a=>a.work_order_id===selected?.id);
   const availableShipments=shipments.filter(s=>s.customer_id===selected?.customer_id&&["planned","assigned"].includes(s.status));
@@ -64,38 +90,29 @@ export default function WorkOrdersPage(){
   const load=useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
     const requestGeneration=++loadGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-    const [customerResult,orderResult,shipmentResult]=await Promise.all([
-      supabase.from("customers").select("id,display_name,customer_code").eq("fleet_id",fleetId).eq("status","active").order("display_name"),
-      supabase.from("work_orders").select("id,customer_id,order_reference,status,requested_window_start,requested_window_end,notes,created_at,customers(display_name)").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
-      supabase.from("shipments").select("id,customer_id,customer_name,customer_reference,delivery_reference,status,scheduled_at").eq("fleet_id",fleetId).order("scheduled_at",{ascending:true}).limit(1000)
-    ]);
+    const [customerRows,orderRows,shipmentRows,lineRows,allocationRows,shipmentLineRows]=await withTimeout(Promise.all([
+      loadAllRows(()=>supabase.from("customers").select("id,display_name,customer_code").eq("fleet_id",fleetId).eq("status","active").order("display_name").order("id"),"טעינת הלקוחות נכשלה."),
+      loadAllRows(()=>supabase.from("work_orders").select("id,customer_id,order_reference,status,requested_window_start,requested_window_end,notes,created_at,customers(display_name)").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת הזמנות העבודה נכשלה."),
+      loadAllRows(()=>supabase.from("shipments").select("id,customer_id,customer_name,customer_reference,delivery_reference,status,scheduled_at").eq("fleet_id",fleetId).order("scheduled_at").order("id"),"טעינת המשלוחים נכשלה."),
+      loadAllRows(()=>supabase.from("work_order_lines").select("id,work_order_id,line_no,item_code,description,unit,ordered_quantity,unit_price,currency,vat_rate_bps,price_includes_vat,price_source,pricing_status,line_net_total,line_vat_amount,line_gross_total").eq("fleet_id",fleetId).order("work_order_id").order("line_no").order("id"),"טעינת שורות ההזמנה נכשלה."),
+      loadAllRows(()=>supabase.from("work_order_line_allocations").select("id,work_order_id,work_order_line_id,shipment_id,shipment_line_id,allocated_quantity,status,review_reason,release_reason,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת הקצאות שורות ההזמנה נכשלה."),
+      loadAllRows(()=>supabase.from("shipment_lines").select("id,shipment_id,item_code,description,unit,planned_quantity").eq("fleet_id",fleetId).order("shipment_id").order("id"),"טעינת שורות המשלוחים נכשלה.")
+    ]),60000,"טעינת הזמנות העבודה ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
     if(!isCurrent())return;
-    if(customerResult.error||orderResult.error||shipmentResult.error)throw new Error(customerResult.error?.message||orderResult.error?.message||shipmentResult.error?.message||"טעינת הנתונים נכשלה");
-    const nextOrders=orderResult.data||[];
-    const nextShipments=shipmentResult.data||[];
-    const orderIds=nextOrders.map(o=>o.id);
-    const shipmentIds=nextShipments.map(s=>s.id);
-    const [lineResult,allocationResult,shipmentLineResult]=await Promise.all([
-      orderIds.length?supabase.from("work_order_lines").select("id,work_order_id,line_no,item_code,description,unit,ordered_quantity,unit_price,currency,vat_rate_bps,price_includes_vat,price_source,pricing_status,line_net_total,line_vat_amount,line_gross_total").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("line_no"):{data:[],error:null},
-      orderIds.length?supabase.from("work_order_line_allocations").select("id,work_order_id,work_order_line_id,shipment_id,shipment_line_id,allocated_quantity,status,review_reason,release_reason,created_at").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("created_at",{ascending:false}):{data:[],error:null},
-      shipmentIds.length?supabase.from("shipment_lines").select("id,shipment_id,item_code,description,unit,planned_quantity").eq("fleet_id",fleetId).in("shipment_id",shipmentIds):{data:[],error:null}
-    ]);
-    if(!isCurrent())return;
-    if(lineResult.error||allocationResult.error||shipmentLineResult.error)throw new Error(lineResult.error?.message||allocationResult.error?.message||shipmentLineResult.error?.message||"טעינת שורות והקצאות נכשלה");
-    setCustomers(customerResult.data||[]);
-    setOrders(nextOrders);
-    setLines(lineResult.data||[]);
-    setAllocations(allocationResult.data||[]);
-    setShipments(nextShipments);
-    setShipmentLines(shipmentLineResult.data||[]);
-    setSelectedId(current=>nextOrders.some(o=>o.id===current)?current:(nextOrders[0]?.id||""));
+    setCustomers(customerRows);
+    setOrders(orderRows);
+    setLines(lineRows);
+    setAllocations(allocationRows);
+    setShipments(shipmentRows);
+    setShipmentLines(shipmentLineRows);
+    setSelectedId(current=>orderRows.some(o=>o.id===current)?current:(orderRows[0]?.id||""));
   },[]);
 
   useEffect(()=>{
     let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;
-      setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
+      setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);setVisibleOrderCount(100);
       setForm(emptyForm());setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
       createAttemptRef.current=null;setSaving(false);setMessage("");setError("");setLoading(true);
     };
@@ -352,12 +369,15 @@ export default function WorkOrdersPage(){
       </form>}
       <section className="fleet-panel" style={{marginTop:18}}>
         <div className="fleet-panel-head"><div><h3>רשימת הזמנות</h3><p>הזמנות והקצאות של הצי הנוכחי בלבד</p></div><button className="nav-link" onClick={refresh}><RefreshCw size={15}/> רענון</button></div>
-        {orders.length===0?<div className="fleet-empty">עדיין לא נוצרו הזמנות עבודה.</div>:<div className="vehicle-list">
-          {orders.map(order=><button type="button" key={order.id} className={"vehicle-row "+(selected?.id===order.id?"selected":"")} onClick={()=>{setSelectedId(order.id);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});}}>
-            <ClipboardList size={20}/><div style={{flex:1,minWidth:0,textAlign:"right"}}><b>{order.order_reference||"הזמנה ללא מספר"}</b><small>{order.customers?.display_name||"לקוח לא ידוע"} · {new Date(order.created_at).toLocaleDateString("he-IL")}</small></div>
-            <span className={"status "+(order.status==="confirmed"?"status-blue":order.status==="cancelled"?"status-amber":"")}>{order.status==="draft"?"טיוטה":order.status==="confirmed"?"מאושרת":"בוטלה"}</span>
-          </button>)}
-        </div>}
+        {orders.length===0?<div className="fleet-empty">עדיין לא נוצרו הזמנות עבודה.</div>:<>
+          <div className="vehicle-list">
+            {visibleOrders.map(order=><button type="button" key={order.id} className={"vehicle-row "+(selected?.id===order.id?"selected":"")} onClick={()=>{setSelectedId(order.id);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});}}>
+              <ClipboardList size={20}/><div style={{flex:1,minWidth:0,textAlign:"right"}}><b>{order.order_reference||"הזמנה ללא מספר"}</b><small>{order.customers?.display_name||"לקוח לא ידוע"} · {new Date(order.created_at).toLocaleDateString("he-IL")}</small></div>
+              <span className={"status "+(order.status==="confirmed"?"status-blue":order.status==="cancelled"?"status-amber":"")}>{order.status==="draft"?"טיוטה":order.status==="confirmed"?"מאושרת":"בוטלה"}</span>
+            </button>)}
+          </div>
+          {visibleOrders.length<orders.length&&<div className="driver-form-actions" style={{marginTop:12}}><button type="button" className="secondary-btn" onClick={()=>setVisibleOrderCount(count=>Math.min(count+100,orders.length))}>הצג עוד 100 הזמנות ({orders.length-visibleOrders.length} נותרו)</button></div>}
+        </>}
       </section>
       {selected&&<section className="fleet-panel" style={{marginTop:18}}>
         <div className="fleet-panel-head"><div><h3>{selected.order_reference||"הזמנת עבודה"}</h3><p>{selected.customers?.display_name||"לקוח"} · {selected.status==="draft"?"טיוטה":selected.status==="confirmed"?"מאושרת":"בוטלה"}</p></div>

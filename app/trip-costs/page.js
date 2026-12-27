@@ -10,7 +10,33 @@ const categories=[["fuel","דלק"],["toll","אגרות כביש"],["parking","�
 const blank=()=>({trip_id:"",category:"fuel",amount:"",description:"",direct_shipment_id:"",direct_reason:""});
 const money=value=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",maximumFractionDigits:2}).format(Number(value)||0);
 const km=value=>new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
+function allocationErrorMessage(message){
+ const value=String(message||"");
+ if(value.includes("GPS segment crosses a customer-stop boundary"))return "נקודת GPS חצתה את זמן סיום אחת מתחנות הלקוח. כדי לא לשייך קילומטרים ללקוח הלא נכון, החלוקה האוטומטית נעצרה. ההוצאה נשארה ממתינה לבדיקה ידנית.";
+ if(value.includes("GPS coverage is incomplete"))return "כיסוי ה־GPS אינו רציף מספיק. ההוצאה נשארה ממתינה לחלוקה ידנית.";
+ if(value.includes("blocked for partial deliveries"))return "נרשמה מסירה חלקית. יש לאמת את יתרת המטען לפני חלוקת העלות.";
+ if(value.includes("Cargo weight is missing"))return "חסר משקל מתוכנן לאחד מפריטי המטען. יש להשלים משקלים לפני החלוקה.";
+ if(value.includes("Every linked customer delivery must contain"))return "לאחד מיעדי הלקוח אין פריטי מטען משויכים. יש להשלים את פרטי המשלוח לפני החלוקה.";
+ return value||"שגיאה לא ידועה";
+}
+
 const managers=["owner","fleet_manager"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,message){
+ const rows=[];
+ try{
+  for(let offset=0;offset<10000;offset+=500){
+   const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+500,10000)-1),15000,message+" הבקשה ארכה יותר מדי.");
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<500)return {data:rows,error:null};
+  }
+  const {data,error}=await withTimeout(buildQuery().range(10000,10000),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)return {data:null,error};
+  if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגו נתונים חלקיים."}};
+  return {data:rows,error:null};
+ }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
 
 export default function TripCostsPage(){
  const router=useRouter();
@@ -25,17 +51,17 @@ export default function TripCostsPage(){
  const load=useCallback(async (fleetId,authGeneration=authGenerationRef.current)=>{
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await Promise.all([
-   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
-   supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
-   supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
-   supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name"),
-   supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId),
-   supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId),
-   supabase.from("daily_work_stops").select("id,plan_id").eq("fleet_id",fleetId),
-   supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId),
-   supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId)
-  ]);
+  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await withTimeout(Promise.all([
+   loadAllRows(()=>supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).in("status",["active","completed"]).order("started_at",{ascending:false}).order("id"),"טעינת הנסיעות להקצאת עלויות נכשלה."),
+   loadAllRows(()=>supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת הוצאות הנסיעה נכשלה."),
+   loadAllRows(()=>supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת חלוקות העלויות נכשלה."),
+   loadAllRows(()=>supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name").order("id"),"טעינת הלקוחות נכשלה."),
+   loadAllRows(()=>supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId).order("registration_number").order("id"),"טעינת כלי הרכב נכשלה."),
+   loadAllRows(()=>supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId).order("full_name").order("id"),"טעינת הנהגים נכשלה."),
+   loadAllRows(()=>supabase.from("daily_work_stops").select("id,plan_id").eq("fleet_id",fleetId).order("id"),"טעינת תחנות קווי החלוקה נכשלה."),
+   loadAllRows(()=>supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId).order("daily_work_stop_id").order("shipment_id"),"טעינת שיוכי המשלוחים נכשלה."),
+   loadAllRows(()=>supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId).order("id"),"טעינת המשלוחים נכשלה.")
+  ]),60000,"טעינת נתוני הרווחיות והקצאת העלויות ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
   for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult])if(r.error)throw new Error(r.error.message);
   const vehicleById=new Map((vehicleResult.data||[]).map(v=>[v.id,v]));
@@ -116,7 +142,28 @@ export default function TripCostsPage(){
    if(!isCurrent())return;
    await load(fleet.id,actionGeneration);
    if(isCurrent())setMessage("ההוצאה חולקה בהצלחה בין "+data.customer_count+" לקוחות, לפי "+km(data.allocated_distance_km)+" ק״מ משוקללים.");
-  }catch(e){if(!isCurrent())return;try{const {data:latest}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();await load(fleet.id,actionGeneration);if(isCurrent()&&latest?.allocation_status==="allocated"){setMessage("החלוקה כבר נשמרה בהצלחה. הנתונים רועננו.");return;}}catch(refreshError){}if(isCurrent())setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");}
+  }catch(e){
+   if(!isCurrent())return;
+   let latest=null,verificationError=null;
+   try{
+    const {data,error:statusError}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();
+    if(statusError)throw statusError;
+    latest=data;
+   }catch(statusError){verificationError=statusError;}
+   if(latest?.allocation_status==="allocated"){
+    try{
+     await load(fleet.id,actionGeneration);
+     if(isCurrent())setMessage("החלוקה כבר נשמרה בהצלחה והנתונים רועננו.");
+    }catch(refreshError){
+     if(isCurrent())setMessage("החלוקה נשמרה בהצלחה, אך רענון הנתונים נכשל. לחץ על רענון; אין לנסות לחלק את ההוצאה שוב.");
+    }
+    return;
+   }
+   if(isCurrent()){
+    if(verificationError)setError("לא ניתן לאמת אם החלוקה הושלמה. רענן ובדוק את מצב ההוצאה לפני כל ניסיון נוסף.");
+    else setError("לא הושלמה חלוקה אוטומטית: "+allocationErrorMessage(e?.message)+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");
+   }
+  }
   finally{if(isCurrent())setAllocating("");}
  }
  const total=entries.reduce((sum,row)=>sum+Number(row.amount||0),0);
@@ -144,7 +191,7 @@ export default function TripCostsPage(){
    <div className="fleet-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר...":"שמירת הוצאה"}</button><button type="button" className="secondary-btn" onClick={()=>setShowForm(false)}>ביטול</button></div>
   </form>}
   <section className="fleet-panel">
-   <div className="fleet-panel-head"><div><h2>יומן הוצאות נסיעה</h2><p>חלוקה אוטומטית זמינה רק לנסיעות שהושלמו, עם מסלול GPS רציף ומשקל מתוכנן ידוע לכל קו משלוח.</p></div><span>{entries.length} הוצאות</span></div>
+   <div className="fleet-panel-head"><div><h2>יומן הוצאות נסיעה</h2><p>חלוקה אוטומטית זמינה רק לנסיעות שהושלמו, עם מסלול GPS רציף ומשקל מתוכנן ידוע לכל קו משלוח. מסירה חלקית מחייבת בדיקה ידנית של יתרת המטען.</p></div><span>{entries.length} הוצאות</span></div>
    {!entries.length?<div className="fleet-empty"><Wallet size={28}/><p>עדיין לא נרשמו הוצאות נסיעה.</p></div>:
     <div className="fleet-table-wrap"><table className="fleet-table"><thead><tr><th>נסיעה</th><th>סוג</th><th>תיאור</th><th>סכום</th><th>מצב חלוקה</th><th>פירוט חלוקה</th><th>פעולה</th></tr></thead><tbody>
     {entries.map(entry=>{const trip=tripById.get(entry.trip_id);const parts=allocationsByCost[entry.id]||[];return <tr key={entry.id}>
@@ -156,6 +203,6 @@ export default function TripCostsPage(){
     </tr>;})}
     </tbody></table></div>}
   </section>
-  <div className="fleet-panel"><b>כללי אמינות</b><ul><li>חלוקה מבוססת על מקטעי GPS בין זמני השלמת התחנות.</li><li>בכל מקטע העלות מתחלקת בין הלקוחות לפי המשקל המתוכנן של המטען שעדיין נמצא ברכב.</li><li>מקטע החזרה ללא מטען מתחלק לפי המשקל המתוכנן הכולל שסופק לכל לקוח.</li><li>אם חסר משקל, חסרות נקודות GPS או שיש פער GPS מעל 10 דקות — החלוקה נחסמת וההוצאה נשארת ממתינה.</li><li>רכישת דלק אינה בהכרח צריכת דלק של נסיעה. יש לרשום כאן רק עלות שהוגדרה לנסיעה; ניהול צריכת דלק לפי מחזורי תדלוק יתווסף בנפרד.</li></ul></div>
+  <div className="fleet-panel"><b>כללי אמינות</b><ul><li>חלוקה מבוססת על מקטעי GPS בין זמני השלמת התחנות.</li><li>בכל מקטע העלות מתחלקת בין הלקוחות לפי המשקל המתוכנן של המטען שעדיין נמצא ברכב.</li><li>מקטע החזרה מחולק בין כל לקוחות הקו לפי המשקל המתוכנן המקורי. זהו כלל חלוקה חשבונאי, ולא מדידה של המטען שנשאר בפועל ברכב.</li><li>אם חסר משקל, חסרות נקודות GPS, יש פער GPS מעל 10 דקות, מקטע GPS חוצה את זמן סיום התחנה או קיימת מסירה חלקית — החלוקה האוטומטית נחסמת וההוצאה נשארת ממתינה לבדיקה.</li><li>רכישת דלק אינה בהכרח צריכת דלק של נסיעה. יש לרשום כאן רק עלות שהוגדרה לנסיעה; ניהול צריכת דלק לפי מחזורי תדלוק יתווסף בנפרד.</li></ul></div>
  </main>;
 }

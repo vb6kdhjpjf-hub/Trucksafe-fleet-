@@ -8,6 +8,22 @@ import {ArrowRight,Plus,RefreshCw,Gauge,Fuel,Wrench,BriefcaseBusiness,UserRound,
 
 const managers=["owner","fleet_manager"];
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,message){
+ const rows=[];
+ try{
+  for(let offset=0;offset<10000;offset+=500){
+   const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+500,10000)-1),15000,message+" הבקשה ארכה יותר מדי.");
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<500)return {data:rows,error:null};
+  }
+  const {data,error}=await withTimeout(buildQuery().range(10000,10000),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)return {data:null,error};
+  if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית."}};
+  return {data:rows,error:null};
+ }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
+
 const activities=[
  ["workshop","מוסך / טיפול"],
  ["refuelling","נסיעה לתדלוק"],
@@ -31,10 +47,10 @@ export default function VehicleUsagePage(){
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
   const [v,r,c]=await withTimeout(Promise.all([
-   supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
-   supabase.from("vehicle_non_distribution_usage").select("id,vehicle_id,activity_type,started_at,ended_at,odometer_start_km,odometer_end_km,distance_km,description,status,void_reason,created_at").eq("fleet_id",fleetId).order("started_at",{ascending:false}).limit(300),
-   supabase.from("vehicle_unassigned_operational_costs").select("usage_id,estimated_fuel_cost_ils,cost_quality,matching_fuel_period_count").eq("fleet_id",fleetId)
-  ]),15000,"טעינת יומן הקילומטרים ארכה יותר מדי.");
+   loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number").order("id"),"טעינת כלי הרכב נכשלה."),
+   loadAllRows(()=>supabase.from("vehicle_non_distribution_usage").select("id,vehicle_id,activity_type,started_at,ended_at,odometer_start_km,odometer_end_km,distance_km,description,status,void_reason,created_at").eq("fleet_id",fleetId).order("started_at",{ascending:false}).order("id"),"טעינת יומן הקילומטרים נכשלה."),
+   loadAllRows(()=>supabase.from("vehicle_unassigned_operational_costs").select("usage_id,estimated_fuel_cost_ils,cost_quality,matching_fuel_period_count").eq("fleet_id",fleetId).order("usage_id"),"טעינת עלויות הקילומטרים נכשלה.")
+  ]),60000,"טעינת נתוני הקילומטרים ארכה יותר מדי.");
   if(!isCurrent())return;
   for(const result of [v,r,c])if(result.error)throw new Error(result.error.message);
   setVehicles(v.data||[]);setRows(r.data||[]);setCosts(c.data||[]);

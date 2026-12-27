@@ -81,12 +81,32 @@ export default function DriversPage() {
   }
 
   async function loadDrivers(fleetId, authGeneration = authGenerationRef.current) {
+    const rows = [];
+    for (let offset = 0; offset < 10000; offset += 500) {
+      const { data, error } = await withTimeout(supabase.from("drivers")
+        .select("id,full_name,phone,license_number,license_class,license_expires_at,status,created_at,user_id")
+        .eq("fleet_id", fleetId)
+        .order("created_at", { ascending: false }).order("id", { ascending: true })
+        .range(offset, Math.min(offset + 500, 10000) - 1),
+        15000, "טעינת רשימת הנהגים ארכה יותר מדי.");
+      if (authGeneration !== authGenerationRef.current) return;
+      if (error) throw new Error("שגיאה בטעינת הנהגים: " + error.message);
+      const page = data || [];
+      rows.push(...page);
+      if (page.length < 500) {
+        setDrivers(rows);
+        return;
+      }
+    }
     const { data, error } = await withTimeout(supabase.from("drivers")
-      .select("id,full_name,phone,license_number,license_class,license_expires_at,status,created_at,user_id")
-      .eq("fleet_id", fleetId).order("created_at", { ascending: false }),15000,"טעינת רשימת הנהגים ארכה יותר מדי.");
+      .select("id").eq("fleet_id", fleetId)
+      .order("created_at", { ascending: false }).order("id", { ascending: true })
+      .range(10000, 10000),
+      15000, "בדיקת שלמות רשימת הנהגים ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
-    if (error) throw new Error("שגיאה בטעינת הנהגים: " + error.message);
-    else setDrivers(data || []);
+    if (error) throw new Error("שגיאה בבדיקת שלמות רשימת הנהגים: " + error.message);
+    if ((data || []).length) throw new Error("צי הנהגים חורג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית.");
+    setDrivers(rows);
   }
 
   function startAdd() { if (!canManageDrivers) { setMessage("אין לך הרשאה לניהול נהגים."); return; } createRequestRef.current=null; setEditing(null); setForm(emptyForm); setShowForm(true); setMessage(""); }
@@ -310,7 +330,7 @@ export default function DriversPage() {
         <div className="fleet-panel-head"><div><h3>התראות תוקף רישיונות נהיגה</h3><p>רישיונות שפג תוקפם או יפוגו בתוך 30 יום</p></div><span className="role-pill">{licenseAlerts.length} התראות</span></div>
         {expiredLicenses.length>0&&<div className="auth-message" style={{background:"#fff0f0",color:"#9b1c1c"}}><b>{expiredLicenses.length} רישיונות שפג תוקפם</b></div>}
         {soonLicenses.length>0&&<div className="auth-message" style={{background:"#fff7e6",color:"#8a5700"}}><b>{soonLicenses.length} רישיונות שעומדים לפוג</b></div>}
-        <div className="driver-list">{licenseAlerts.map(driver=><article className="driver-row" key={driver.id+"-expiry"}><div className="driver-avatar">{(driver.full_name||"?").trim().charAt(0)}</div><div className="driver-main"><b>{driver.full_name}</b><div className="driver-details"><span><CalendarDays size={13}/>תוקף עד {new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(driver.license_expires_at+"T00:00:00.000Z"))}</span></div></div><span className={driver.days<0?"status-late":"status-pending"}>{driver.invalid?"תאריך תוקף לא תקין":driver.days<0?"פג לפני "+Math.abs(driver.days)+" ימים":driver.days===0?"פג היום":"נותרו "+driver.days+" ימים"}</span>{canManageDrivers && <button className="secondary-btn" onClick={()=>startEdit(driver)}>עדכון פרטים</button>}</article>)}</div>
+        <div className="driver-list">{licenseAlerts.map(driver=><article className="driver-row" key={driver.id+"-expiry"}><div className="driver-avatar">{(driver.full_name||"?").trim().charAt(0)}</div><div className="driver-main"><b>{driver.full_name}</b><div className="driver-details">{!driver.invalid && <span><CalendarDays size={13}/>תוקף עד {new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(driver.license_expires_at+"T00:00:00.000Z"))}</span>}</div></div><span className={driver.days<0?"status-late":"status-pending"}>{driver.invalid?"תאריך תוקף לא תקין":driver.days<0?"פג לפני "+Math.abs(driver.days)+" ימים":driver.days===0?"פג היום":"נותרו "+driver.days+" ימים"}</span>{canManageDrivers && <button className="secondary-btn" onClick={()=>startEdit(driver)}>עדכון פרטים</button>}</article>)}</div>
       </section>}
       <h3>רשימת נהגים</h3><p>פרטי קשר, רישיון וסטטוס העסקה</p></div>{canManageDrivers && <button className="primary-btn" onClick={startAdd}><Plus size={16}/> הוספת נהג</button>}</div>
         {recoveryTarget && canManageDrivers && <form className="driver-form" onSubmit={sendDriverRecovery}>

@@ -19,6 +19,21 @@ const emptyStop = (count=1) => ({ address:"", allocations:Array.from({length:cou
 const emptyForm = () => ({ customer_id:"", task_id:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
 const eventKey = () => crypto.randomUUID();
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,{pageSize=500,maxRows=10000,message="טעינת הרשומות נכשלה."}={}){
+  const rows=[];
+  try{
+    for(let offset=0;offset<maxRows;offset+=pageSize){
+      const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+pageSize,maxRows)-1),15000,message+" הבקשה ארכה יותר מדי.");
+      if(error)return {data:null,error};
+      const page=data||[];rows.push(...page);
+      if(page.length<pageSize)return {data:rows,error:null};
+    }
+    const {data,error}=await withTimeout(buildQuery().range(maxRows,maxRows),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+    if(error)return {data:null,error};
+    if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית."}};
+    return {data:rows,error:null};
+  }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
 
 function SignaturePad({ canvasRef, onClear, onChange, disabled=false }) {
   const drawing = useRef(false);
@@ -273,6 +288,7 @@ export default function ShipmentsPage(){
   const authUserIdRef=useRef(null);
   const createShipmentInFlightRef=useRef(false);
   const createShipmentAttemptRef=useRef(null);
+  const shipmentPrefillHandledRef=useRef(false);
   const role=fleet?.role||"";
   const canManage=["owner","fleet_manager","dispatcher"].includes(role);
   const canOverride=["owner","fleet_manager"].includes(role);
@@ -284,25 +300,25 @@ export default function ShipmentsPage(){
     if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return false;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
     const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents,taskRows]=await withTimeout(Promise.all([
-      supabase.from("shipments").select("id,fleet_id,task_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
-      supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
-      supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
+      loadAllRows(()=>supabase.from("shipments").select("id,fleet_id,task_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת המשלוחים נכשלה."}),
+      loadAllRows(()=>supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name").order("id"),{message:"טעינת הנהגים נכשלה."}),
+      loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number").order("id"),{message:"טעינת כלי הרכב נכשלה."}),
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
-        ?supabase.from("customers").select("id,display_name").eq("fleet_id",currentFleet.id).eq("status","active").order("display_name")
+        ?loadAllRows(()=>supabase.from("customers").select("id,display_name").eq("fleet_id",currentFleet.id).eq("status","active").order("display_name").order("id"),{message:"טעינת הלקוחות נכשלה."})
         :Promise.resolve({data:[],error:null}),
-      supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id",currentFleet.id).order("line_no"),
-      supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no"),
-      supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,planned_weight_kg,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id),
-      supabase.from("delivery_notes").select("id,fleet_id,shipment_id,stop_id,note_number,document_snapshot,issued_at").eq("fleet_id",currentFleet.id).order("issued_at",{ascending:false}).limit(100),
+      loadAllRows(()=>supabase.from("shipment_lines").select("id,fleet_id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id",currentFleet.id).order("line_no").order("id"),{message:"טעינת פריטי המשלוח נכשלה."}),
+      loadAllRows(()=>supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id",currentFleet.id).order("sequence_no").order("id"),{message:"טעינת תחנות המסירה נכשלה."}),
+      loadAllRows(()=>supabase.from("shipment_stop_lines").select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,planned_weight_kg,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity").eq("fleet_id",currentFleet.id).order("id"),{message:"טעינת כמויות המסירה נכשלה."}),
+      loadAllRows(()=>supabase.from("delivery_notes").select("id,fleet_id,shipment_id,stop_id,note_number,document_snapshot,issued_at").eq("fleet_id",currentFleet.id).order("issued_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת תעודות המשלוח נכשלה."}),
       supabase.from("delivery_note_settings").select("issuer_name,issuer_business_id,issuer_address,issuer_phone,issuer_email,number_prefix,next_number").eq("fleet_id",currentFleet.id).maybeSingle(),
-      supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}),
+      loadAllRows(()=>supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת תיקוני תעודות המשלוח נכשלה."}),
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
-        ?supabase.from("shipment_vehicle_assignment_events").select("id,shipment_id,previous_registration_number,new_registration_number,reason,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(200)
+        ?loadAllRows(()=>supabase.from("shipment_vehicle_assignment_events").select("id,shipment_id,previous_registration_number,new_registration_number,reason,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת היסטוריית החלפות הרכב נכשלה."})
         :Promise.resolve({data:[],error:null}),
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
-        ?supabase.from("tasks").select("id,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id",currentFleet.id).eq("status","assigned").order("created_at",{ascending:false})
+        ?loadAllRows(()=>supabase.from("tasks").select("id,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id",currentFleet.id).eq("status","assigned").order("created_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת המשימות המשויכות נכשלה."})
         :Promise.resolve({data:[],error:null})
-    ]),15000,"טעינת נתוני המשלוחים ארכה יותר מדי.");
+    ]),60000,"טעינת נתוני המשלוחים ארכה יותר מדי.");
     if(!isCurrent())return false;
     for(const r of [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,taskRows])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return false;}
     const reassignmentSchemaAvailable=!assignmentEvents.error;
@@ -326,6 +342,20 @@ export default function ShipmentsPage(){
     }));
     if(!isCurrent())return;
     setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setTasks(taskRows.data||[]);setNotes(enrichedNotes);
+    if(!shipmentPrefillHandledRef.current&&typeof window!=="undefined"){
+      const requestedTaskId=new URLSearchParams(window.location.search).get("taskId");
+      if(requestedTaskId){
+        shipmentPrefillHandledRef.current=true;
+        const requestedTask=(taskRows.data||[]).find(task=>task.id===requestedTaskId);
+        if(requestedTask&&["cargo_delivery","multi_stop_delivery"].includes(requestedTask.task_type)&&requestedTask.assigned_driver_id&&requestedTask.assigned_vehicle_id){
+          setForm({...emptyForm(),task_id:requestedTask.id,assigned_driver_id:requestedTask.assigned_driver_id,assigned_vehicle_id:requestedTask.assigned_vehicle_id});
+          setShowForm(true);
+          notify("המשימה קושרה מראש. יש להשלים לקוח, פריטי מטען ותחנות מסירה.","info");
+        }else{
+          notify("המשימה אינה משויכת לנהג ולרכב או שאינה זמינה למשלוח. יש לבדוק את השיבוץ במסך המשימות.","error");
+        }
+      }
+    }
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
@@ -338,7 +368,7 @@ export default function ShipmentsPage(){
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setCustomers([]);setTasks([]);setNotes([]);setSettings(null);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentAvailable(false);setReassignmentForm({vehicle_id:"",reason:""});
-      createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
+      createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;shipmentPrefillHandledRef.current=false;
       setBusy(false);setMessage("");setLoading(false);
     };
     const initialAuthGeneration=authGenerationRef.current;
@@ -384,7 +414,10 @@ export default function ShipmentsPage(){
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     const selectedTask=form.task_id?tasks.find(task=>task.id===form.task_id):null;
     if(form.task_id&&!selectedTask){notify("המשימה שנבחרה אינה זמינה עוד. רענן את המסך ובחר משימה מחדש.","error");return;}
-    if(selectedTask&&((selectedTask.assigned_driver_id&&selectedTask.assigned_driver_id!==form.assigned_driver_id)||(selectedTask.assigned_vehicle_id&&selectedTask.assigned_vehicle_id!==form.assigned_vehicle_id))){
+    if(selectedTask&&(selectedTask.status!=="assigned"||!["cargo_delivery","multi_stop_delivery"].includes(selectedTask.task_type)||!selectedTask.assigned_driver_id||!selectedTask.assigned_vehicle_id)){
+      notify("המשימה המקושרת כבר אינה משויכת במלואה או אינה מתאימה למשלוח. רענן את המסך ובדוק את השיבוץ.","error");return;
+    }
+    if(selectedTask&&(selectedTask.assigned_driver_id!==form.assigned_driver_id||selectedTask.assigned_vehicle_id!==form.assigned_vehicle_id)){
       notify("הנהג והרכב של המשלוח חייבים להתאים לשיבוץ המשימה המקושרת.","error");return;
     }
     if(selectedTask&&stops.length===0){notify("משימת הובלה מחייבת לפחות תחנת מסירה אחת.","error");return;}

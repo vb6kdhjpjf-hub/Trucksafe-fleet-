@@ -72,3 +72,43 @@ test("trip cost creation is idempotent and direct creation is atomic",async()=>{
  assert.match(migration,/perform public\.allocate_trip_cost_direct_to_shipment/);
  assert.match(migration,/revoke all on function public\.create_trip_cost_entry\(uuid,uuid,text,numeric,text\) from public,anon,authenticated/);
 });
+
+test("automatic trip cost allocation rejects incomplete cargo snapshots and partial deliveries",async()=>{
+ const migration=await read("supabase/migrations/20261227193728_require_cargo_lines_for_trip_cost_allocation.sql");
+ assert.ok(migration.includes("Every linked customer delivery must contain at least one cargo line"));
+ assert.match(migration,/not exists\([\s\S]*?from public\.shipment_stop_lines sl[\s\S]*?sl\.stop_id=a\.shipment_stop_id/);
+ assert.ok(migration.includes("Automatic cost allocation is blocked for partial deliveries"));
+ assert.ok(migration.includes("ss.status=''partially_completed''"));
+ assert.match(migration,/pg_get_functiondef\('public\.allocate_trip_cost_by_route_distance/);
+ assert.ok(migration.includes("regexp_count(v_definition,v_anchor)<>1"));
+ assert.ok(migration.includes("regexp_replace(v_definition,v_anchor"));
+ assert.ok(migration.includes("Could not insert cargo-line validation"));
+ assert.ok(migration.includes("join public.shipment_stops ss on ss.fleet_id=a.fleet_id and ss.id=a.shipment_stop_id and ss.shipment_id=a.shipment_id"));
+ assert.ok(migration.includes("where a.fleet_id=p_fleet_id and d.plan_id=v_plan.id"));
+ assert.ok(migration.includes("[[:space:]]"));
+ const ui=await read("app/trip-costs/page.js");
+ assert.match(ui,/מסירה חלקית מחייבת בדיקה ידנית של יתרת המטען/);
+ assert.match(ui,/קיימת מסירה חלקית — החלוקה האוטומטית נחסמת/);
+});
+
+test("automatic trip cost allocation fails closed when a GPS segment crosses a customer stop boundary",async()=>{
+ const migration=await read("supabase/migrations/20261227195400_block_gps_segments_crossing_stop_boundaries.sql");
+ assert.match(migration,/lag\(recorded_at\) over\(order by recorded_at,id\)/);
+ assert.match(migration,/p\.previous_at<d\.completed_at and p\.recorded_at>d\.completed_at/);
+ assert.match(migration,/GPS segment crosses a customer-stop boundary/);
+ assert.match(migration,/regexp_count\(v_definition/);
+ assert.match(migration,/v_anchor_count<>1/);
+ const ui=await read("app/trip-costs/page.js");
+ assert.match(ui,/allocationErrorMessage/);
+ assert.match(ui,/נקודת GPS חצתה את זמן סיום אחת מתחנות הלקוח/);
+ assert.match(ui,/מקטע GPS חוצה את זמן סיום התחנה/);
+});
+
+test("trip cost cent allocation uses largest remainders and cannot exceed or under-allocate the recorded amount",async()=>{
+ const migration=await read("supabase/migrations/20261227195500_reconcile_trip_cost_allocation_cents.sql");
+ assert.match(migration,/floor\(v_cost\.amount\*100\*ck\.allocated_km\/nullif\(t\.total_km,0\)\)/);
+ assert.match(migration,/remaining_cents/);
+ assert.match(migration,/row_number\(\) over\(order by fractional_cents desc,allocated_km desc,customer_id\)/);
+ assert.match(migration,/allocated_amount>0/);
+ assert.match(migration,/Could not locate the original trip-cost rounding block/);
+});

@@ -19,6 +19,7 @@ on:
       - feature/bulk-match-route-stops-by-address-2026-12-27
       - fix/route-completion-validate-direct-shipments-2026-12-27
       - feature/multi-customer-route-stop-selection-2026-12-27
+      - feature/task-to-shipment-prefill-2026-12-27
       - feat/fleet-compliance-document-center-2026-12-24
       - fix/compliance-nonexpiring-docs-2026-12-24
       - perf/compliance-document-indexes-2026-12-24

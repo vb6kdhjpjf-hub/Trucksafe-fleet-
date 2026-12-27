@@ -31,3 +31,13 @@ test("operational mileage submissions reuse idempotency keys and ignore stale te
  assert.match(page,/p_idempotency_key:requestKeyRef\.current\.key/);
  assert.match(page,/if\(!isCurrent\(\)\)return/);
 });
+
+test("operational mileage, vehicle and cost lists paginate fully and fail closed",async()=>{
+ const page=await read("app/vehicle-usage/page.js");
+ assert.match(page,/for\(let offset=0;offset<10000;offset\+=500\)/);
+ assert.match(page,/\.order\("started_at",\{ascending:false\}\)\.order\("id"\)/);
+ assert.match(page,/\.range\(offset,Math\.min\(offset\+500,10000\)-1\)/);
+ assert.match(page,/\.range\(10000,10000\)/);
+ assert.match(page,/לא הוצגה רשימה חלקית/);
+ assert.doesNotMatch(page,/vehicle_non_distribution_usage".*\.limit\(300\)/);
+});
