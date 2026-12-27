@@ -187,7 +187,7 @@ export default function Home() {
       supabase.from("incidents").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).neq("status","resolved"),
       supabase.from("incidents").select("id,incident_type,severity,description,status,reported_at,vehicle_id").eq("fleet_id",current.id).neq("status","resolved").order("reported_at",{ascending:false}).limit(8),
       supabase.from("tasks").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).in("status",["pending","assigned","in_progress"]),
-      supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",current.id).eq("status","active"),
+      supabase.rpc("get_latest_trip_locations",{p_fleet_id:current.id}),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,status,description").eq("fleet_id",current.id).neq("status","completed").order("scheduled_at",{ascending:true}).limit(30)
         ]),
         15000,
@@ -198,7 +198,7 @@ export default function Home() {
       setMessage(error?.message||"לא הצלחנו לטעון את נתוני לוח הבקרה.");
       return;
     }
-    const [v,d,tr,inc,incRows,ta,active,maint]=dashboardResults;
+    const [v,d,tr,inc,incRows,ta,live,maint]=dashboardResults;
     if(!isCurrent())return;
     if(v.error)setMessage("שגיאה בטעינת כלי הרכב: "+v.error.message);
     else {
@@ -221,37 +221,31 @@ export default function Home() {
     if(incRows.error)setMessage("שגיאה בטעינת פירוט אירועי בטיחות: "+incRows.error.message); else setIncidentAlerts(incRows.data||[]);
     if(ta.error)setMessage("שגיאה בטעינת המשימות: "+ta.error.message); else setActiveTasks(ta.count||0);
     if(maint.error)setMessage("שגיאה בטעינת תזכורות תחזוקה: "+maint.error.message); else setMaintenanceAlerts(maint.data||[]);
-    if(active.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+active.error.message);setLiveLocations([]);} else if(active.data?.length){
-      let points=[];
-      try {
-        points=await withTimeout(Promise.all(active.data.map(async trip=>{
-          const {data:loc,error:locError}=await supabase.from("trip_locations").select("latitude,longitude,speed_kmh,heading_degrees,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-          return locError||!loc?null:{...trip,...loc,driver: (d.data||[]).find(x=>x.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:(v.data||[]).find(x=>x.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-        })),10000,"טעינת מיקומי הנסיעות נמשכה זמן רב מדי.");
-      } catch(error) {
-        if(!isCurrent())return;
-        setMessage(error?.message||"לא הצלחנו לטעון מיקומי נסיעות.");
-        setLiveLocations([]);
-        return;
-      }
-      if(!isCurrent())return;
-      setLiveLocations(points.filter(Boolean));
-    } else setLiveLocations([]);
+    if(live.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+live.error.message);setLiveLocations([]);}
+    else setLiveLocations((live.data||[]).map(location=>({
+      ...location,
+      id:location.trip_id,
+      driver:location.driver_name||"נהג לא ידוע",
+      vehicle:location.vehicle_registration||"רכב לא ידוע"
+    })));
   }
 
   async function refreshLiveLocations() {
     if(!fleet?.id) return;
     const authGeneration=authGenerationRef.current;
     const currentFleetId=fleet.id;
-    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active");
+    const {data,error}=await withTimeout(
+      supabase.rpc("get_latest_trip_locations",{p_fleet_id:currentFleetId}),
+      10000,
+      "רענון מיקומי הנסיעות נמשך זמן רב מדי."
+    ).then(result=>result).catch(error=>({data:null,error}));
     if(error||authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId) return;
-    const points=await Promise.all((trips||[]).map(async trip=>{
-      const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-      if(locError||!loc) return null;
-      return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-    }));
-    if(authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId)return;
-    setLiveLocations(points.filter(Boolean));
+    setLiveLocations((data||[]).map(location=>({
+      ...location,
+      id:location.trip_id,
+      driver:location.driver_name||"נהג לא ידוע",
+      vehicle:location.vehicle_registration||"רכב לא ידוע"
+    })));
   }
 
   useEffect(()=>{
