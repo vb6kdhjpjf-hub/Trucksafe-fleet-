@@ -1,0 +1,58 @@
+# Multi-task daily route — product and engineering contract
+
+Status: implementation work in progress. This document is not a claim that the workflow is shipped.
+
+## Product outcome
+
+A driver should execute one assigned daily route containing multiple independent tasks and customer deliveries. Dispatch assigns the driver and vehicle once. The driver sees one ordered stop list, completes each stop with the evidence required for that task, and closes the route once. The system retains a separate task, shipment, delivery proof, delivery note, and audit trail for each customer.
+
+The experience must reduce taps and duplicate data without weakening compliance, safety, or auditability.
+
+## Target workflow
+
+1. Dispatcher creates or opens one daily route and assigns one eligible driver and one verified vehicle.
+2. Dispatcher adds multiple eligible delivery tasks using one clear “Add task” action. Each selected task must already have explicit customer shipment records; task-to-shipment association is never inferred from driver, vehicle, date, or address.
+3. The route builder expands each selected task into its pending delivery stops. Stops are ordered and can be reordered before dispatch. Duplicate physical addresses may be grouped visually, but customer/shipment records remain distinct.
+4. Every stop shows the customer, task reference, delivery reference, address, cargo summary, and any special instructions. Weight values are never inferred from pallet/carton counts. Any legally required load measurements remain explicit and verified.
+5. Before dispatch, the server validates that every open shipment and every pending delivery stop assigned to the driver/vehicle is attached to this route, all task types are supported, driver and vehicle assignments match, and vehicle/driver compliance checks pass.
+6. Driver starts one GPS trip after the existing pre-trip safety checklist. Driver processes stops in sequence; each delivery requires its own proof, signature/photo as applicable, and delivery note/certificate.
+7. Route completion is atomic and fail-closed: every task and shipment on the route must satisfy its task-specific completion requirements. A missing proof, delivery note, unresolved stop, mismatched assignment, or unsupported task type keeps the route open and explains exactly what remains.
+8. On completion, all route tasks are marked complete together, the route and GPS trip close once, and the vehicle is released only when no other active trip exists. Exceptions remain available for dispatch to re-plan without deleting history.
+
+## Data and safety invariants
+
+- One daily route has exactly one driver and one vehicle.
+- A task may belong to only one active daily route at a time.
+- Task-to-shipment links remain explicit and tenant-scoped.
+- A route cannot absorb a shipment or task assigned to a different driver/vehicle.
+- A task with multiple shipments is complete only when every required shipment stop is complete and independently documented.
+- No implicit weight calculation from units such as pallets, cartons, pieces, or packages.
+- Route/stop/task state changes are transactional, idempotent where retried, and audited.
+- Adding or reordering stops is allowed only while the route is still planned. Once execution starts, route structure is frozen; emergency changes require an explicit audited dispatch workflow.
+- Existing single-task trips and general-transport trips remain backward compatible.
+- Unsupported task categories remain blocked until their own completion evidence contract exists.
+- No Production schema, data, deployment, or main-branch change is part of this work.
+
+## Acceptance tests
+
+- One driver/vehicle can have 2+ eligible delivery tasks in one route without creating separate trips.
+- A task with multiple customers and multiple shipment stops expands into all required stops.
+- The same shipment stop cannot be attached twice or to two routes.
+- A task assigned to another driver/vehicle cannot be added.
+- A task with an unlinked open shipment or pending delivery stop blocks route activation.
+- A route with one missing proof or delivery note cannot be completed.
+- A route with all customer deliveries documented completes all linked tasks and the route exactly once.
+- Retrying create/add/complete operations does not duplicate stops, shipments, proofs, notes, trips, or completion events.
+- Existing single-task trip behavior and general-transport completion remain unchanged.
+- Tenant isolation, role checks, row locks, grants, and audit history are verified.
+- iPhone-sized driver UI requires minimal taps, shows one next action at a time, and retains progress after refresh/relogin.
+
+## Implementation sequence
+
+1. Add a safe, additive database contract for attaching eligible task shipment stops to a planned daily route.
+2. Update route activation and trip start guards so only tasks explicitly represented by that route are allowed.
+3. Extend atomic trip completion to validate every task/shipment in the route and complete all linked tasks together.
+4. Simplify dispatch UI to add multiple tasks to one route without duplicate manual entry.
+5. Present a driver-first stop workflow with independent customer evidence and one route completion action.
+6. Add contract, migration, concurrency/idempotency, security, and mobile acceptance tests.
+7. Validate locally and on Supabase Test/Preview only; Production remains untouched until separately approved.
