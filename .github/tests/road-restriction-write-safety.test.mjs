@@ -22,3 +22,11 @@ test("road restriction reads and review writes are bounded and tenant-generation
   assert.match(page,/שמירת החלטת האימות ארכה יותר מדי/);
   assert.match(page,/סטטוס המגבלה עודכן, אך הרשימה לא התרעננה/);
 });
+
+test("road restriction ambiguous writes hold the lock and delay changed retries",()=>{
+  assert.match(page,/let requestStarted=false,preserveLock=false/);
+  assert.match(page,/preserveLock=requestStarted/);
+  assert.match(page,/if\(!preserveLock\)restrictionSaveInFlightRef\.current=false/);
+  assert.match(page,/ageMs<30000/);
+  assert.match(page,/ניסיון שמירה קודם עדיין עשוי להסתיים/);
+});
