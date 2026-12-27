@@ -1,12 +1,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+const BASE_CORS_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Content-Type": "application/json",
+  "Vary": "Origin",
 };
+
+function isAllowedOrigin(origin: string) {
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "https:" && (
+      url.hostname === "trucksafe-fleet-v1.vercel.app" ||
+      /^trucksafe-fleet-v1-[a-z0-9-]+\\.vercel\\.app$/.test(url.hostname)
+    )) return true;
+    return url.protocol === "http:" && url.hostname === "localhost" && url.port === "3000";
+  } catch {
+    return false;
+  }
+}
 
 async function hmacSha256Hex(value: string, secret: string) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -14,12 +26,24 @@ async function hmacSha256Hex(value: string, secret: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function respond(status: number, payload: Record<string, unknown>) {
-  return new Response(JSON.stringify(payload), { status, headers: { ...corsHeaders, "Cache-Control": "no-store, max-age=0" } });
-}
-
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const origin = req.headers.get("Origin") || "";
+  if (origin && !isAllowedOrigin(origin)) {
+    return new Response(JSON.stringify({ error: "Origin not allowed." }), {
+      status: 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store, max-age=0", "Vary": "Origin" },
+    });
+  }
+  const corsHeaders = {
+    ...BASE_CORS_HEADERS,
+    ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store, max-age=0",
+  };
+  const respond = (status: number, payload: Record<string, unknown>) =>
+    new Response(JSON.stringify(payload), { status, headers: corsHeaders });
+
+  if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return respond(405, { error: "Method not allowed." });
 
   const authorization = req.headers.get("Authorization") || "";
