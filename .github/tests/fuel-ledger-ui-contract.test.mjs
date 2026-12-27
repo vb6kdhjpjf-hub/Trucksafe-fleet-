@@ -68,7 +68,7 @@ test("fuel ledger exposes the full history through bounded 250-row pagination",a
  assert.match(s,/\.range\(offset,offset\+249\)/);
  assert.match(s,/fuelOffsetRef\.current=offset\+nextRows\.length/);
  assert.match(s,/טען 250 תדלוקים נוספים/);
- assert.match(s,/limit\(500\)/);
+ assert.doesNotMatch(s,/\\.limit\\(500\\)/);
 });
 
 test("fuel pagination pins a created-at snapshot so new rows cannot shift later pages",async()=>{
