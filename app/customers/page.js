@@ -177,7 +177,7 @@ export default function CustomersPage(){
     if(!window.confirm("לארכב את "+customer.display_name+"? הלקוח יוסר מהרשימה הפעילה, אך היסטוריית המשלוחים והמסמכים תישמר. לא ניתן לארכב לקוח שיש לו אתרי אספקה פעילים."))return;
     const gen=authGenerationRef.current,uid=authUserIdRef.current,isCurrent=()=>gen===authGenerationRef.current&&uid===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
-    try{const {error}=await withTimeout(supabase.rpc("archive_customer",{p_fleet_id:fleet.id,p_customer_id:customer.id}),15000,"ארכוב הלקוח ארך יותר מדי.");if(error)throw error;if(!isCurrent())return;await load(fleet.id,gen);if(isCurrent())setMessage("הלקוח הועבר לארכיון. ההיסטוריה נשמרה.");}
+    try{const {error}=await withTimeout(supabase.rpc("archive_customer",{p_fleet_id:fleet.id,p_customer_id:customer.id}),15000,"ארכוב הלקוח ארך יותר מדי.");if(error)throw error;if(!isCurrent())return;try{await load(fleet.id,gen);if(isCurrent())setMessage("הלקוח הועבר לארכיון. ההיסטוריה נשמרה.");}catch{if(isCurrent())setMessage("הלקוח הועבר לארכיון, אך הרשימה לא התרעננה. רענן את המאגר.");}}
     catch(error){if(isCurrent())setMessage("ארכוב הלקוח נכשל: "+(error?.message||"שגיאה"));}
     finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
@@ -203,7 +203,7 @@ export default function CustomersPage(){
     if(!window.confirm("לארכב את אתר האספקה "+site.site_name+"? היסטוריית המשלוחים תישמר."))return;
     const gen=authGenerationRef.current,uid=authUserIdRef.current,isCurrent=()=>gen===authGenerationRef.current&&uid===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
-    try{const {error}=await withTimeout(supabase.rpc("archive_customer_site",{p_fleet_id:fleet.id,p_customer_id:site.customer_id,p_site_id:site.id}),15000,"ארכוב אתר האספקה ארך יותר מדי.");if(error)throw error;if(!isCurrent())return;await load(fleet.id,gen);if(isCurrent())setMessage("אתר האספקה הועבר לארכיון. ההיסטוריה נשמרה.");}
+    try{const {error}=await withTimeout(supabase.rpc("archive_customer_site",{p_fleet_id:fleet.id,p_customer_id:site.customer_id,p_site_id:site.id}),15000,"ארכוב אתר האספקה ארך יותר מדי.");if(error)throw error;if(!isCurrent())return;try{await load(fleet.id,gen);if(isCurrent())setMessage("אתר האספקה הועבר לארכיון. ההיסטוריה נשמרה.");}catch{if(isCurrent())setMessage("אתר האספקה הועבר לארכיון, אך הרשימה לא התרעננה. רענן את המאגר.");}}
     catch(error){if(isCurrent())setMessage("ארכוב אתר האספקה נכשל: "+(error?.message||"שגיאה"));}
     finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
