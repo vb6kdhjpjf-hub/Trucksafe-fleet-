@@ -256,10 +256,13 @@ export default function TripHistoryPage() {
         }
       }
       if (!isCurrent()) return;
-      const allocationShipmentIds = [...new Set(allocationRows.map(row => row.shipment_id).filter(Boolean))];
-      const missingAllocationShipmentIds = allocationShipmentIds.filter(id => !shipments.some(row => row.id === id));
-      if (missingAllocationShipmentIds.length) {
-        const extraShipments = await read(supabase.from("shipments").select("id,customer_name,customer_reference,delivery_reference,status,scheduled_at,notes,customer_id").eq("fleet_id", fleetId).in("id", missingAllocationShipmentIds));
+      const referencedShipmentIds = [...new Set([
+        ...allocationRows.map(row => row.shipment_id),
+        ...costRows.map(row => row.direct_shipment_id)
+      ].filter(Boolean))];
+      const missingReferencedShipmentIds = referencedShipmentIds.filter(id => !shipments.some(row => row.id === id));
+      if (missingReferencedShipmentIds.length) {
+        const extraShipments = await read(supabase.from("shipments").select("id,customer_name,customer_reference,delivery_reference,status,scheduled_at,notes,customer_id").eq("fleet_id", fleetId).in("id", missingReferencedShipmentIds));
         shipments = [...shipments, ...extraShipments];
       }
       if (!isCurrent()) return;
