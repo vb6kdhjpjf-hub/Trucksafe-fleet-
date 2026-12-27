@@ -37,6 +37,8 @@ test("finish_trip preserves authorization and locks, and refuses incomplete deli
   assert.ok(migration.includes("public.delivery_proofs"));
   assert.ok(migration.includes("public.delivery_notes"));
   assert.ok(migration.includes("st.status not in ('completed','partially_completed')"));
+  assert.ok(migration.includes("s.status not in ('delivered','partially_delivered')"));
+  assert.ok(migration.includes("or s.customer_id is null"));
   assert.ok(migration.includes("תהליך ההשלמה לסוג משימה זה עדיין אינו פעיל"));
   assert.ok(taskPage.includes('rpc("finish_trip"'));
 });
