@@ -7,6 +7,7 @@ import {resolveFleetWorkspace} from "../../lib/fleet-workspace.mjs";
 import {ArrowRight,Plus,RefreshCw,Gauge,Fuel,Wrench,BriefcaseBusiness,UserRound,ShieldCheck} from "lucide-react";
 
 const managers=["owner","fleet_manager"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const activities=[
  ["workshop","מוסך / טיפול"],
  ["refuelling","נסיעה לתדלוק"],
@@ -24,46 +25,60 @@ export default function VehicleUsagePage(){
  const router=useRouter();
  const [fleet,setFleet]=useState(null),[vehicles,setVehicles]=useState([]),[rows,setRows]=useState([]),[costs,setCosts]=useState([]);
  const [form,setForm]=useState(blank),[showForm,setShowForm]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[voiding,setVoiding]=useState(""),[voidReasons,setVoidReasons]=useState({}),[message,setMessage]=useState(""),[error,setError]=useState("");
- const authUserIdRef=useRef(null);
+ const authUserIdRef=useRef(null),authGenerationRef=useRef(0),loadGenerationRef=useRef(0),savingRef=useRef(false),requestKeyRef=useRef(null);
  const canManage=managers.includes(fleet?.role);
- const load=useCallback(async fleetId=>{
-  const [v,r,c]=await Promise.all([
+ const load=useCallback(async (fleetId,authGeneration=authGenerationRef.current)=>{
+  const requestGeneration=++loadGenerationRef.current;
+  const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
+  const [v,r,c]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
    supabase.from("vehicle_non_distribution_usage").select("id,vehicle_id,activity_type,started_at,ended_at,odometer_start_km,odometer_end_km,distance_km,description,status,void_reason,created_at").eq("fleet_id",fleetId).order("started_at",{ascending:false}).limit(300),
    supabase.from("vehicle_unassigned_operational_costs").select("usage_id,estimated_fuel_cost_ils,cost_quality,matching_fuel_period_count").eq("fleet_id",fleetId)
-  ]);
+  ]),15000,"טעינת יומן הקילומטרים ארכה יותר מדי.");
+  if(!isCurrent())return;
   for(const result of [v,r,c])if(result.error)throw new Error(result.error.message);
   setVehicles(v.data||[]);setRows(r.data||[]);setCosts(c.data||[]);
  },[]);
  useEffect(()=>{
   let alive=true;
+  const clearPrivateState=()=>{
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;
+   setFleet(null);setVehicles([]);setRows([]);setCosts([]);setForm(blank());setShowForm(false);
+   setVoidReasons({});setSaving(false);savingRef.current=false;requestKeyRef.current=null;setVoiding("");setMessage("");setError("");setLoading(true);
+  };
+  const initialAuthGeneration=authGenerationRef.current;
   (async()=>{
    try{
     if(!isSupabaseConfigured)throw new Error("חיבור מסד הנתונים אינו מוגדר");
-    const {data:{session},error:authError}=await supabase.auth.getSession();
+    const {data:{session},error:authError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(authError||!session){router.replace("/");return;}
     authUserIdRef.current=session.user.id;
-    const {data,error:workspaceError}=await resolveFleetWorkspace(supabase,session.user.id);
+    const {data,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(workspaceError)throw new Error(workspaceError.message||workspaceError.code);
-    if(!alive)return;
     setFleet(data.fleet);
     if(!managers.includes(data.fleet.role)){setError("המסך מוגבל לבעלים ולמנהל צי בלבד.");setLoading(false);return;}
-    await load(data.fleet.id);if(alive)setLoading(false);
-   }catch(e){if(alive){setError("טעינת נתוני הקילומטרים נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
+    await load(data.fleet.id,initialAuthGeneration);if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
+   }catch(e){if(alive&&initialAuthGeneration===authGenerationRef.current){setError("טעינת נתוני הקילומטרים נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
   })();
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
-   if(!session){authUserIdRef.current=null;setFleet(null);setVehicles([]);setRows([]);setCosts([]);router.replace("/");return;}
-   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){authUserIdRef.current=session.user.id;setFleet(null);setVehicles([]);setRows([]);setCosts([]);router.replace("/");}
+   if(!session){authUserIdRef.current=null;clearPrivateState();router.replace("/");return;}
+   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
+    clearPrivateState();authUserIdRef.current=session.user.id;
+    if(typeof window!=="undefined")window.location.replace("/");
+   }else if(session.user.id)authUserIdRef.current=session.user.id;
   });
-  return()=>{alive=false;subscription.unsubscribe();};
+  return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
  },[router,load]);
  async function refresh(){
-  if(!fleet?.id)return;setError("");setMessage("");
-  try{await load(fleet.id);setMessage("הנתונים עודכנו.");}
-  catch(e){setError("הרענון נכשל: "+(e?.message||"שגיאה"));}
+  if(!fleet?.id)return;const generation=authGenerationRef.current,userId=authUserIdRef.current;const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;setError("");setMessage("");
+  try{await load(fleet.id,generation);if(isCurrent())setMessage("הנתונים עודכנו.");}
+  catch(e){if(isCurrent())setError("הרענון נכשל: "+(e?.message||"שגיאה"));}
  }
  async function save(e){
-  e.preventDefault();if(!canManage||saving)return;
+  e.preventDefault();if(!canManage||saving||savingRef.current)return;
+  const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
   const start=Number(form.odometer_start_km),end=Number(form.odometer_end_km);
   if(!vehicles.some(v=>v.id===form.vehicle_id)||!form.started_at||!form.ended_at||new Date(form.ended_at)<=new Date(form.started_at)
    ||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>100000
@@ -71,32 +86,32 @@ export default function VehicleUsagePage(){
    ||form.description.trim().length<3){
    setError("בדוק רכב, טווח תאריכים, מד אוץ עולה, מרחק עד 100,000 ק״מ ותיאור של לפחות 3 תווים.");return;
   }
-  setSaving(true);setError("");setMessage("");
+  const requestPayload={p_fleet_id:fleet.id,p_vehicle_id:form.vehicle_id,p_activity_type:form.activity_type,p_started_at:new Date(form.started_at).toISOString(),p_ended_at:new Date(form.ended_at).toISOString(),p_odometer_start_km:start,p_odometer_end_km:end,p_description:form.description.trim()};
+  const fingerprint=JSON.stringify(requestPayload);if(!requestKeyRef.current||requestKeyRef.current.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:globalThis.crypto.randomUUID()};
+  savingRef.current=true;setSaving(true);setError("");setMessage("");
   try{
-   const {error:rpcError}=await supabase.rpc("create_vehicle_non_distribution_usage",{
-    p_fleet_id:fleet.id,p_vehicle_id:form.vehicle_id,p_activity_type:form.activity_type,
-    p_started_at:new Date(form.started_at).toISOString(),p_ended_at:new Date(form.ended_at).toISOString(),
-    p_odometer_start_km:start,p_odometer_end_km:end,p_description:form.description.trim(),
-    p_idempotency_key:globalThis.crypto.randomUUID()
-   });
+   const {error:rpcError}=await withTimeout(supabase.rpc("create_vehicle_non_distribution_usage",{...requestPayload,p_idempotency_key:requestKeyRef.current.key}),20000,"שמירת רישום הקילומטרים ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
    if(rpcError)throw rpcError;
-   setForm(blank());setShowForm(false);
-   try{await load(fleet.id);setMessage("הקילומטרים נשמרו ביומן התפעולי ולא שויכו ללקוחות.");}
-   catch(e){setMessage("הרישום נשמר, אך הרענון נכשל. אין להזין אותו שוב.");}
-  }catch(e){setError("שמירת הרישום נכשלה: "+(e?.message||"שגיאה"));}
-  finally{setSaving(false);}
+   if(!isCurrent())return;
+   requestKeyRef.current=null;setForm(blank());setShowForm(false);
+   try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage("הקילומטרים נשמרו ביומן התפעולי ולא שויכו ללקוחות.");}
+   catch(e){if(isCurrent())setMessage("הרישום נשמר, אך הרענון נכשל. אין להזין אותו שוב.");}
+  }catch(e){if(isCurrent())setError("שמירת הרישום נכשלה: "+(e?.message||"שגיאה"));}
+  finally{savingRef.current=false;if(isCurrent())setSaving(false);}
  }
  async function voidRecord(row){
   if(!canManage||voiding)return;
+  const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
   const reason=(voidReasons[row.id]||"").trim();
   if(reason.length<8){setError("נדרשת סיבת ביטול של 8 תווים לפחות.");return;}
   setVoiding(row.id);setError("");setMessage("");
   try{
-   const {error:rpcError}=await supabase.rpc("void_vehicle_non_distribution_usage",{p_fleet_id:fleet.id,p_usage_id:row.id,p_reason:reason});
+   const {error:rpcError}=await withTimeout(supabase.rpc("void_vehicle_non_distribution_usage",{p_fleet_id:fleet.id,p_usage_id:row.id,p_reason:reason}),15000,"ביטול רישום הקילומטרים ארך יותר מדי.");
    if(rpcError)throw rpcError;
-   await load(fleet.id);setMessage("הרישום בוטל ונשמר ביומן הביקורת.");
-  }catch(e){setError("ביטול הרישום נכשל: "+(e?.message||"שגיאה"));}
-  finally{setVoiding("");}
+   if(!isCurrent())return;
+   try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage("הרישום בוטל ונשמר ביומן הביקורת.");}catch(refreshError){if(isCurrent())setMessage("הרישום בוטל ונשמר, אך הרשימה לא התרעננה. רענן את המסך.");}
+  }catch(e){if(isCurrent())setError("ביטול הרישום נכשל: "+(e?.message||"שגיאה"));}
+  finally{if(isCurrent())setVoiding("");}
  }
  const costById=new Map(costs.map(c=>[c.usage_id,c]));
  const activeRows=rows.filter(r=>r.status==="active");
