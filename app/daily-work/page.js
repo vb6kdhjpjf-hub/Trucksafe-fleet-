@@ -228,18 +228,19 @@ export default function DailyWorkPage() {
       } else if (!attempt.storageKey) {
         attempt.storageKey = storageKey;
       }
-      const { data, error } = await supabase.rpc("create_daily_work_plan", {
+      const { data, error } = await withTimeout(supabase.rpc("create_daily_work_plan", {
         ...requestArgs,
         p_measurement_at: attempt.metadata?.measurementAt || new Date().toISOString(),
         p_idempotency_key: attempt.key
-      });
+      }),20000,"יצירת תוכנית העבודה ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
       if (error) { notify("לא ניתן ליצור תוכנית עבודה: " + error.message + " אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור תוכנית כפולה.", "error"); return; }
       clearCreateRequestAttempt({ storage, storageKey: attempt.storageKey, key: attempt.key });
       createPlanAttemptRef.current = null;
       setForm(blankForm()); setShowForm(false);
-      await loadData(session.user, actionAuthGeneration);
-      if (actionAuthGeneration === authGenerationRef.current) notify("תוכנית העבודה ותחנותיה נשמרו יחד בהצלחה. התוכנית ממתינה להפעלה.", "success");
+      let refreshed=false;
+      try{refreshed=await loadData(session.user, actionAuthGeneration);}catch(refreshError){refreshed=false;}
+      if (actionAuthGeneration === authGenerationRef.current) notify(refreshed?"תוכנית העבודה ותחנותיה נשמרו יחד בהצלחה. התוכנית ממתינה להפעלה.":"תוכנית העבודה נשמרה, אך הרשימה לא התרעננה. רענן את המסך לפני ניסיון נוסף.", refreshed?"success":"error");
     } catch (error) {
       if (actionAuthGeneration === authGenerationRef.current) notify("יצירת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה") + " אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור תוכנית כפולה.", "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) { createPlanInFlightRef.current = false; setBusy(false); } }
