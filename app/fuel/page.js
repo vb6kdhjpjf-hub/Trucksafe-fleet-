@@ -34,8 +34,8 @@ export default function FuelPage(){
   const requestGeneration=++loadGenerationRef.current,snapshotAt=new Date().toISOString();
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
   const [v,d,f,efficiency]=await withTimeout(Promise.all([
-   supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number"),
-   supabase.from("drivers").select("id,full_name").eq("fleet_id",id).order("full_name"),
+   loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number").order("id"),{message:"טעינת כלי הרכב נכשלה."}),
+   loadAllRows(()=>supabase.from("drivers").select("id,full_name").eq("fleet_id",id).order("full_name").order("id"),{message:"טעינת הנהגים נכשלה."}),
    supabase.from("fuel_entries").select("id,vehicle_id,driver_id,occurred_at,odometer_km,liters,price_per_liter,total_amount,fuel_type,tank_fill_status,station_name,notes,created_at").eq("fleet_id",id).lte("created_at",snapshotAt).order("occurred_at",{ascending:false}).range(0,249),
    loadAllRows(()=>supabase.from("vehicle_fuel_efficiency").select("closing_full_fill_id,vehicle_id,fuel_type,period_start_at,period_end_at,distance_km,fill_count,consumed_liters,fuel_cost_ils,liters_per_100km,fuel_cost_per_km_ils,unclassified_fill_count,out_of_range_odometer_count,data_quality").eq("fleet_id",id).order("period_end_at",{ascending:false}).order("closing_full_fill_id"),{message:"טעינת חישובי צריכת הדלק נכשלה."})
   ]),60000,"טעינת ספר הדלק ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
