@@ -93,6 +93,7 @@ export default function TripHistoryPage() {
       historyPageInFlightRef.current = true;
       setLoadingMoreTrips(true);
     } else {
+      setLoadingMoreTrips(false);
       setHistoryCursor(null);
       setHistoryHasMore(false);
     }
