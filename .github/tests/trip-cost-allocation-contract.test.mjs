@@ -75,17 +75,17 @@ test("trip cost creation is idempotent and direct creation is atomic",async()=>{
 
 test("automatic trip cost allocation rejects incomplete cargo snapshots and partial deliveries",async()=>{
  const migration=await read("supabase/migrations/20261227210000_require_cargo_lines_for_trip_cost_allocation.sql");
- assert.match(migration,/Every linked customer delivery must contain at least one cargo line/);
- assert.match(migration,/not exists\\([\\s\\S]*?from public\\.shipment_stop_lines sl[\\s\\S]*?sl\\.stop_id=a\\.shipment_stop_id/);
- assert.match(migration,/Automatic cost allocation is blocked for partial deliveries/);
- assert.match(migration,/ss\\.status=''partially_completed''/);
- assert.match(migration,/pg_get_functiondef\\('public\\.allocate_trip_cost_by_route_distance/);
- assert.match(migration,/regexp_count\\(v_definition,v_anchor\\)<>1/);
- assert.match(migration,/regexp_replace\\(v_definition,v_anchor/);
- assert.match(migration,/Could not insert cargo-line validation/);
- assert.match(migration,/join public\\.shipment_stops ss on ss\\.fleet_id=a\\.fleet_id and ss\\.id=a\\.shipment_stop_id and ss\\.shipment_id=a\\.shipment_id/);
- assert.match(migration,/where a\\.fleet_id=p_fleet_id and d\\.plan_id=v_plan\\.id/);
- assert.match(migration,/\\[\\[:space:\\]\\]/);
+ assert.ok(migration.includes("Every linked customer delivery must contain at least one cargo line"));
+ assert.match(migration,/not exists\([\s\S]*?from public\.shipment_stop_lines sl[\s\S]*?sl\.stop_id=a\.shipment_stop_id/);
+ assert.ok(migration.includes("Automatic cost allocation is blocked for partial deliveries"));
+ assert.ok(migration.includes("ss.status=''partially_completed''"));
+ assert.match(migration,/pg_get_functiondef\('public\.allocate_trip_cost_by_route_distance/);
+ assert.ok(migration.includes("regexp_count(v_definition,v_anchor)<>1"));
+ assert.ok(migration.includes("regexp_replace(v_definition,v_anchor"));
+ assert.ok(migration.includes("Could not insert cargo-line validation"));
+ assert.ok(migration.includes("join public.shipment_stops ss on ss.fleet_id=a.fleet_id and ss.id=a.shipment_stop_id and ss.shipment_id=a.shipment_id"));
+ assert.ok(migration.includes("where a.fleet_id=p_fleet_id and d.plan_id=v_plan.id"));
+ assert.ok(migration.includes("[[:space:]]"));
  const ui=await read("app/trip-costs/page.js");
  assert.match(ui,/מסירה חלקית מחייבת בדיקה ידנית של יתרת המטען/);
  assert.match(ui,/קיימת מסירה חלקית — החלוקה האוטומטית נחסמת/);
