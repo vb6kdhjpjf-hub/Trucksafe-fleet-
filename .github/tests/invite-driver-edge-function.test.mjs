@@ -66,8 +66,8 @@ test("driver invitation CORS is restricted to TruckSafe app origins",()=>{
 
 test("driver invitation quota migration is complete, syntactically balanced and uniquely versioned",()=>{
  assert.match(migration,/p_email_hash !~ '\^\[0-9a-f\]\{64\}\$' then/);
- assert.equal((migration.match(/\\bbegin;/g)||[]).length,1);
- assert.equal((migration.match(/\\bcommit;/g)||[]).length,1);
+ assert.equal(migration.split("begin;").length-1,1);
+ assert.equal(migration.split("commit;").length-1,1);
  assert.ok(migration.trimEnd().endsWith("commit;"));
  assert.doesNotMatch(migration,/^ then$/m);
 });
