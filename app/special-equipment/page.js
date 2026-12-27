@@ -12,10 +12,10 @@ const empty={vehicle_id:"",equipment_kind:"crane",manufacturer:"",model:"",seria
 
 export default function SpecialEquipmentPage(){
  const [fleet,setFleet]=useState(null),[vehicles,setVehicles]=useState([]),[rows,setRows]=useState([]),[form,setForm]=useState(empty),[chart,setChart]=useState(null),[manual,setManual]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[notes,setNotes]=useState({}),[loading,setLoading]=useState(true);
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null),saveInFlightRef=useRef(false),reviewInFlightRef=useRef(false);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),saveInFlightRef=useRef(null),reviewInFlightRef=useRef(null);
  const clearPrivateState=useCallback(()=>{
   authGenerationRef.current+=1;
-  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);saveInFlightRef.current=false;reviewInFlightRef.current=false;setMessage("");setLoading(false);
+  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);saveInFlightRef.current=null;reviewInFlightRef.current=null;setMessage("");setLoading(false);
  },[]);
  const load=useCallback(async(authGeneration=authGenerationRef.current)=>{
   const isCurrent=()=>authGeneration===authGenerationRef.current;
@@ -111,7 +111,7 @@ export default function SpecialEquipmentPage(){
   if(!values.travel_height_cm||!values.travel_width_cm||!values.travel_length_cm||!form.axle_configuration.trim()){setMessage("חובה למלא מידות נסיעה ותצורת סרנים.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
-  saveInFlightRef.current=true;setBusy(true);setMessage("");
+  const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
   const uploadedPaths=[];
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
@@ -161,14 +161,14 @@ export default function SpecialEquipmentPage(){
   }catch(error){
    if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{saveInFlightRef.current=false;if(isCurrent())setBusy(false);}
+  }finally{if(saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(isCurrent())setBusy(false);}
  }
  async function review(row,decision){
   const authGeneration=authGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current;
   if(!fleet||!["owner","fleet_manager"].includes(fleet.role)||busy||reviewInFlightRef.current){setMessage("אין הרשאה לבדוק ציוד מיוחד או שהפעולה כבר מתבצעת.");return;}
   const note=(notes[row.id]||"").trim();if(note.length<5){setMessage("יש לכתוב הערת בדיקה באורך 5 תווים לפחות.");return;}
-  setBusy(true);reviewInFlightRef.current=true;setMessage("");
+  const reviewLockToken={};reviewInFlightRef.current=reviewLockToken;setBusy(true);setMessage("");
   try{
    let reviewError=null;
    try{
@@ -198,7 +198,7 @@ export default function SpecialEquipmentPage(){
    }
   }catch(error){
    if(isCurrent())setMessage("בדיקת הציוד נכשלה: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{reviewInFlightRef.current=false;if(isCurrent())setBusy(false);}
+  }finally{if(reviewInFlightRef.current===reviewLockToken)reviewInFlightRef.current=null;if(isCurrent())setBusy(false);}
  }
  if(loading)return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20}}>טוען סביבת עבודה מאובטחת…</main>;
  return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20,fontFamily:"Arial,sans-serif",color:"#182230"}}>
