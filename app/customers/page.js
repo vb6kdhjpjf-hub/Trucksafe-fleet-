@@ -10,6 +10,7 @@ const emptyCustomer = () => ({display_name:"",customer_code:"",legal_name:"",con
 const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact_name:"",contact_phone:"",delivery_instructions:""});
 const managerRoles = ["owner","fleet_manager","dispatcher"];
 const viewRoles = ["owner","fleet_manager","dispatcher"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function CustomersPage(){
   const router = useRouter();
@@ -33,14 +34,14 @@ export default function CustomersPage(){
   const load = useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
     const requestGeneration=++loadGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-    const [customerResult,siteResult] = await Promise.all([
+    const [customerResult,siteResult] = await withTimeout(Promise.all([
       supabase.from("customers")
         .select("id,display_name,customer_code,legal_name,contact_name,phone,email,notes,status,created_at")
         .eq("fleet_id",fleetId).eq("status","active").order("display_name"),
       supabase.from("customer_sites")
         .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,is_active,created_at")
         .eq("fleet_id",fleetId).eq("is_active",true).order("site_name")
-    ]);
+    ]),15000,"טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי.");
     if(!isCurrent())return;
     if(customerResult.error || siteResult.error) throw new Error(customerResult.error?.message || siteResult.error?.message || "לא ניתן לטעון את מאגר הלקוחות");
     const nextCustomers = customerResult.data || [];
@@ -60,11 +61,11 @@ export default function CustomersPage(){
     (async()=>{
       try{
         if(!isSupabaseConfigured) throw new Error("חיבור Supabase לא מוגדר.");
-        const {data:{session},error:sessionError}=await supabase.auth.getSession();
+        const {data:{session},error:sessionError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
         if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(sessionError || !session){router.replace("/");return;}
         authUserIdRef.current=session.user.id;
-        const {data,error}=await resolveFleetWorkspace(supabase,session.user.id);
+        const {data,error}=await withTimeout(resolveFleetWorkspace(supabase,session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
         if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(error) throw new Error(error.message || error.code || "לא ניתן לאמת את סביבת הצי.");
         setFleet(data.fleet);
@@ -108,7 +109,7 @@ export default function CustomersPage(){
     const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {data,error}=await supabase.rpc("create_customer",{
+      const {data,error}=await withTimeout(supabase.rpc("create_customer",{
         p_fleet_id:fleet.id,
         p_display_name:customerForm.display_name.trim(),
         p_customer_code:customerForm.customer_code.trim()||null,
@@ -117,15 +118,18 @@ export default function CustomersPage(){
         p_phone:customerForm.phone.trim()||null,
         p_email:customerForm.email.trim().toLowerCase()||null,
         p_notes:customerForm.notes.trim()||null
-      });
+      }),15000,"שמירת הלקוח ארכה יותר מדי. רענן את הרשימה ובדוק אם הלקוח כבר נוצר לפני ניסיון נוסף.");
       if(error)throw error;
-      if(!isCurrent())return;
-      await load(fleet.id,actionGeneration);
       if(!isCurrent())return;
       if(data)setSelectedCustomerId(data);
       setCustomerForm(emptyCustomer());setShowCustomerForm(false);
-      setMessage("הלקוח נשמר בהצלחה.");
-    }catch(error){if(isCurrent())setMessage("שמירת הלקוח נכשלה: "+(error?.message||"שגיאה"));}
+      try{
+        await load(fleet.id,actionGeneration);
+        if(isCurrent())setMessage("הלקוח נשמר בהצלחה.");
+      }catch(refreshError){
+        if(isCurrent())setMessage("הלקוח נשמר, אך הרשימה לא התרעננה. רענן את המאגר לפני ניסיון נוסף.");
+      }
+    }catch(error){if(isCurrent())setMessage(error?.message?.includes("ארכה יותר מדי")?"לא ניתן לוודא אם הלקוח נשמר. רענן את המאגר ובדוק לפני ניסיון נוסף.":"שמירת הלקוח נכשלה: "+(error?.message||"שגיאה"));}
     finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
 
@@ -137,20 +141,23 @@ export default function CustomersPage(){
     const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {error}=await supabase.rpc("create_customer_site",{
+      const {error}=await withTimeout(supabase.rpc("create_customer_site",{
         p_fleet_id:fleet.id,p_customer_id:selectedCustomer.id,
         p_site_name:siteForm.site_name.trim(),p_address:siteForm.address.trim(),
         p_city:siteForm.city.trim()||null,p_postal_code:siteForm.postal_code.trim()||null,
         p_contact_name:siteForm.contact_name.trim()||null,p_contact_phone:siteForm.contact_phone.trim()||null,
         p_delivery_instructions:siteForm.delivery_instructions.trim()||null
-      });
+      }),15000,"שמירת אתר האספקה ארכה יותר מדי. רענן את הרשימה ובדוק אם האתר כבר נוצר לפני ניסיון נוסף.");
       if(error)throw error;
       if(!isCurrent())return;
-      await load(fleet.id,actionGeneration);
-      if(!isCurrent())return;
       setSiteForm(emptySite());setShowSiteForm(false);
-      setMessage("אתר האספקה נשמר בהצלחה.");
-    }catch(error){if(isCurrent())setMessage("שמירת אתר האספקה נכשלה: "+(error?.message||"שגיאה"));}
+      try{
+        await load(fleet.id,actionGeneration);
+        if(isCurrent())setMessage("אתר האספקה נשמר בהצלחה.");
+      }catch(refreshError){
+        if(isCurrent())setMessage("אתר האספקה נשמר, אך הרשימה לא התרעננה. רענן את המאגר לפני ניסיון נוסף.");
+      }
+    }catch(error){if(isCurrent())setMessage(error?.message?.includes("ארכה יותר מדי")?"לא ניתן לוודא אם אתר האספקה נשמר. רענן את המאגר ובדוק לפני ניסיון נוסף.":"שמירת אתר האספקה נכשלה: "+(error?.message||"שגיאה"));}
     finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
 
