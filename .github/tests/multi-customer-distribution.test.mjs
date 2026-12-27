@@ -86,7 +86,10 @@ test("daily work UI supports several customer shipments at one physical run stop
 });
 
 test("manager can bulk-match all eligible customer stops at one exact-address physical stop in one guarded RPC", () => {
-  const body = functionBody(page, "attachAllMatchingShipmentStops");
+  const start = page.indexOf("async function attachAllMatchingShipmentStops");
+  const end = page.indexOf("async function detachShipmentStop", start);
+  assert.ok(start >= 0 && end > start, "bulk matching handler exists");
+  const body = page.slice(start, end);
   assert.match(body, /availableShipmentStops\(plan, dailyStop\)/);
   assert.match(body, /candidates\.length > 60/);
   assert.match(body, /window\.confirm/);
