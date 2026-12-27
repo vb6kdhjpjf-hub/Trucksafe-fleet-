@@ -22,6 +22,7 @@ create index if not exists daily_work_plan_tasks_plan_idx on public.daily_work_p
 alter table public.daily_work_plan_tasks enable row level security;
 revoke all on public.daily_work_plan_tasks from anon,authenticated;
 grant select on public.daily_work_plan_tasks to authenticated;
+drop policy if exists daily_work_plan_tasks_select_member on public.daily_work_plan_tasks;
 create policy daily_work_plan_tasks_select_member on public.daily_work_plan_tasks
 for select to authenticated using (
   private.has_fleet_role(fleet_id,array['owner','fleet_manager','dispatcher','safety_manager']::text[])

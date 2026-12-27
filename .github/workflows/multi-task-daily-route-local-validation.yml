@@ -5,6 +5,10 @@ on:
     branches:
       - feature/multi-task-daily-route-2026-12-27
       - feature/bulk-match-route-stops-by-address-2026-12-27
+      - fix/route-completion-validate-direct-shipments-2026-12-27
+  pull_request:
+    branches:
+      - fix/route-completion-validate-direct-shipments-2026-12-27
   workflow_dispatch:
 
 permissions:
@@ -111,7 +115,8 @@ jobs:
             supabase/migrations/20261227101551_fix_driver_vehicle_task_assignment_guard.sql \
             supabase/migrations/20261227101558_add_task_type_to_tasks.sql \
             supabase/migrations/20261227101606_link_task_shipments_and_guard_trip_completion.sql \
-            supabase/migrations/20261227130000_add_multi_task_daily_route.sql
+            supabase/migrations/20261227130000_add_multi_task_daily_route.sql \
+            supabase/migrations/20261227150000_require_route_shipment_delivery_evidence.sql
           do
             test -s "$migration"
             echo "Applying locally: $(basename "$migration")"
@@ -134,6 +139,7 @@ jobs:
             start_rpc regprocedure;
             finish_rpc regprocedure;
             finish_definition text;
+            route_guard regprocedure;
             constraint_count integer;
           BEGIN
             route_table := to_regclass('public.daily_work_plan_tasks');
@@ -157,6 +163,17 @@ jobs:
               RAISE EXCEPTION 'One or more route lifecycle RPCs are missing';
             END IF;
             SELECT pg_get_functiondef(finish_rpc) INTO finish_definition;
+            route_guard := to_regprocedure('private.require_route_shipments_delivered_before_trip_completion()');
+            IF route_guard IS NULL THEN RAISE EXCEPTION 'Directly attached shipment completion guard is missing'; END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger t
+              JOIN pg_class c ON c.oid=t.tgrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace
+              JOIN pg_proc p ON p.oid=t.tgfoid
+              WHERE n.nspname='public' AND c.relname='trips'
+                AND NOT t.tgisinternal AND t.tgname='trips_require_route_shipment_delivery_evidence'
+                AND p.proname='require_route_shipments_delivered_before_trip_completion'
+            ) THEN RAISE EXCEPTION 'Directly attached shipment completion trigger is missing'; END IF;
             IF position('daily_work_plan_tasks' in finish_definition)=0
                OR position('delivery_proofs' in finish_definition)=0
                OR position('delivery_notes' in finish_definition)=0 THEN
