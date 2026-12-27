@@ -48,6 +48,9 @@ test("driver invitations use durable actor/email quotas and append-only privacy-
  assert.match(migration,/driver_invitation_rate_limit_events/);
  assert.match(migration,/revoke all on public\.driver_invitation_audit from public,anon,authenticated/);
  assert.match(migration,/grant select,insert on public\.driver_invitation_audit to service_role/);
+ assert.match(migration,/grant select on public\.driver_invitation_audit to authenticated/);
+ assert.match(migration,/private\.has_fleet_role\(\s*driver_invitation_audit\.fleet_id/);
+ assert.match(migration,/array\['owner','fleet_manager'\]::text\[\]/);
  assert.match(migration,/revoke all on function public\.consume_driver_invitation_quota/);
  assert.match(migration,/grant execute on function public\.consume_driver_invitation_quota\(uuid,uuid,text\) to service_role/);
  assert.doesNotMatch(migration,/grant .*driver_invitation_audit to authenticated/i);
