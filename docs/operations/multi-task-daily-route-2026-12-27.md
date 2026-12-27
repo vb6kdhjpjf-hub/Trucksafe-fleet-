@@ -103,6 +103,7 @@ The first implementation increment is now committed on the feature branch:
 ### Remaining before Preview acceptance
 
 - The route builder still relies on the existing physical-stop and verified-weight workflow. It does not yet auto-generate/group physical stops from task addresses; no shipment unit or pallet count is converted into kilograms.
-- The driver-facing multi-task stop experience, safe pre-dispatch editing/removal and full route ordering experience remain to be completed.
-- The new migration has not been executed against any Supabase project. Test migration-history reconciliation is still a prerequisite.
-- SQL replay, security/concurrency/idempotency tests, the full application test suite, build, and iPhone Preview acceptance are still pending. The branch CI workflow is configured, but no passing run is being claimed yet.
+- The active-trip card in the driver/task screen now lists each task attached to the route and its current task status. The full driver-first ordered-stop workflow, customer-by-customer delivery evidence panel, safe pre-dispatch editing/removal, and automatic physical-stop generation/grouping remain incomplete.
+- The new migration has not been executed against any Supabase project. Test migration-history reconciliation is still a prerequisite; the Test database currently does not contain `daily_work_plan_tasks` and its route lifecycle functions are still the pre-change definitions.
+- A new multi-task route contract test is included in the cargo CI suite. Latest verified CI on commit `5102d885b0eb70525d451de4ce8650f76aff748e` passed the complete test suite and Next.js build (run [52099696362](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/52099696362)).
+- Hosted SQL replay, real RLS/tenant-isolation and concurrency/idempotency tests, and iPhone Preview acceptance remain pending. No Supabase migration, merge, or Production deployment has been performed.
