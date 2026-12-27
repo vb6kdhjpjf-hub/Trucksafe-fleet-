@@ -339,8 +339,8 @@ test("trip history rejects stale concurrent list loads and GPS point responses",
 test("fleet map uses one fleet-scoped latest-location RPC and bounded route history loads", async () => {
   const source = await readFile("app/map/page.js", "utf8");
   assert.ok(source.includes('rpc("get_latest_trip_locations",{p_fleet_id:id})'));
-  assert.ok(source.includes("location.driver_name"));
-  assert.ok(source.includes("location.vehicle_registration"));
+  assert.ok(source.includes("loc.driver_name"));
+  assert.ok(source.includes("loc.vehicle_registration"));
   assert.ok(source.includes("טעינת מיקומי הנהגים ארכה יותר מדי"));
   assert.ok(source.includes("טעינת מסלולי הנסיעה למפה ארכה יותר מדי"));
   assert.ok(!source.includes('from("drivers").select("full_name")'));
