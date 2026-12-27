@@ -180,6 +180,14 @@ test("document upload prevents duplicate submits and verifies ambiguous database
  assert.match(docs,/finally\{uploadInFlightRef\.current=false/);
 });
 
+test("compliance alerts prefer a verified document matching the entity's current legal expiry",()=>{
+ assert.match(docs,/const findComplianceDocument=\(entityType,entityId,documentType,dueDate=null\)=>/);
+ assert.match(docs,/doc\.verification_status==="verified"&&\(!dueDate\|\|doc\.expires_at===dueDate\)/);
+ assert.match(docs,/findComplianceDocument\("vehicle",v\.id,"vehicle_test",v\.test_due_at\)/);
+ assert.match(docs,/findComplianceDocument\("driver",d\.id,"driver_license",d\.license_expires_at\)/);
+ assert.match(docs,/findComplianceDocument\("trailer",t\.id,"trailer_test",t\.test_due_at\)/);
+});
+
 test("driver permit and medical certificate expiry dates appear in compliance alerts",()=>{
  assert.match(docs,/\["driver_permit","היתר נהיגה"\]/);
  assert.match(docs,/\["driver_medical_certificate","תעודה רפואית"\]/);
