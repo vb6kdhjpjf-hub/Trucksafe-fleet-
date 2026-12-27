@@ -44,7 +44,7 @@ export default function DocumentsPage() {
   const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false);
   const [fleet,setFleet]=useState(null), [session,setSession]=useState(null);
   const [vehicles,setVehicles]=useState([]), [drivers,setDrivers]=useState([]), [trailers,setTrailers]=useState([]), [maintenanceRecords,setMaintenanceRecords]=useState([]);
-  const [documents,setDocuments]=useState([]), [message,setMessage]=useState("");
+  const [documents,setDocuments]=useState([]), [auditEvents,setAuditEvents]=useState([]), [message,setMessage]=useState("");
   const [entityType,setEntityType]=useState("vehicle"), [entityId,setEntityId]=useState("");
   const [documentType,setDocumentType]=useState("vehicle_test"), [title,setTitle]=useState("");
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
@@ -61,17 +61,21 @@ export default function DocumentsPage() {
   async function load(fleetId, role, authGeneration=authGenerationRef.current) {
     const requestGeneration=++loadGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-    const [v,d,t,m,docs] = await withTimeout(Promise.all([
+    const auditQuery=["owner","fleet_manager","safety_manager"].includes(role)
+      ? supabase.from("fleet_compliance_document_audit").select("id,document_id,event_type,actor_id,details,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(50)
+      : Promise.resolve({data:[],error:null});
+    const [v,d,t,m,docs,audit] = await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name"),
       supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
-      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
+      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false}),
+      auditQuery
     ]),15000,"הטעינה ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
     if(!isCurrent())return;
-    const error=v.error||d.error||t.error||m.error||docs.error;
+    const error=v.error||d.error||t.error||m.error||docs.error||audit.error;
     if(error) throw error;
-    setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setMaintenanceRecords(m.data||[]);setDocuments(docs.data||[]);
+    setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setMaintenanceRecords(m.data||[]);setDocuments(docs.data||[]);setAuditEvents(audit.data||[]);
     if(!entityId) {
       const initial=entityType==="vehicle"||entityType==="equipment"?v.data?.[0]?.id:entityType==="driver"?d.data?.[0]?.id:entityType==="trailer"?t.data?.[0]?.id:m.data?.[0]?.id;
       if(initial)setEntityId(initial);
@@ -83,7 +87,7 @@ export default function DocumentsPage() {
     let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=false;
-      setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);
+      setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);setAuditEvents([]);
       setEntityType("vehicle");setEntityId("");setDocumentType("vehicle_test");setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setLoading(true);setMessage("");
     };
     const initialAuthGeneration=authGenerationRef.current;
@@ -378,6 +382,19 @@ export default function DocumentsPage() {
           })}
         </div>}
       </section>
+      {canManage&&<section className="fleet-panel" style={{marginTop:18}}>
+        <div className="fleet-panel-head"><div><h3>יומן ביקורת מסמכים</h3><p>50 הפעולות האחרונות שבוצעו במסמכי החברה</p></div><span className="role-pill">{auditEvents.length} אירועים</span></div>
+        {auditEvents.length===0?<div className="fleet-empty">עדיין לא נרשמו פעולות במסמכים.</div>:<div className="driver-list">
+          {auditEvents.map(event=>{
+            const eventLabels={uploaded:"מסמך הועלה",metadata_updated:"פרטי מסמך עודכנו",verified:"מסמך אושר",rejected:"מסמך נדחה",archived:"מסמך הועבר לארכיון"};
+            const typeLabel=TYPE_OPTIONS[event.details?.entity_type]?.find(option=>option[0]===event.details?.document_type)?.[1]||event.details?.document_type||"מסמך";
+            return <article className="data-row" key={event.id}>
+              <div style={{flex:"1 1 220px"}}><b>{eventLabels[event.event_type]||"פעולת מסמך"} · {typeLabel}</b><p>מזהה מסמך: {String(event.document_id).slice(0,8)}…</p><p>{new Intl.DateTimeFormat("he-IL",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Jerusalem"}).format(new Date(event.created_at))}</p></div>
+              <span className="role-pill">{event.details?.verification_status||event.event_type}</span>
+            </article>;
+          })}
+        </div>}
+      </section>}
     </section>
   </main>;
 }
