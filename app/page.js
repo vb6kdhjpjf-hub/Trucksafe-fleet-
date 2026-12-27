@@ -19,7 +19,7 @@ export default function Home() {
   const authGenerationRef=useRef(0);
   const authUserIdRef=useRef(null);
   const vehicleCreateRequestRef=useRef(null);
-  const vehicleCreateInFlightRef=useRef(false);
+  const vehicleCreateInFlightRef=useRef(null);
   const liveLocationRequestRef=useRef(0);
   const liveLocationInFlightRef=useRef(false);
   const [busy,setBusy]=useState(false);
@@ -209,7 +209,7 @@ export default function Home() {
       authGenerationRef.current+=1;
       fleetLoadRef.current+=1;
       liveLocationRequestRef.current+=1;liveLocationInFlightRef.current=false;
-      vehicleCreateRequestRef.current=null;vehicleCreateInFlightRef.current=false;
+      vehicleCreateRequestRef.current=null;vehicleCreateInFlightRef.current=null;
       setFleet(null);setWorkspaceChecked(false);setWorkspaceError("");
       setVehicles([]);setDrivers([]);setActiveTrips(0);setOpenIncidents(0);setIncidentAlerts([]);
       setActiveTasks(0);setMaintenanceAlerts([]);setLiveLocations([]);
@@ -448,7 +448,7 @@ export default function Home() {
       if(!stored)try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify({fingerprint:requestPayload,id:pending.id}));}catch{}
     }
     const requestId=pending.id;
-    vehicleCreateInFlightRef.current=true;setBusy(true);setMessage("");
+    const vehicleCreateLockToken={};vehicleCreateInFlightRef.current=vehicleCreateLockToken;setBusy(true);setMessage("");
     try{
       const {error}=await withTimeout(supabase.from("vehicles").insert({...payload,id:requestId}),15000,"שמירת הרכב ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים.");
       if(!isCurrent())return;
@@ -485,7 +485,7 @@ export default function Home() {
     }catch(error){
       if(isCurrent())setMessage("לא הצלחנו להוסיף רכב: "+(error?.message||"שגיאה")+". מפתח הבקשה נשמר כדי למנוע כפילות.");
     }finally{
-      vehicleCreateInFlightRef.current=false;
+      if(vehicleCreateInFlightRef.current===vehicleCreateLockToken)vehicleCreateInFlightRef.current=null;
       if(isCurrent())setBusy(false);
     }
   }
