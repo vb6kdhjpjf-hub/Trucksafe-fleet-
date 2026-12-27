@@ -14,7 +14,7 @@ const policies = [
 ];
 
 function policyBlock(name) {
-  const match = migration.match(new RegExp("(?:create\\\\s+policy\\\\s+)" + name + "\\\\b", "i"));
+  const match = migration.match(new RegExp("(?:create\\s+policy\\s+)" + name + "\\b", "i"));
   assert.ok(match, "missing storage policy: " + name);
   const start = match.index;
   const next = migration.indexOf("drop policy if exists", start);
@@ -23,31 +23,31 @@ function policyBlock(name) {
 
 test("private compliance documents require an active driver for driver-scoped reads", () => {
   const block = policyBlock("fleet_compliance_documents_read");
-  assert.match(block, /bucket_id\\s*=\\s*'fleet-compliance-documents'/i);
-  assert.match(block, /private\\.is_active_assigned_fleet_driver\\s*\\(/i);
-  assert.match(block, /private\\.has_fleet_role\\s*\\(/i);
-  assert.match(block, /archived_at\\s+is\\s+null/i);
+  assert.match(block, /bucket_id\s*=\s*'fleet-compliance-documents'/i);
+  assert.match(block, /private\.is_active_assigned_fleet_driver\s*\(/i);
+  assert.match(block, /private\.has_fleet_role\s*\(/i);
+  assert.match(block, /archived_at\s+is\s+null/i);
 });
 
 test("incident evidence upload and delete require an authorized manager or active assigned driver", () => {
   for (const name of ["incident_photos_member_upload", "incident_photos_member_delete_own"]) {
     const block = policyBlock(name);
-    assert.match(block, /private\\.is_active_assigned_fleet_driver\\s*\\(/i, name);
-    assert.match(block, /private\\.has_fleet_role\\s*\\(/i, name);
+    assert.match(block, /private\.is_active_assigned_fleet_driver\s*\(/i, name);
+    assert.match(block, /private\.has_fleet_role\s*\(/i, name);
     assert.match(block, /incident-photos/i);
-    assert.match(block, /else\\s+false/i);
+    assert.match(block, /else\s+false/i);
   }
 });
 
 test("incident evidence deletion remains owner-only and cannot remove referenced evidence", () => {
   const block = policyBlock("incident_photos_member_delete_own");
-  assert.match(block, /owner\\s*=\\s*\\(select\\s+auth\\.uid\\(\\)\\)/i);
-  assert.match(block, /not\\s+private\\.storage_object_is_referenced\\s*\\(/i);
+  assert.match(block, /owner\s*=\s*\(select\s+auth\.uid\(\)\)/i);
+  assert.match(block, /not\s+private\.storage_object_is_referenced\s*\(/i);
 });
 
 test("storage policy changes are limited to three scoped policies", () => {
-  const created = [...migration.matchAll(/create\\s+policy\\s+([a-z0-9_]+)/gi)].map(match => match[1]);
+  const created = [...migration.matchAll(/create\s+policy\s+([a-z0-9_]+)/gi)].map(match => match[1]);
   assert.deepEqual([...created].sort(), [...policies].sort());
-  assert.doesNotMatch(migration, /to\\s+anon/i);
-  assert.doesNotMatch(migration, /public\\s*=\\s*true/i);
+  assert.doesNotMatch(migration, /to\s+anon/i);
+  assert.doesNotMatch(migration, /public\s*=\s*true/i);
 });
