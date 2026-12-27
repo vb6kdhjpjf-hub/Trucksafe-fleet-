@@ -133,7 +133,7 @@ grant execute on function public.create_shipment_for_customer(
 ) to authenticated;
 
 -- Preserve the current trip lifecycle lock order and authorization checks, while
--- requiring explicit shipment proof for delivery/pickup task categories.
+-- requiring explicit shipment proof for cargo-delivery task categories.
 -- Preserve the existing pre-trip validation and require delivery documents before departure.
 CREATE OR REPLACE FUNCTION public.start_trip_with_inspection(p_fleet_id uuid, p_task_id uuid, p_driver_id uuid, p_vehicle_id uuid, p_origin_address text, p_destination_address text, p_checklist jsonb)
  RETURNS uuid
