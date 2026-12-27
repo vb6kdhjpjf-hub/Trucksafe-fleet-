@@ -151,6 +151,22 @@ test("document center bounds session, workspace and list loading time",()=>{
  assert.match(docs,/טעינת סביבת החברה ארכה יותר מדי/);
 });
 
+test("document upload prevents duplicate submits and verifies ambiguous database outcomes before cleanup",()=>{
+ assert.match(docs,/uploadInFlightRef=useRef\(false\)/);
+ assert.match(docs,/uploadInFlightRef\.current\)return/);
+ assert.match(docs,/uploadInFlightRef\.current=true/);
+ assert.match(docs,/select\("id,file_path"\)\.eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
+ assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
+ assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
+ assert.match(docs,/finally\{uploadInFlightRef\.current=false/);
+});
+
+test("driver permit and medical certificate expiry dates appear in compliance alerts",()=>{
+ assert.match(docs,/\["driver_permit","היתר נהיגה"\]/);
+ assert.match(docs,/\["driver_medical_certificate","תעודה רפואית"\]/);
+ assert.match(docs,/differenceInCalendarDays\(doc\.expires_at,getIsraelCalendarDate\(\)\)/);
+});
+
 test("a saved document is not reported as a failed upload when refresh fails",()=>{
  assert.match(docs,/המסמך נשמר בהצלחה, אך הרשימה לא התרעננה/);
 });
