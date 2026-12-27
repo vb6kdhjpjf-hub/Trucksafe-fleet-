@@ -7,6 +7,7 @@ declare
  v_definition text;
  v_updated text;
  v_anchor text;
+ v_anchor_count integer;
  v_guard text;
 begin
  v_definition:=pg_get_functiondef('public.allocate_trip_cost_by_route_distance(uuid,uuid)'::regprocedure);
@@ -14,8 +15,9 @@ begin
   return;
  end if;
  v_anchor:=' if not private.trip_cost_gps_coverage_ok(v_trip.id,v_plan.id,v_trip.started_at,v_trip.ended_at) then';
- if position(v_anchor in v_definition)=0 then
-  raise exception 'Could not locate GPS coverage guard in trip cost allocation function';
+ v_anchor_count:=regexp_count(v_definition,' if not private[.]trip_cost_gps_coverage_ok[(]v_trip[.]id,v_plan[.]id,v_trip[.]started_at,v_trip[.]ended_at[)] then');
+ if v_anchor_count<>1 then
+  raise exception 'Expected exactly one GPS coverage guard in trip cost allocation function';
  end if;
  v_guard:=
  E' if exists(\n'
