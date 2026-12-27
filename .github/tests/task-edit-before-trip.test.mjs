@@ -35,3 +35,16 @@ test("the task form clearly distinguishes creating, editing, saving, and cancell
   assert.match(page, /function closeTaskForm\(\)/);
   assert.match(page, /onClick=\{closeTaskForm\}/);
 });
+
+test("task create and edit operations prevent rapid duplicate submits", () => {
+  assert.match(page, /saveTaskInFlightRef = useRef\(false\)/);
+  assert.match(page, /saveTaskInFlightRef\.current\) return/);
+  assert.match(page, /saveTaskInFlightRef\.current = true/);
+  assert.match(page, /saveTaskInFlightRef\.current = false/);
+});
+
+test("a committed task save is not reported as failed when list refresh fails", () => {
+  assert.match(page, /השינויים במשימה נשמרו, אך הרשימה לא התרעננה/);
+  assert.match(page, /המשימה נשמרה, אך הרשימה לא התרעננה/);
+  assert.match(page, /לפני ניסיון נוסף כדי למנוע יצירת משימה כפולה/);
+});
