@@ -319,7 +319,7 @@ export default function DocumentsPage() {
         "העלאת הקובץ ארכה יותר מדי. רענן ובדוק לפני ניסיון נוסף."
       );
       if(uploadError){
-        const duplicateUpload=uploadError.statusCode==="409"||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||"");
+        const duplicateUpload=Number(uploadError.statusCode)===409||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||"");
         if(!duplicateUpload){
           const status=Number(uploadError.statusCode);
           const definitiveStorageRejection=Number.isFinite(status)&&status>=400&&status<500;
