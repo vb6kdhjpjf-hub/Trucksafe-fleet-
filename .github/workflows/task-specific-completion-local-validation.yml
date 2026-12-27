@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/task-specific-completion-2026-12-27
+      - feature/multi-task-daily-route-2026-12-27
   workflow_dispatch:
 
 permissions:
@@ -124,6 +125,7 @@ jobs:
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101551_fix_driver_vehicle_task_assignment_guard.sql
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101558_add_task_type_to_tasks.sql
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101606_link_task_shipments_and_guard_trip_completion.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227130000_add_multi_task_daily_route.sql
 
       - name: Verify task schema, same-fleet linkage, and guarded RPCs locally
         shell: bash
@@ -152,6 +154,32 @@ jobs:
             END IF;
             IF to_regprocedure('public.start_trip_with_inspection(uuid,uuid,uuid,uuid,text,text,jsonb)') IS NULL THEN
               RAISE EXCEPTION 'start_trip_with_inspection RPC is missing';
+            END IF;
+            IF to_regclass('public.daily_work_plan_tasks') IS NULL THEN
+              RAISE EXCEPTION 'daily_work_plan_tasks relation is missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_class
+              WHERE oid='public.daily_work_plan_tasks'::regclass AND relrowsecurity
+            ) THEN RAISE EXCEPTION 'RLS is not enabled on daily_work_plan_tasks'; END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conrelid='public.daily_work_plan_tasks'::regclass
+                AND conname='daily_work_plan_tasks_unique_task'
+            ) THEN RAISE EXCEPTION 'Unique fleet/plan/task constraint is missing'; END IF;
+            IF to_regprocedure('public.attach_daily_work_plan_tasks(uuid,uuid,uuid[])') IS NULL THEN
+              RAISE EXCEPTION 'attach_daily_work_plan_tasks RPC is missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger t
+              JOIN pg_class c ON c.oid=t.tgrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace
+              JOIN pg_proc p ON p.oid=t.tgfoid
+              WHERE n.nspname='public' AND c.relname='daily_work_plans'
+                AND NOT t.tgisinternal AND p.proname='reject_daily_plan_if_other_work_active'
+            ) THEN RAISE EXCEPTION 'Daily route activation guard trigger is missing'; END IF;
+            IF position('daily_work_plan_tasks' in pg_get_functiondef('public.finish_trip(uuid,uuid)'::regprocedure))=0 THEN
+              RAISE EXCEPTION 'finish_trip does not validate multi-task route membership';
             END IF;
           END $$;
           SELECT column_name, data_type, is_nullable, column_default
