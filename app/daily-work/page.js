@@ -34,6 +34,22 @@ const israelDate = value => {
 const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
+async function loadAllRows(buildQuery,{pageSize=500,maxRows=10000,message="טעינת הרשומות נכשלה."}={}){
+ const rows=[];
+ try{
+  for(let offset=0;offset<maxRows;offset+=pageSize){
+   const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+pageSize,maxRows)-1),15000,message+" הבקשה ארכה יותר מדי.");
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<pageSize)return {data:rows,error:null};
+  }
+  const {data,error}=await withTimeout(buildQuery().range(maxRows,maxRows),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)return {data:null,error};
+  if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית."}};
+  return {data:rows,error:null};
+ }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
+
 export default function DailyWorkPage() {
   const router = useRouter();
   const [session, setSession] = useState(null);
@@ -88,15 +104,15 @@ export default function DailyWorkPage() {
     const current = data.fleet;
     setFleet(current);
     const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult, taskResult, routeTaskResult] = await withTimeout(Promise.all([
-      supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
-      supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
-      supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
-      supabase.from("shipments").select("id,fleet_id,task_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
-      supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
-      supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id),
-      supabase.from("tasks").select("id,reference_code,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id).order("created_at", { ascending: false }),
-      supabase.from("daily_work_plan_tasks").select("id,fleet_id,plan_id,task_id,created_at").eq("fleet_id", current.id)
-    ]),15000,"טעינת נתוני קווי החלוקה ארכה יותר מדי.");
+      loadAllRows(()=>supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name").order("id"),{message:"טעינת הנהגים נכשלה."}),
+      loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number").order("id"),{message:"טעינת כלי הרכב נכשלה."}),
+      supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).order("id").limit(50),
+      loadAllRows(()=>supabase.from("shipments").select("id,fleet_id,task_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id).order("created_at",{ascending:false}).order("id"),{message:"טעינת המשלוחים נכשלה."}),
+      loadAllRows(()=>supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id).order("sequence_no").order("id"),{message:"טעינת תחנות המשלוח נכשלה."}),
+      loadAllRows(()=>supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id).order("id"),{message:"טעינת שיוכי תחנות המשלוח נכשלה."}),
+      loadAllRows(()=>supabase.from("tasks").select("id,reference_code,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id).order("created_at", { ascending: false }).order("id"),{message:"טעינת המשימות נכשלה."}),
+      loadAllRows(()=>supabase.from("daily_work_plan_tasks").select("id,fleet_id,plan_id,task_id,created_at").eq("fleet_id", current.id).order("created_at",{ascending:false}).order("id"),{message:"טעינת שיוכי המשימות לקווים נכשלה."})
+    ]),60000,"טעינת נתוני קווי החלוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (d.error) notify("שגיאה בטעינת הנהגים: " + d.error.message, "error"); else setDrivers(d.data || []);
     if (v.error) notify("שגיאה בטעינת כלי הרכב: " + v.error.message, "error"); else setVehicles(v.data || []);
