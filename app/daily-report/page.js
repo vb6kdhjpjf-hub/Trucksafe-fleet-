@@ -32,6 +32,7 @@ export default function DailyReportPage() {
     const requestGeneration = ++reportRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current;
     const range = localDayRange(); setDay(range.label); setError("");
+    try{
     const [t, i, m] = await withTimeout(Promise.all([
       supabase.from("trips").select("id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", fleetId).gte("started_at", range.start).lt("started_at", range.end).order("started_at", { ascending: false }),
       supabase.from("incidents").select("id,severity,incident_type,description,status,reported_at").eq("fleet_id", fleetId).gte("reported_at", range.start).lt("reported_at", range.end).order("reported_at", { ascending: false }),
@@ -41,6 +42,7 @@ export default function DailyReportPage() {
     const errors = [t.error, i.error, m.error].filter(Boolean);
     if (errors.length) setError("חלק מהנתונים לא נטענו: " + errors.map(x => x.message).join(" · "));
     setTrips(t.data || []); setIncidents(i.data || []); setMaintenance(m.data || []);return errors.length===0;
+    }catch(error){if(isCurrent())setError("טעינת הדוח היומי נכשלה: "+(error?.message||"שגיאה"));return false;}
   }, []);
 
   useEffect(() => {
