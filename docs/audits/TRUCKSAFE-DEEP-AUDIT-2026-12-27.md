@@ -1,0 +1,59 @@
+# TruckSafe deep audit — 2026-12-27
+
+## Scope and evidence boundary
+
+This is a living audit, not a declaration that the product is production-ready. The current review is against the review/Preview code line `fix/mobile-nav-overflow-2026-12-24` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
+
+Evidence gathered so far:
+- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migrations, and 125 existing test files before this audit's two new contract tests.
+- Supabase Test: 59 public tables; all 59 have RLS enabled.
+- The four RLS-enabled tables with no policies are internal staging/idempotency/request-binding tables. Direct anon/authenticated SELECT and INSERT grants were checked and are absent for the three public request/staging tables.
+- Security advisor: leaked-password protection is disabled.
+- Security advisor: 42 SECURITY DEFINER public RPC signatures are executable by authenticated users. 41 function bodies contain visible auth/role guards. The remaining `complete_delivery_document` overload is a compatibility wrapper that delegates to the guarded overload; both deny anon execution. This still needs a formal RPC permission regression test.
+- Performance advisor: 49 foreign keys have no covering index and 49 indexes are currently reported unused. The unused-index result is not a removal instruction: the Test project has low traffic. Review against query plans and realistic load before changing indexes.
+- The current UI inventory includes fleet dashboard, drivers, tasks/trips, history, live map, daily report/work plans, shipments/delivery proofs, customers, pricing, work orders, trip costs, fuel, maintenance, incidents, vehicle usage, special equipment and import preview.
+
+## Findings and work started
+
+### P0 — Trip history did not open a trip dossier
+**Confirmed defect.** A history row was a static article; only the GPS button had an action. The page did not load the trip's linked shipment, proof, delivery-note, cost, inspection or incident record.
+
+**Change in PR #70:** add a separate full-dossier action; follow the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; show cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; expose private proof files only through 5-minute signed URLs; keep GPS expansion separate; add print / Save as PDF. Add a contract test. Pending GitHub CI and Preview deployment; do not call this verified until both pass and an iPhone test is completed.
+
+### P1 — Price-list account-switch isolation
+**Confirmed weakness in current UI code.** The price-list screen cleared only the fleet on sign-out and did not handle a direct signed-in account change, unlike the stronger auth-generation pattern used by other pages. This could leave old workspace data visible in the mounted UI during an account transition.
+
+**Change in PR #70:** clear all tenant-specific lists, entries, forms and selection on sign-out/account switch; invalidate in-flight reads/writes; reload on account change. Add a contract test. Pending CI.
+
+### P1 — Enterprise migration is not yet a one-action migration
+The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
+
+### P1 — Fuel ledger is a useful foundation, not a complete fuel product
+The current page supports manual fuel/energy entry and full-to-full efficiency reporting. The UI explicitly says receipt upload, editing and deletion are not enabled and no payment details/files are stored. Provider/fuel-card integrations, receipt capture/OCR, odometer anomaly review, driver reconciliation and verified discount/benefit redemption remain future work.
+
+### P1 — Security configuration
+Leaked-password protection is disabled in Supabase Test. Enable and verify it in Test before Production readiness. Do not change Production settings as part of this audit.
+
+The 42 SECURITY DEFINER warnings require review by RPC, not blanket revocation. Current inspection shows the delivery-document overload delegates to an implementation that checks authenticated fleet membership and role/driver assignment. Add automated negative tests for anonymous callers, cross-fleet IDs, wrong roles and wrong assigned driver for every sensitive RPC family.
+
+### P2 — Database performance
+There are 49 unindexed foreign-key findings and 49 unused-index findings in Test. Prioritize high-write/high-read operational relationships (trip→cost, trip→locations, plan→stops, shipment→stops/proofs, work-order→lines/allocations, compliance→entity) using EXPLAIN/ANALYZE and realistic test data. Do not drop indexes merely because the current Test workload has not used them.
+
+## Required review matrix — still in progress
+
+- [ ] Every page and component: field validation, loading/empty/error states, duplicate-submit protection, cancellation/retry, mobile layout, keyboard/accessibility.
+- [ ] Every database table: tenant key, RLS policies, grants, FK integrity, uniqueness/idempotency, audit trail, retention and delete/archive semantics.
+- [ ] Every SECURITY DEFINER RPC: auth, fleet membership, role, assignment, input validation, lock ordering, idempotency and cross-tenant negative tests.
+- [ ] Every API route: auth token verification, role gate, body limits, rate limits, timeout, no-store, secret isolation, safe error output.
+- [ ] Every file bucket: private/public classification, MIME/size limits, path tenant scoping, signed URL expiry, cleanup and retention.
+- [ ] Trip lifecycle: task and daily-work trips, multi-customer routes, concurrent start/finish, refresh/retry, offline/interrupted network, GPS retention and final reconciliation.
+- [ ] Delivery lifecycle: line-level planned/delivered/accepted/damaged/rejected/returned quantities, signatures, photos, GPS evidence, immutable document snapshot, adjustment/cancellation and duplicate prevention.
+- [ ] Fuel and profitability: full-to-full intervals, partial fills, mixed fuel types, odometer regressions, missing data, cost allocation, non-distribution usage, maintenance reserve and margin reconciliation.
+- [ ] Truck routing: measured vehicle dimensions/weights, verified road-restriction sources and freshness, fail-closed behavior, special equipment, trailer combinations, route revalidation and unsafe-route rejection. A provider connectivity probe is not proof of truck-safe routing.
+- [ ] Enterprise: 200+ vehicle import load test, source adapters, mapping, validation, staged commit, retry/resume, rollback, audit and data export.
+- [ ] iPhone acceptance: login/CAPTCHA, all navigation, driver workflow, task/trip start and finish, multi-customer stops, proof capture, history dossier, PDF, refresh persistence, session change and network failure.
+- [ ] Release governance: reconcile stacked open PRs into the release candidate in dependency order; confirm CI, Preview, migrations, rollback and acceptance before any Production decision.
+
+## Release rule
+
+No Production migration, merge to `main`, or Production deployment is part of this audit. A feature is complete only after code review, relevant automated tests, database/security checks, Preview build, and real-device acceptance. “No error shown” is not sufficient evidence of correct data reconciliation.
