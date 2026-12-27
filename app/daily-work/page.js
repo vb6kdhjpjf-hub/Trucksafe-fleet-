@@ -52,7 +52,6 @@ export default function DailyWorkPage() {
   const [tasks, setTasks] = useState([]);
   const [routeTasks, setRouteTasks] = useState([]);
   const [selectedTaskByPlan, setSelectedTaskByPlan] = useState({});
-  const [selectedShipmentStopByDailyStop, setSelectedShipmentStopByDailyStop] = useState({});
   const [selectedShipmentStopIdsByDailyStop, setSelectedShipmentStopIdsByDailyStop] = useState({});
   const [form, setForm] = useState(blankForm);
   const [measurements, setMeasurements] = useState({});
@@ -270,30 +269,6 @@ export default function DailyWorkPage() {
         (!shipment.scheduled_at || israelDate(shipment.scheduled_at) === plan.work_date) &&
         normalizeAddress(stop.address) === normalizeAddress(dailyStop.address);
     });
-  }
-
-  async function attachShipmentStop(plan, dailyStop) {
-    if (!canManage || !plan || plan.status !== "planned" || busy) return;
-    const shipmentStopId = selectedShipmentStopByDailyStop[dailyStop.id];
-    if (!shipmentStopId) { notify("בחר תחנת משלוח של לקוח לפני השיוך.", "error"); return; }
-    const generation = authGenerationRef.current;
-    setBusy(true); notify("");
-    try {
-      const { error } = await withTimeout(supabase.rpc("attach_daily_work_stop_shipment_stops", {
-        p_fleet_id: fleet.id,
-        p_plan_id: plan.id,
-        p_assignments: [{ daily_work_stop_id: dailyStop.id, shipment_stop_id: shipmentStopId }]
-      }),15000,"שיוך תחנת המשלוח ארך יותר מדי.");
-      if (generation !== authGenerationRef.current) return;
-      if (error) throw error;
-      setSelectedShipmentStopByDailyStop(old => ({ ...old, [dailyStop.id]: "" }));
-      let refreshed=false;try{refreshed=await loadData(session.user,generation);}catch(refreshError){}
-      if (generation === authGenerationRef.current) notify(refreshed?"תחנת הלקוח צורפה לקו החלוקה. אישור המסירה נשאר נפרד למשלוח וללקוח.":"תחנת הלקוח צורפה, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
-    } catch (error) {
-      if (generation === authGenerationRef.current) notify("לא ניתן לצרף את תחנת המשלוח: " + (error?.message || "שגיאה לא ידועה"), "error");
-    } finally {
-      if (generation === authGenerationRef.current) setBusy(false);
-    }
   }
 
   async function attachSelectedShipmentStops(plan, dailyStop) {
