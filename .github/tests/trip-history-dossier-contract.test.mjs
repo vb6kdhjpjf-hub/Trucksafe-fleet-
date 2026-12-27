@@ -171,3 +171,13 @@ test("cached trip dossier renews short-lived private proof URLs when reopened",(
  assert.match(history,/mediaRefreshInFlightRef\.current\.clear\(\)/);
  assert.match(history,/קישורי התמונות והחתימות מאובטחים ותקפים לחמש דקות/);
 });
+
+
+test("trip dossier detail queries paginate all child records and fail closed at the safe cap",()=>{
+ assert.match(history,/const read = async query => \{/);
+ assert.match(history,/query\.range\(offset, Math\.min\(offset \+ 500, 10000\) - 1\)/);
+ assert.match(history,/query\.range\(10000, 10000\)/);
+ assert.match(history,/תיק הנסיעה חורג ממגבלת הטעינה הבטוחה; לא הוצגו פרטים חלקיים/);
+ assert.match(history,/טעינת יומן השקילות והביקורת ארכה יותר מדי/);
+ assert.match(history,/\]\), 60000, "טעינת יומן השקילות והביקורת/);
+});
