@@ -121,9 +121,9 @@ jobs:
           set -euo pipefail
           db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
           test -n "$db_container"
-          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223170000_fix_driver_vehicle_task_assignment_guard.sql
-          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227120000_add_task_type_to_tasks.sql
-          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227130000_link_task_shipments_and_guard_trip_completion.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101551_fix_driver_vehicle_task_assignment_guard.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101558_add_task_type_to_tasks.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101606_link_task_shipments_and_guard_trip_completion.sql
 
       - name: Verify task schema, same-fleet linkage, and guarded RPCs locally
         shell: bash
