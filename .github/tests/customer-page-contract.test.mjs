@@ -67,3 +67,12 @@ test("committed customer and site writes are not reported as failed when refresh
   assert.match(customerPage,/אתר האספקה נשמר, אך הרשימה לא התרעננה/);
   assert.match(customerPage,/מזהה הבקשה נשמר כדי למנוע כפילות/);
 });
+
+test("shipment workspace and core lists use bounded waits",()=>{
+  assert.match(shipmentPage,/function withTimeout\(promise,ms,message\)/);
+  assert.match(shipmentPage,/resolveFleetWorkspace\(supabase,currentUser\.id\),12000/);
+  assert.match(shipmentPage,/טעינת נתוני המשלוחים ארכה יותר מדי/);
+  assert.match(shipmentPage,/supabase\.auth\.getSession\(\),10000/);
+  assert.match(shipmentPage,/יצירת המשלוח ארכה יותר מדי/);
+  assert.match(shipmentPage,/המשלוח נשמר, אך הרשימה לא התרעננה/);
+});
