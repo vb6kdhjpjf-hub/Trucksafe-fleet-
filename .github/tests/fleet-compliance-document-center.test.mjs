@@ -196,6 +196,15 @@ test("compliance document center clears private data and ignores stale requests 
  assert.match(docs,/if\(!isCurrent\(\)\)\{if\(!tab\.closed\)tab\.close\(\);return;\}/);
 });
 
+test("authorized managers can inspect the latest compliance document audit events",()=>{
+ assert.match(docs,/from\("fleet_compliance_document_audit"\)/);
+ assert.match(docs,/\.order\("created_at",\{ascending:false\}\)\.limit\(50\)/);
+ assert.match(docs,/יומן ביקורת מסמכים/);
+ assert.match(docs,/מסמך אושר/);
+ assert.match(docs,/מסמך נדחה/);
+ assert.match(docs,/מסמך הועבר לארכיון/);
+});
+
 test("driver compliance document reads are explicitly fleet scoped and hide archived metadata",()=>{
  assert.match(driverReadPolicyMigration,/d\.fleet_id\s*=\s*public\.fleet_compliance_documents\.fleet_id/);
  assert.match(driverReadPolicyMigration,/public\.fleet_compliance_documents\.archived_at is null/);
