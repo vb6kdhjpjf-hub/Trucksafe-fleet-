@@ -144,6 +144,20 @@ test("a saved document is not reported as a failed upload when refresh fails",()
  assert.match(docs,/המסמך נשמר בהצלחה, אך הרשימה לא התרעננה/);
 });
 
+test("upload retries are protected against duplicate submissions and ambiguous insert responses",()=>{
+ assert.match(docs,/uploadInFlightRef=useRef\(false\)/);
+ assert.match(docs,/busy\|\|uploadInFlightRef\.current/);
+ assert.match(docs,/eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
+ assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
+ assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
+});
+test("driver permit and medical certificate expiries are included when such documents exist",()=>{
+ assert.match(docs,/\["driver_permit","היתר נהיגה"\]/);
+ assert.match(docs,/\["driver_medical_certificate","תעודה רפואית"\]/);
+ assert.match(docs,/if\(optionalDocument\)add\(/);
+ assert.match(docs,/doc\.expires_at<getIsraelCalendarDate\(\)/);
+});
+
 test("signed document tabs open synchronously before requesting a URL for iOS Safari",()=>{
  const start=docs.indexOf("async function openDocument(doc)");
  const end=docs.indexOf("async function reviewDocument",start);
