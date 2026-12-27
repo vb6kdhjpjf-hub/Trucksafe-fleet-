@@ -118,6 +118,15 @@ test("database binds document type to entity and requires expiry for regulated e
  assert.match(integrityMigration,/fleet_documents_required_expiry/);
  assert.match(integrityMigration,/fleet_documents_metadata_bounds/);
 });
+const immutableMetadataMigration=readFileSync(new URL("../../supabase/migrations/20261227110000_lock_compliance_document_file_metadata.sql",import.meta.url),"utf8");
+test("uploaded compliance file identity and metadata cannot be silently rewritten or unarchived",()=>{
+ for(const field of ["fleet_id","entity_type","vehicle_id","driver_id","trailer_id","maintenance_record_id","document_type","title","file_path","original_filename","mime_type","file_size_bytes","document_number","issued_at","expires_at","uploaded_by","uploaded_at"]) {
+  assert.match(immutableMetadataMigration,new RegExp("new\\."+field+"\\s+is distinct from old\\."+field));
+ }
+ assert.match(immutableMetadataMigration,/old\.archived_at is not null and new\.archived_at is distinct from old\.archived_at/);
+ assert.match(immutableMetadataMigration,/before update on public\.fleet_compliance_documents/);
+});
+
 test("document metadata cannot be detached from its private object or another fleet entity",()=>{
  assert.match(integrityMigration,/Document storage path must be bound to its fleet, entity and document identifiers/);
  assert.match(integrityMigration,/Stored document object, MIME type and byte size must match/);
