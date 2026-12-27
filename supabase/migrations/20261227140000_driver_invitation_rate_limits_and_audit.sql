@@ -38,7 +38,7 @@ create index if not exists driver_invitation_audit_driver_created_idx
 
 alter table public.driver_invitation_audit enable row level security;
 revoke all on public.driver_invitation_audit from public,anon,authenticated;
-grant select,insert,update on public.driver_invitation_audit to service_role;
+grant select,insert on public.driver_invitation_audit to service_role;
 
 create or replace function public.consume_driver_invitation_quota(
   p_fleet_id uuid,
