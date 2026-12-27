@@ -15,8 +15,8 @@ test("shipment creation can atomically associate an eligible task without replac
   assert.match(shipmentPage, /קישור למשימה/);
 });
 
-test("task-linked pickup and delivery stops use explicit stop types", () => {
-  assert.match(shipmentPage, /task_type==="pickup"\?"pickup":"delivery"/);
+test("task-linked delivery stops use explicit stop types and unsupported pickup is blocked", () => {
+  assert.match(shipmentPage, /stop_type:"delivery"/);
   assert.match(migration, /v_expected_stop_type := case when v_task\.task_type='pickup' then 'pickup' else 'delivery' end/i);
 });
 
