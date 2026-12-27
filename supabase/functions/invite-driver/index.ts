@@ -49,11 +49,27 @@ Deno.serve(async (req: Request) => {
 
   let body: { driver_id?: unknown; email?: unknown };
   try {
-    const rawBody = await req.text();
-    if (new TextEncoder().encode(rawBody).byteLength > 8192) {
-      return respond(413, { error: "הבקשה גדולה מדי." });
+    const reader = req.body?.getReader();
+    if (!reader) return respond(400, { error: "בקשה לא תקינה." });
+    const chunks: Uint8Array[] = [];
+    let byteLength = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      byteLength += value.byteLength;
+      if (byteLength > 8192) {
+        await reader.cancel();
+        return respond(413, { error: "הבקשה גדולה מדי." });
+      }
+      chunks.push(value);
     }
-    const parsed = JSON.parse(rawBody);
+    const bytes = new Uint8Array(byteLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return respond(400, { error: "מבנה הבקשה אינו תקין." });
     }
