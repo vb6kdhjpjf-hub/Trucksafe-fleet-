@@ -14,6 +14,9 @@ export default function TripHistoryPage() {
   const [expanded, setExpanded] = useState({});
   const [pointsByTrip, setPointsByTrip] = useState({});
   const [pointsLoading, setPointsLoading] = useState({});
+  const [detailsByTrip, setDetailsByTrip] = useState({});
+  const [detailsLoading, setDetailsLoading] = useState({});
+  const [detailsError, setDetailsError] = useState({});
   const [error, setError] = useState("");
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
@@ -26,7 +29,7 @@ export default function TripHistoryPage() {
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === historyRequestGenerationRef.current;
     try {
       const { data, error: tripError } = await supabase.from("trips")
-        .select("id,status,origin_address,destination_address,started_at,ended_at,driver_id,vehicle_id")
+        .select("id,status,origin_address,destination_address,started_at,ended_at,driver_id,vehicle_id,task_id,daily_work_plan_id,start_lat,start_lng,end_lat,end_lng")
         .eq("fleet_id", id).order("started_at", { ascending: false }).limit(100);
       if (!isCurrent()) return;
       if (tripError) { setError("לא ניתן לטעון היסטוריית נסיעות: " + tripError.message); return; }
@@ -53,7 +56,7 @@ export default function TripHistoryPage() {
       authGenerationRef.current += 1;
       historyRequestGenerationRef.current += 1;
       gpsRequestGenerationRef.current.clear();
-      setFleetId(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setError("");
+      setFleetId(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -90,6 +93,81 @@ export default function TripHistoryPage() {
     });
     return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; gpsRequestGenerationRef.current.clear(); subscription.unsubscribe(); };
   }, [router]);
+
+  async function loadTripDetails(trip) {
+    if (Object.prototype.hasOwnProperty.call(detailsByTrip, trip.id)) return;
+    const authGeneration = authGenerationRef.current;
+    const userId = authUserIdRef.current;
+    const isCurrent = () => authGeneration === authGenerationRef.current && userId === authUserIdRef.current;
+    setDetailsLoading(old => ({ ...old, [trip.id]: true }));
+    setDetailsError(old => ({ ...old, [trip.id]: "" }));
+    const read = async query => {
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    };
+    try {
+      const [taskRows, planRows, costRows, inspectionRows, incidentRows] = await Promise.all([
+        trip.task_id
+          ? read(supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,status").eq("fleet_id", fleetId).eq("id", trip.task_id).limit(1))
+          : Promise.resolve([]),
+        trip.daily_work_plan_id
+          ? read(supabase.from("daily_work_plans").select("id,work_date,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference").eq("fleet_id", fleetId).eq("id", trip.daily_work_plan_id).limit(1))
+          : Promise.resolve([]),
+        read(supabase.from("trip_cost_entries").select("id,category,amount,currency,description,allocation_status,created_at,direct_shipment_id").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at")),
+        read(supabase.from("inspections").select("id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("inspected_at")),
+        read(supabase.from("incidents").select("id,severity,incident_type,description,location_text,status,reported_at,resolved_at,resolution_notes").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("reported_at"))
+      ]);
+      if (!isCurrent()) return;
+      const plan = planRows[0] || null;
+      let stops = [], assignments = [], shipments = [], shipmentStops = [], shipmentLines = [], stopLines = [], proofs = [], notes = [], customers = [];
+      if (plan) {
+        stops = await read(supabase.from("daily_work_stops")
+          .select("id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at")
+          .eq("fleet_id", fleetId).eq("plan_id", plan.id).order("sequence_no"));
+        if (!isCurrent()) return;
+        if (stops.length) {
+          assignments = await read(supabase.from("daily_work_stop_shipment_stops")
+            .select("daily_work_stop_id,shipment_id,shipment_stop_id")
+            .eq("fleet_id", fleetId).in("daily_work_stop_id", stops.map(row => row.id)));
+        }
+        if (!isCurrent()) return;
+        const shipmentIds = [...new Set(assignments.map(row => row.shipment_id))];
+        const stopIds = [...new Set(assignments.map(row => row.shipment_stop_id))];
+        if (shipmentIds.length) {
+          [shipments, shipmentStops, shipmentLines, proofs, notes] = await Promise.all([
+            read(supabase.from("shipments").select("id,customer_name,customer_reference,delivery_reference,status,scheduled_at,notes,customer_id").eq("fleet_id", fleetId).in("id", shipmentIds)),
+            stopIds.length
+              ? read(supabase.from("shipment_stops").select("id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id", fleetId).in("id", stopIds))
+              : Promise.resolve([]),
+            read(supabase.from("shipment_lines").select("id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id", fleetId).in("shipment_id", shipmentIds)),
+            read(supabase.from("delivery_proofs").select("id,shipment_id,stop_id,proof_status,recipient_name,signature_object_path,photo_object_paths,recipient_note,exception_reason,pallets_delivered,pallets_received,pallets_damaged,created_at,gps_latitude,gps_longitude,gps_fix_at,gps_accuracy_m,gps_evidence_status,gps_evidence_reason").eq("fleet_id", fleetId).in("shipment_id", shipmentIds)),
+            read(supabase.from("delivery_notes").select("id,shipment_id,stop_id,proof_id,note_number,document_snapshot,issued_at").eq("fleet_id", fleetId).in("shipment_id", shipmentIds))
+          ]);
+          if (!isCurrent()) return;
+          const customerIds = [...new Set(shipments.map(row => row.customer_id).filter(Boolean))];
+          if (customerIds.length) customers = await read(supabase.from("customers").select("id,display_name,legal_name,customer_code").eq("fleet_id", fleetId).in("id", customerIds));
+          if (!isCurrent()) return;
+          if (stopIds.length) stopLines = await read(supabase.from("shipment_stop_lines").select("id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity,planned_weight_kg").eq("fleet_id", fleetId).in("stop_id", stopIds));
+        }
+      }
+      if (!isCurrent()) return;
+      setDetailsByTrip(old => ({
+        ...old,
+        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs, notes, customers, costs: costRows, inspections: inspectionRows, incidents: incidentRows }
+      }));
+    } catch (error) {
+      if (isCurrent()) setDetailsError(old => ({ ...old, [trip.id]: error?.message || "לא ניתן לטעון את תיק הנסיעה." }));
+    } finally {
+      if (isCurrent()) setDetailsLoading(old => ({ ...old, [trip.id]: false }));
+    }
+  }
+
+  function toggleDetails(trip) {
+    const opening = !expanded[trip.id];
+    setExpanded(old => ({ ...old, [trip.id]: opening }));
+    if (opening) loadTripDetails(trip);
+  }
 
   async function toggleTrip(trip) {
     const authGeneration = authGenerationRef.current;
@@ -136,15 +214,48 @@ export default function TripHistoryPage() {
         </div>
         <p style={{ marginBottom: 8 }}>{trip.origin_address || "מוצא לא צוין"} ← {trip.destination_address || "יעד לא צוין"}</p>
         <div style={{ color: "#718096", fontSize: 13 }}>סיום: {date(trip.ended_at)} · נקודות GPS: {Object.prototype.hasOwnProperty.call(pointsByTrip, trip.id) ? pointsByTrip[trip.id].length : "ייטענו בעת פתיחת הנסיעה"}</div>
-        <button onClick={() => toggleTrip(trip)} style={{ ...btn, marginTop: 12 }}><History size={16}/>{expanded[trip.id] ? "הסתר נקודות GPS" : "הצג נקודות GPS"}</button>
-        {expanded[trip.id] && <div style={{ marginTop: 12, borderTop: "1px solid #edf0f5", paddingTop: 10 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          <button onClick={() => toggleDetails(trip)} style={btn}><History size={16}/>{expanded[trip.id] ? "הסתר תיק נסיעה" : "פתח תיק נסיעה מלא"}</button>
+          <button onClick={() => toggleTrip(trip)} style={btn}><MapPin size={16}/>{pointsLoading[trip.id] ? "טוען GPS..." : expanded[trip.id] && Object.prototype.hasOwnProperty.call(pointsByTrip, trip.id) ? "הסתר נקודות GPS" : "הצג נקודות GPS"}</button>
+        </div>
+        {expanded[trip.id] && <section style={{ marginTop: 14, borderTop: "1px solid #edf0f5", paddingTop: 14 }}>
+          {detailsLoading[trip.id] ? <p>טוען את כל פרטי הנסיעה...</p> : detailsError[trip.id] ? <p role="alert" style={{ color: "#a33" }}>לא ניתן לטעון את תיק הנסיעה: {detailsError[trip.id]} <button onClick={() => { setDetailsByTrip(old => { const next={...old}; delete next[trip.id]; return next; }); loadTripDetails(trip); }} style={btn}>נסה שוב</button></p> : detailsByTrip[trip.id] && (() => {
+            const d=detailsByTrip[trip.id];
+            const customerById=new Map(d.customers.map(x=>[x.id,x]));
+            const shipmentById=new Map(d.shipments.map(x=>[x.id,x]));
+            const stopById=new Map(d.shipmentStops.map(x=>[x.id,x]));
+            const lineById=new Map(d.shipmentLines.map(x=>[x.id,x]));
+            return <div>
+              <h3>סיכום נסיעה</h3>
+              <div style={detailGrid}>
+                <div><b>נהג</b><div>{trip.driverName}</div></div><div><b>רכב</b><div>{trip.vehicleName}</div></div>
+                <div><b>תחילת נסיעה</b><div>{date(trip.started_at)}</div></div><div><b>סיום נסיעה</b><div>{date(trip.ended_at)}</div></div>
+                <div><b>מוצא</b><div>{trip.origin_address||"—"}</div></div><div><b>יעד</b><div>{trip.destination_address||"—"}</div></div>
+                <div><b>סטטוס</b><div>{trip.status}</div></div><div><b>נקודות GPS</b><div>{Object.prototype.hasOwnProperty.call(pointsByTrip,trip.id)?pointsByTrip[trip.id].length:"לא נטענו עדיין"}</div></div>
+              </div>
+              {d.task&&<><h3>משימה מקורית</h3><p><b>{d.task.reference_code||d.task.title}</b> · {d.task.description||"—"}</p><p>{d.task.pickup_address||"—"} ← {d.task.delivery_address||"—"} · {d.task.status}</p></>}
+              {d.plan&&<><h3>תוכנית חלוקה ומשקל</h3><p>תאריך: {d.plan.work_date} · סטטוס: {d.plan.status} · משקל נוכחי: {d.plan.current_gross_weight_kg??"—"} ק״ג · מגבלת משקל כולל: {d.plan.registered_gross_limit_kg??"—"} ק״ג · מגבלת סרן: {d.plan.registered_axle_limit_kg??"—"} ק״ג</p><p>אסמכתת שקילה: {d.plan.measurement_reference||"—"} · מקור: {d.plan.measurement_source||"—"}</p></>}
+              {d.stops.length>0&&<><h3>תחנות מסלול העבודה</h3>{d.stops.map(stop=><div key={stop.id} style={detailCard}><b>תחנה {stop.sequence_no} · {stop.operation_kind==="unload"?"פריקה":"איסוף"}</b><div>{stop.address}</div><small>סטטוס: {stop.status} · מתוכנן: {stop.planned_quantity_kg??"—"} ק״ג · בפועל: {stop.actual_quantity_kg??"—"} ק״ג · הושלם: {date(stop.completed_at)}</small>{stop.skipped_reason&&<p>סיבת דילוג: {stop.skipped_reason}</p>}</div>)}</>}
+              {d.shipments.length>0&&<><h3>משלוחים ולקוחות ששויכו לנסיעה</h3>{d.shipments.map(shipment=>{const customer=customerById.get(shipment.customer_id);const linked=d.assignments.filter(a=>a.shipment_id===shipment.id);return <div key={shipment.id} style={detailCard}><b>{customer?.display_name||shipment.customer_name||"לקוח לא צוין"}</b><div>משלוח: {shipment.delivery_reference||shipment.customer_reference||"—"} · סטטוס: {shipment.status}</div>{shipment.notes&&<p>{shipment.notes}</p>}{linked.map(link=>{const stop=stopById.get(link.shipment_stop_id);const rows=d.stopLines.filter(x=>x.stop_id===link.shipment_stop_id);return <div key={link.shipment_stop_id} style={{marginTop:8,paddingTop:8,borderTop:"1px solid #edf0f5"}}><b>תחנת משלוח {stop?.sequence_no??"—"} · {stop?.address||"כתובת לא צוינה"}</b><div>סטטוס: {stop?.status||"—"} · {stop?.exception_reason||""}</div>{rows.map(row=>{const line=lineById.get(row.shipment_line_id);return <div key={row.id} style={{fontSize:13,marginTop:4}}>{line?.description||line?.item_code||"פריט"} · מתוכנן {row.planned_quantity??"—"} · נמסר {row.delivered_quantity??"—"} · אושר {row.accepted_quantity??"לא תועד"} · פגום {row.damaged_quantity??"—"} · נדחה {row.rejected_quantity??"—"} · הוחזר {row.returned_quantity??"—"}</div>})}</div>})}</div>})}</>}
+              {d.shipments.length===0&&d.plan&&<p>לא נמצאו משלוחים מקושרים לתוכנית זו.</p>}
+              {d.proofs.length>0&&<><h3>אישורי מסירה והוכחות</h3>{d.proofs.map(proof=><div key={proof.id} style={detailCard}><b>{proof.recipient_name||"מקבל לא צוין"} · {proof.proof_status}</b><div>תאריך: {date(proof.created_at)} · משטחים: נמסרו {proof.pallets_delivered??"—"}, התקבלו {proof.pallets_received??"—"}, פגומים {proof.pallets_damaged??"—"}</div>{proof.recipient_note&&<p>הערה: {proof.recipient_note}</p>}{proof.exception_reason&&<p>חריגה: {proof.exception_reason}</p>}<div>GPS מסירה: {proof.gps_evidence_status||"לא תועד"} · דיוק: {proof.gps_accuracy_m??"—"} מ׳ · זמן קליטה: {date(proof.gps_received_at)}</div></div>)}</>}
+              {d.notes.length>0&&<><h3>תעודות משלוח</h3>{d.notes.map(note=><div key={note.id} style={detailCard}><b>תעודת משלוח {note.note_number}</b><div>הופקה: {date(note.issued_at)}</div><details><summary>פרטי התעודה שנשמרו בעת ההפקה</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{JSON.stringify(note.document_snapshot,null,2)}</pre></details></div>)}</>}
+              {d.costs.length>0&&<><h3>הוצאות ישירות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · {cost.allocation_status}</div>)}</>}
+              {d.inspections.length>0&&<><h3>בדיקות רכב לפני נסיעה</h3>{d.inspections.map(item=><div key={item.id} style={detailCard}> {date(item.inspected_at)} · {item.passed?"עבר":"נכשל"} · {item.defects||"לא דווחו ליקויים"}<details><summary>רשימת בדיקה</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(item.checklist,null,2)}</pre></details></div>)}</>}
+              {d.incidents.length>0&&<><h3>אירועי בטיחות בנסיעה</h3>{d.incidents.map(item=><div key={item.id} style={detailCard}>{item.severity} · {item.incident_type} · {item.status}<p>{item.description}</p><small>{date(item.reported_at)} · {item.location_text||"מיקום לא צוין"}</small></div>)}</>}
+              <button onClick={()=>window.print()} style={{...btn,marginTop:12}}>הדפסה / שמירה כ־PDF</button>
+            </div>;
+          })()}
           {pointsLoading[trip.id] ? <p>טוען נקודות GPS...</p> : (pointsByTrip[trip.id] || []).length === 0 ? <p>לא נשמרו נקודות GPS בנסיעה זו.</p> : (pointsByTrip[trip.id] || []).map((point, index) =>
             <div key={index} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 0", fontSize: 13, borderBottom: "1px solid #f0f2f6" }}>
               <span>{date(point.recorded_at)}</span>
               {Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude)) && Number(point.latitude) >= -90 && Number(point.latitude) <= 90 && Number(point.longitude) >= -180 && Number(point.longitude) <= 180 ? <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps?q=" + Number(point.latitude) + "," + Number(point.longitude)} style={{ color: "#3867e8" }}><MapPin size={14} style={{ verticalAlign: "middle" }}/> {Number(point.latitude).toFixed(5)}, {Number(point.longitude).toFixed(5)}</a> : <span>נקודת GPS לא תקינה</span>}
             </div>)}
-        </div>}
+        </section>}
+
       </article>)}
   </main>;
 }
+const detailGrid = { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))", gap:10, background:"#f7f9fc", borderRadius:10, padding:12 };
+const detailCard = { background:"#f8fafc", border:"1px solid #e8edf4", borderRadius:10, padding:12, marginBottom:8, overflowWrap:"anywhere" };
 const btn = { display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid #e1e7f0", background: "white", padding: "9px 12px", borderRadius: 10, cursor: "pointer", color: "#172338" };
