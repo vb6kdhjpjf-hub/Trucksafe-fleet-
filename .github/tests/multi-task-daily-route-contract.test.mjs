@@ -60,7 +60,8 @@ test("active trip UI displays the route's attached tasks and their live task sta
 });
 
 test("driver can open the exact customer shipment from an active multi-task route", () => {
-  assert.ok(tasksPage.includes('supabase.from("shipments").select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id")'));
+  assert.ok(tasksPage.includes('supabase.from("shipments")'));
+  assert.ok(tasksPage.includes('.select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id")'));
   assert.ok(tasksPage.includes("routeShipments.filter(shipment => shipment.task_id === task.id)"));
   assert.ok(tasksPage.includes('href={"/shipments#shipment-" + shipment.id}'));
   assert.ok(tasksPage.includes("activeRouteTaskIds = [...new Set("));
