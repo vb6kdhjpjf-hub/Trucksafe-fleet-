@@ -126,6 +126,7 @@ test("compliance alert completion action scrolls the upload form into view on mo
 
 
 const cleanupMigration=readFileSync(new URL("../../supabase/migrations/20261224113238_allow_safety_manager_cleanup_of_unreferenced_compliance_uploads.sql",import.meta.url),"utf8");
+const driverReadPolicyMigration=readFileSync(new URL("../../supabase/migrations/20261227100000_harden_compliance_document_driver_read_policy.sql",import.meta.url),"utf8");
 test("safety managers can clean up only unreferenced failed compliance uploads",()=>{
  assert.match(cleanupMigration,/fleet_compliance_documents_delete_unreferenced/);
  assert.match(cleanupMigration,/array\['owner','fleet_manager','safety_manager'\]/);
@@ -179,4 +180,11 @@ test("compliance document center clears private data and ignores stale requests 
  assert.match(docs,/initialAuthGeneration!==authGenerationRef\.current/);
  assert.match(docs,/if\(!isCurrent\(\)\)return/);
  assert.match(docs,/if\(!isCurrent\(\)\)\{if\(!tab\.closed\)tab\.close\(\);return;\}/);
+});
+
+test("driver compliance document reads are explicitly fleet scoped and hide archived metadata",()=>{
+ assert.match(driverReadPolicyMigration,/d\.fleet_id\s*=\s*public\.fleet_compliance_documents\.fleet_id/);
+ assert.match(driverReadPolicyMigration,/public\.fleet_compliance_documents\.archived_at is null/);
+ assert.match(driverReadPolicyMigration,/private\.is_fleet_member\(public\.fleet_compliance_documents\.fleet_id\)/);
+ assert.doesNotMatch(driverReadPolicyMigration,/d\.fleet_id\s*=\s*d\.fleet_id/);
 });
