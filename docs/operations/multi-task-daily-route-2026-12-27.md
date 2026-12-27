@@ -27,3 +27,9 @@
 
 
 - Follow-up navigation change: the active route's highlighted next stop links directly to its existing load-ledger card (`/daily-work#daily-stop-<id>`). Each daily stop now exposes a stable anchor; this reuses the existing server-validated measurement workflow rather than adding a duplicate stop-completion mechanism. CI for the navigation change is pending.
+
+
+## Test database observation (read-only, 2026-12-27)
+- The existing Test project still has no `public.daily_work_plan_tasks` relation.
+- Its `public.finish_trip` and `public.start_daily_work_plan_trip` definitions are the pre-PR75 versions; the daily-plan activation trigger is present and still points to `private.reject_daily_plan_if_other_work_active()`.
+- The PR75 migration has not been applied. Because the Test project's migration history differs from the repository history, do not attempt a blind migration-history repair or apply this migration to the shared Test database. Validate in a separate isolated PostgreSQL/Supabase branch before any Preview deployment.
