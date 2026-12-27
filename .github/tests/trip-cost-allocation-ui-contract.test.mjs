@@ -44,3 +44,9 @@ test("trip costs include task-based trips and prevent stale tenant data after ac
  assert.match(page,/clearPrivateState/);
  assert.match(page,/if\(!isCurrent\(\)\)return/);
 });
+
+test("customer cost allocation is disabled for task trips without linked shipments",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/trip\?\.shipments\?\.length>0/);
+ assert.match(page,/אין משלוחים משויכים לנסיעה — לא ניתן לחלק ללקוחות/);
+});
