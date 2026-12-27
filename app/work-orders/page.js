@@ -70,6 +70,7 @@ export default function WorkOrdersPage(){
   const [form,setForm]=useState(emptyForm);
   const [selectedId,setSelectedId]=useState("");
   const [showForm,setShowForm]=useState(false);
+  const [visibleOrderCount,setVisibleOrderCount]=useState(100);
   const [allocationForm,setAllocationForm]=useState({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -81,6 +82,7 @@ export default function WorkOrdersPage(){
   const canManage=managerRoles.includes(fleet?.role);
   const captureAuthContext=()=>{const generation=authGenerationRef.current,userId=authUserIdRef.current;return {generation,isCurrent:()=>generation===authGenerationRef.current&&userId===authUserIdRef.current};};
   const selected=orders.find(order=>order.id===selectedId)||orders[0]||null;
+  const visibleOrders=orders.slice(0,visibleOrderCount);
   const selectedLines=lines.filter(line=>line.work_order_id===selected?.id);
   const selectedAllocations=allocations.filter(a=>a.work_order_id===selected?.id);
   const availableShipments=shipments.filter(s=>s.customer_id===selected?.customer_id&&["planned","assigned"].includes(s.status));
@@ -110,7 +112,7 @@ export default function WorkOrdersPage(){
     let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;
-      setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
+      setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);setVisibleOrderCount(100);
       setForm(emptyForm());setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
       createAttemptRef.current=null;setSaving(false);setMessage("");setError("");setLoading(true);
     };
@@ -367,12 +369,15 @@ export default function WorkOrdersPage(){
       </form>}
       <section className="fleet-panel" style={{marginTop:18}}>
         <div className="fleet-panel-head"><div><h3>רשימת הזמנות</h3><p>הזמנות והקצאות של הצי הנוכחי בלבד</p></div><button className="nav-link" onClick={refresh}><RefreshCw size={15}/> רענון</button></div>
-        {orders.length===0?<div className="fleet-empty">עדיין לא נוצרו הזמנות עבודה.</div>:<div className="vehicle-list">
-          {orders.map(order=><button type="button" key={order.id} className={"vehicle-row "+(selected?.id===order.id?"selected":"")} onClick={()=>{setSelectedId(order.id);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});}}>
-            <ClipboardList size={20}/><div style={{flex:1,minWidth:0,textAlign:"right"}}><b>{order.order_reference||"הזמנה ללא מספר"}</b><small>{order.customers?.display_name||"לקוח לא ידוע"} · {new Date(order.created_at).toLocaleDateString("he-IL")}</small></div>
-            <span className={"status "+(order.status==="confirmed"?"status-blue":order.status==="cancelled"?"status-amber":"")}>{order.status==="draft"?"טיוטה":order.status==="confirmed"?"מאושרת":"בוטלה"}</span>
-          </button>)}
-        </div>}
+        {orders.length===0?<div className="fleet-empty">עדיין לא נוצרו הזמנות עבודה.</div>:<>
+          <div className="vehicle-list">
+            {visibleOrders.map(order=><button type="button" key={order.id} className={"vehicle-row "+(selected?.id===order.id?"selected":"")} onClick={()=>{setSelectedId(order.id);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});}}>
+              <ClipboardList size={20}/><div style={{flex:1,minWidth:0,textAlign:"right"}}><b>{order.order_reference||"הזמנה ללא מספר"}</b><small>{order.customers?.display_name||"לקוח לא ידוע"} · {new Date(order.created_at).toLocaleDateString("he-IL")}</small></div>
+              <span className={"status "+(order.status==="confirmed"?"status-blue":order.status==="cancelled"?"status-amber":"")}>{order.status==="draft"?"טיוטה":order.status==="confirmed"?"מאושרת":"בוטלה"}</span>
+            </button>)}
+          </div>
+          {visibleOrders.length<orders.length&&<div className="driver-form-actions" style={{marginTop:12}}><button type="button" className="secondary-btn" onClick={()=>setVisibleOrderCount(count=>Math.min(count+100,orders.length))}>הצג עוד 100 הזמנות ({orders.length-visibleOrders.length} נותרו)</button></div>}
+        </>}
       </section>
       {selected&&<section className="fleet-panel" style={{marginTop:18}}>
         <div className="fleet-panel-head"><div><h3>{selected.order_reference||"הזמנת עבודה"}</h3><p>{selected.customers?.display_name||"לקוח"} · {selected.status==="draft"?"טיוטה":selected.status==="confirmed"?"מאושרת":"בוטלה"}</p></div>
