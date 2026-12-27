@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const page=readFileSync(new URL("../../app/tasks/page.js",import.meta.url),"utf8");
+
+test("task creation reuses a stable session request ID after an ambiguous network retry",()=>{
+  assert.match(page,/taskCreateRequestRef=useRef\(null\)/);
+  assert.match(page,/taskSaveInFlightRef=useRef\(false\)/);
+  assert.match(page,/trucksafe:task-create:/);
+  assert.match(page,/window\.sessionStorage\.getItem\(storageKey\)/);
+  assert.match(page,/window\.sessionStorage\.setItem\(storageKey/);
+  assert.match(page,/supabase\.from\("tasks"\)\.insert\(\{\.\.\.payload,id:requestId\}\)/);
+  assert.match(page,/error\.code!=="23505"/);
+  assert.match(page,/created_by!==requestingUserId/);
+  assert.match(page,/מפתח הבקשה נשמר כדי למנוע כפילות/);
+});
+
+test("task create retry state is cleared only after a confirmed save or tenant reset",()=>{
+  assert.match(page,/window\.sessionStorage\.removeItem\(storageKey\)/);
+  assert.match(page,/taskCreateRequestRef\.current=null/);
+  assert.match(page,/taskSaveInFlightRef\.current=false/);
+  assert.match(page,/שמירת המשימה ארכה יותר מדי/);
+  assert.match(page,/המשימה נשמרה, אך הרשימה לא התרעננה/);
+});
