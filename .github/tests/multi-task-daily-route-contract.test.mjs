@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync(new URL("../../supabase/migrations/20261227130000_add_multi_task_daily_route.sql", import.meta.url), "utf8");
 const dailyWorkPage = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
 const tasksPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
-const dailyWorkPage = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
+
 const shipmentsPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 
 test("route-task membership is explicit, fleet-scoped, unique, and read through RLS", () => {
