@@ -122,13 +122,12 @@ export default function TasksPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [t, d, v, tr, routeTaskResult, routeShipmentResult, currentDriver] = await Promise.all([
+    const [t, d, v, tr, routeTaskResult, currentDriver] = await Promise.all([
       supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
       supabase.from("daily_work_plan_tasks").select("id,plan_id,task_id").eq("fleet_id", current.id),
-      supabase.from("shipments").select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(200),
       supabase.from("drivers").select("id").eq("fleet_id", current.id).eq("user_id", user.id).maybeSingle()
     ]);
     if (authGeneration !== authGenerationRef.current) return;
@@ -137,7 +136,16 @@ export default function TasksPage() {
     if (v.error) setMessage("שגיאה בטעינת כלי הרכב: " + v.error.message); else setVehicles(v.data || []);
     if (tr.error) setMessage("שגיאה בטעינת הנסיעות: " + tr.error.message); else setTrips(tr.data || []);
     if (routeTaskResult.error) setMessage("שגיאה בטעינת המשימות בקווי החלוקה: " + routeTaskResult.error.message); else setRouteTasks(routeTaskResult.data || []);
-    if (routeShipmentResult.error) setMessage("לא ניתן לטעון את פרטי המשלוחים בקו: " + routeShipmentResult.error.message); else setRouteShipments(routeShipmentResult.data || []);
+    const activePlanIds = new Set((tr.data || []).filter(trip => trip.status === "active" && trip.daily_work_plan_id).map(trip => trip.daily_work_plan_id));
+    const activeRouteTaskIds = [...new Set((routeTaskResult.data || []).filter(link => activePlanIds.has(link.plan_id)).map(link => link.task_id))];
+    if (activeRouteTaskIds.length) {
+      const { data: routeShipmentRows, error: routeShipmentError } = await supabase.from("shipments")
+        .select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id")
+        .eq("fleet_id", current.id).in("task_id", activeRouteTaskIds).limit(200);
+      if (authGeneration !== authGenerationRef.current) return;
+      if (routeShipmentError) setMessage("לא ניתן לטעון את פרטי המשלוחים בקו: " + routeShipmentError.message);
+      else setRouteShipments(routeShipmentRows || []);
+    } else setRouteShipments([]);
     setCurrentDriverId(currentDriver?.data?.id || null);
     if (currentDriver?.error) setMessage("לא הצלחנו לאמת את שיוך הנהג לחשבון. פעולות נסיעה יישארו חסומות עד לבדיקה.");
     const { data: inspectionRows, error: inspectionError } = await supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30);
