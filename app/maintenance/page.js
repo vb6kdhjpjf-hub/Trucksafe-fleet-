@@ -68,7 +68,7 @@ export default function MaintenancePage() {
     ]),15000,"טעינת נתוני התחזוקה ארכה יותר מדי.");
     if(!isCurrent())return false;
     if(v.error || r.error || i.error || f.error || res.error){setMessage("שגיאה בטעינת הנתונים: "+(v.error?.message||r.error?.message||i.error?.message||f.error?.message||res.error?.message));return false;}
-    setVehicles(v.data||[]);setIncidents(i.data||[]);setCompliance(Object.fromEntries((v.data||[]).map(x=>[x.id,{test_due_at:x.test_due_at||"",insurance_due_at:x.insurance_due_at||"",registration_due_at:x.registration_due_at||""}])));setRecords(r.data||[]);setFinancialRecords(f.data||[]);setReserveRows(res.data||[]);
+    setVehicles(v.data||[]);setIncidents(i.data||[]);setCompliance(Object.fromEntries((v.data||[]).map(x=>[x.id,{test_due_at:x.test_due_at||"",insurance_due_at:x.insurance_due_at||"",registration_due_at:x.registration_due_at||""}])));setRecords(r.data||[]);setFinancialRecords(f.data||[]);setReserveRows(res.data||[]);return true;
   }
   const canManageMaintenance = ["owner", "fleet_manager"].includes(fleet?.role);
   async function save(e){
