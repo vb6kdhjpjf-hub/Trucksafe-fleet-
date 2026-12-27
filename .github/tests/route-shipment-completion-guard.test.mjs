@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261227150000_require_route_shipment_delivery_evidence.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261227174835_require_route_shipment_delivery_evidence.sql", import.meta.url), "utf8");
 
 test("route completion validates every directly attached shipment, not only tasks on the route", () => {
   assert.match(migration, /create or replace function private\.require_route_shipments_delivered_before_trip_completion/i);
