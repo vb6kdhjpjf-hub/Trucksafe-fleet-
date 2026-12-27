@@ -28,7 +28,10 @@ async function fetchAllRows(queryFactory,pageSize=500,maxRows=10000){
     rows.push(...page);
     if(page.length<pageSize)return {data:rows,error:null};
   }
-  throw new Error("היקף הרשומות עבר את מגבלת הטעינה הבטוחה. יש להשתמש בסינון לפי צי/תאריך או בייצוא מנהלי.");
+  const {data:overflow,error:overflowError}=await queryFactory().range(maxRows,maxRows);
+  if(overflowError)throw overflowError;
+  if((overflow||[]).length)throw new Error("היקף הרשומות עבר את מגבלת הטעינה הבטוחה. יש להשתמש בסינון לפי צי/תאריך או בייצוא מנהלי.");
+  return {data:rows,error:null};
 }
 const TYPE_OPTIONS = {
   vehicle: [
