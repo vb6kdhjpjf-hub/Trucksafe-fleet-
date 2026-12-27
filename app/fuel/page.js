@@ -24,6 +24,7 @@ export default function FuelPage(){
    supabase.from("vehicle_fuel_efficiency").select("closing_full_fill_id,vehicle_id,fuel_type,period_start_at,period_end_at,distance_km,fill_count,consumed_liters,fuel_cost_ils,liters_per_100km,fuel_cost_per_km_ils,unclassified_fill_count,out_of_range_odometer_count,data_quality").eq("fleet_id",id).order("period_end_at",{ascending:false}).limit(500)
   ]),15000,"טעינת ספר הדלק ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
+  loadMoreInFlightRef.current=null;setLoadingMoreFuel(false);
   if(v.error||d.error||f.error||efficiency.error)throw new Error(v.error?.message||d.error?.message||f.error?.message||efficiency.error?.message);
   setVehicles(v.data||[]);setDrivers(d.data||[]);setRows(f.data||[]);setFuelEfficiency(efficiency.data||[]);fuelOffsetRef.current=(f.data||[]).length;setHasMoreFuel((f.data||[]).length===250);fuelSnapshotAtRef.current=snapshotAt;
  },[]);
@@ -112,8 +113,8 @@ export default function FuelPage(){
  }
  async function refresh(){if(!fleet?.id)return;const generation=authGenerationRef.current,userId=authUserIdRef.current;const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;try{await load(fleet.id,generation);if(isCurrent())setMessage("הרשימה עודכנה.");}catch(e){if(isCurrent())setMessage("רענון נכשל: "+(e?.message||"שגיאה"));}}
  async function loadMoreFuel(){
-  const generation=authGenerationRef.current,userId=authUserIdRef.current,fleetId=fleet?.id;
-  const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current&&fleetId===fleet?.id;
+  const generation=authGenerationRef.current,userId=authUserIdRef.current,fleetId=fleet?.id,pageGeneration=loadGenerationRef.current;
+  const isCurrent=()=>generation===authGenerationRef.current&&pageGeneration===loadGenerationRef.current&&userId===authUserIdRef.current&&fleetId===fleet?.id;
   if(!fleetId||!canManage||!hasMoreFuel||loadingMoreFuel||loadMoreInFlightRef.current)return;
   const token={};loadMoreInFlightRef.current=token;setLoadingMoreFuel(true);
   try{
