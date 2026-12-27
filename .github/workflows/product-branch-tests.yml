@@ -15,6 +15,7 @@ on:
       - feature/unassigned-operational-mileage-2026-12
       - feature/maintenance-cost-reserve-model-2026-12
       - feature/task-specific-completion-2026-12-27
+      - feature/multi-task-daily-route-2026-12-27
       - feat/fleet-compliance-document-center-2026-12-24
       - fix/compliance-nonexpiring-docs-2026-12-24
       - perf/compliance-document-indexes-2026-12-24
