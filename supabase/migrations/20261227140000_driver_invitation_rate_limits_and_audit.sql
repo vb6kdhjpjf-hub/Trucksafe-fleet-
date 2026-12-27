@@ -54,7 +54,53 @@ declare
   v_actor_count integer;
   v_email_count integer;
 begin
-  if p_fleet_id is null or p_actor_id is null or p_email_hash !~ '^[0-9a-f]{64}$' then
+  if p_fleet_id is null or p_actor_id is null or p_email_hash is null or p_email_hash !~ '^[0-9a-f]{64}
+    return jsonb_build_object('allowed',false,'reason','invalid_quota_request');
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_fleet_id::text || ':' || p_actor_id::text,0));
+  perform pg_advisory_xact_lock(hashtextextended('driver-invite-email:' || p_email_hash,0));
+
+  delete from public.driver_invitation_rate_limit_events
+  where created_at < now() - interval '30 days';
+
+  select count(*) into v_actor_count
+  from public.driver_invitation_rate_limit_events
+  where fleet_id=p_fleet_id
+    and actor_id=p_actor_id
+    and event_type='attempt'
+    and created_at >= now() - interval '15 minutes';
+
+  select count(*) into v_email_count
+  from public.driver_invitation_rate_limit_events
+  where email_hash=p_email_hash
+    and event_type='attempt'
+    and created_at >= now() - interval '24 hours';
+
+  if v_actor_count >= 5 then
+    insert into public.driver_invitation_rate_limit_events(fleet_id,actor_id,email_hash,event_type)
+    values(p_fleet_id,p_actor_id,p_email_hash,'rate_limited');
+    return jsonb_build_object('allowed',false,'reason','actor_rate_limited');
+  end if;
+
+  if v_email_count >= 3 then
+    insert into public.driver_invitation_rate_limit_events(fleet_id,actor_id,email_hash,event_type)
+    values(p_fleet_id,p_actor_id,p_email_hash,'rate_limited');
+    return jsonb_build_object('allowed',false,'reason','email_rate_limited');
+  end if;
+
+  insert into public.driver_invitation_rate_limit_events(fleet_id,actor_id,email_hash,event_type)
+  values(p_fleet_id,p_actor_id,p_email_hash,'attempt');
+
+  return jsonb_build_object('allowed',true,'reason',null);
+end;
+$$;
+
+revoke all on function public.consume_driver_invitation_quota(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.consume_driver_invitation_quota(uuid,uuid,text) to service_role;
+
+commit;
+ then
     return jsonb_build_object('allowed',false,'reason','invalid_quota_request');
   end if;
 
