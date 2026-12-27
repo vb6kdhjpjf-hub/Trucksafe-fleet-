@@ -9,6 +9,7 @@ test("assigned cargo tasks expose a direct shipment-completion link only when fu
   assert.match(tasksPage, /canManageTasks && \["cargo_delivery","multi_stop_delivery"\]\.includes\(task\.task_type\) && task\.status === "assigned" && task\.assigned_driver_id && task\.assigned_vehicle_id/);
   assert.match(tasksPage, /\/shipments\?taskId=/);
   assert.match(tasksPage, /השלמת פרטי משלוח/);
+  assert.doesNotMatch(tasksPage, /לפני פתיחת הנסיעה יש ליצור משלוח ולקשר אותו למשימה/);
 });
 
 test("shipment page loads only assigned tasks in the current fleet for prefill", () => {
