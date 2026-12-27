@@ -243,7 +243,7 @@ export default function DocumentsPage() {
     const authGeneration=authGenerationRef.current,requestingUserId=session.user.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if(!entityId){setMessage("יש לבחור רכב, נהג או נגרר.");return;}
-    if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}
+    if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}\n    if(file.name.length>255){setMessage("שם הקובץ ארוך מדי. יש לבחור שם עד 255 תווים.");return;}\n    if(title.trim().length>160){setMessage("שם המסמך יכול להכיל עד 160 תווים.");return;}\n    if(documentNumber.trim().length>128){setMessage("מספר המסמך יכול להכיל עד 128 תווים.");return;}
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
     if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
     if(issuedAt&&issuedAt>getIsraelCalendarDate()){setMessage("תאריך ההנפקה אינו יכול להיות בעתיד.");return;}
@@ -319,7 +319,7 @@ export default function DocumentsPage() {
     const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     const note=reviewNote.trim();
-    if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}
+    if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}\n    if(note.length>1000){setMessage("הערת הבדיקה יכולה להכיל עד 1,000 תווים.");return;}
     if(status==="verified"&&doc.expires_at&&doc.expires_at<getIsraelCalendarDate()){setMessage("לא ניתן לאשר מסמך שפג תוקפו. יש להעלות מסמך עדכני.");return;}
     if(status==="rejected"&&note.length<5){setMessage("כדי לדחות מסמך יש להזין סיבת דחייה.");return;}
     setBusy(true);setMessage("");
@@ -401,8 +401,8 @@ export default function DocumentsPage() {
             <label>סוג פריט<select value={entityType} onChange={e=>setEntityType(e.target.value)}><option value="vehicle">רכב</option><option value="driver">נהג</option><option value="trailer">נגרר</option><option value="maintenance">טיפול / תיקון</option><option value="equipment">ציוד מיוחד</option></select></label>
             <label>בחירת פריט<select value={entityId} onChange={e=>setEntityId(e.target.value)} required><option value="">בחר...</option>{entityRows.map(item=><option key={item.id} value={item.id}>{entityLabel(item)}</option>)}</select></label>
             <label>סוג מסמך<select value={documentType} onChange={e=>setDocumentType(e.target.value)}>{TYPE_OPTIONS[entityType].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-            <label>שם המסמך<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="למשל: ביטוח חובה 2027"/></label>
-            <label>מספר מסמך<input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} placeholder="אופציונלי"/></label>
+            <label>שם המסמך<input maxLength={160} value={title} onChange={e=>setTitle(e.target.value)} placeholder="למשל: ביטוח חובה 2027"/></label>
+            <label>מספר מסמך<input maxLength={128} value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} placeholder="אופציונלי"/></label>
             <label>תאריך הנפקה<input type="date" value={issuedAt} onChange={e=>setIssuedAt(e.target.value)}/></label>
             <label>תוקף עד<input type="date" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)}/></label>
             <label>קובץ (עד 10MB)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0]||null)} required/></label>
@@ -424,7 +424,7 @@ export default function DocumentsPage() {
                 {canManage&&doc.verification_status!=="verified"&&<button className="secondary-button" onClick={()=>{setReviewId(reviewId===doc.id?"":doc.id);setReviewNote("");}}>בדיקת מסמך</button>}
                 {canManage&&<button className="secondary-button" onClick={()=>archiveDocument(doc)} disabled={busy}><Archive size={14}/> ארכיון</button>}
               </div>
-              {canManage&&reviewId===doc.id&&<div style={{flex:"1 1 100%",padding:"10px 0"}}><label>הערת בדיקה / סיבת דחייה<textarea value={reviewNote} onChange={e=>setReviewNote(e.target.value)} rows={2} style={{width:"100%",border:"1px solid #e2e8f0",borderRadius:8,padding:10}}/></label><div className="row-actions"><button className="primary-button" onClick={()=>reviewDocument(doc,"verified")} disabled={busy}><ShieldCheck size={15}/> אישור מסמך</button><button className="secondary-button" onClick={()=>reviewDocument(doc,"rejected")} disabled={busy}>דחיית מסמך</button><button className="secondary-button" onClick={()=>{setReviewId("");setReviewNote("");}}>ביטול</button></div></div>}
+              {canManage&&reviewId===doc.id&&<div style={{flex:"1 1 100%",padding:"10px 0"}}><label>הערת בדיקה / סיבת דחייה<textarea maxLength={1000} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} rows={2} style={{width:"100%",border:"1px solid #e2e8f0",borderRadius:8,padding:10}}/></label><div className="row-actions"><button className="primary-button" onClick={()=>reviewDocument(doc,"verified")} disabled={busy}><ShieldCheck size={15}/> אישור מסמך</button><button className="secondary-button" onClick={()=>reviewDocument(doc,"rejected")} disabled={busy}>דחיית מסמך</button><button className="secondary-button" onClick={()=>{setReviewId("");setReviewNote("");}}>ביטול</button></div></div>}
             </article>;
           })}
         </div>}
