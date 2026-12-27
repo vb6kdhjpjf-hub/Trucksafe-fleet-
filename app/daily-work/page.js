@@ -112,7 +112,7 @@ export default function DailyWorkPage() {
         .select("id,fleet_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at")
         .eq("fleet_id", current.id).in("daily_work_plan_id", rows.map(row => row.id)).order("created_at", { ascending: false })
     ]);
-    if (authGeneration !== authGenerationRef.current) return;
+    if (!isCurrent()) return;
     if (stopResult.error) notify("שגיאה בטעינת תחנות העבודה: " + stopResult.error.message, "error");
     else {
       const grouped = {};
