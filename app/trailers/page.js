@@ -6,10 +6,6 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { Truck, ArrowRight, Plus, Pencil, RefreshCw } from "lucide-react";
 
-function withTimeout(promise,ms,message){
- return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))]);
-}
-
 const blank={registration_number:"",make:"",model:"",year:"",trailer_type:"general",assigned_vehicle_id:"",gross_weight_kg:"",tare_weight_kg:"",length_cm:"",width_cm:"",height_cm:"",axle_count:"",test_due_at:"",insurance_due_at:"",registration_due_at:"",status:"available",notes:""};
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const fields=[
