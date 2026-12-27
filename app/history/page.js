@@ -285,7 +285,7 @@ export default function TripHistoryPage() {
           ? read(supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id", fleetId).in("delivery_note_id", notes.map(row => row.id)).order("created_at"))
           : Promise.resolve([]),
         plan
-          ? read(supabase.from("daily_load_events").select("id,stop_id,operation_kind,quantity_kg,previous_gross_weight_kg,resulting_gross_weight_kg,resulting_heaviest_axle_kg,measured_at,measurement_source,measurement_reference,revision,performed_by").eq("fleet_id", fleetId).eq("plan_id", plan.id).order("revision").order("measured_at"))
+          ? read(supabase.from("daily_load_events").select("id,stop_id,operation_kind,quantity_kg,previous_gross_weight_kg,resulting_gross_weight_kg,resulting_heaviest_axle_kg,measured_at,measurement_source,measurement_reference,revision,performed_by").eq("fleet_id", fleetId).eq("plan_id", plan.id).order("revision").order("measured_at").order("id"))
           : Promise.resolve([])
       ]), 15000, "טעינת יומן השקילות והביקורת ארכה יותר מדי.");
       dailyLoadEvents = dailyLoadEventsResult;
