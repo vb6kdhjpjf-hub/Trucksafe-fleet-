@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync(new URL("../../supabase/migrations/20261227130000_link_task_shipments_and_guard_trip_completion.sql", import.meta.url), "utf8");
 const shipmentPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+const shipmentPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 
 test("shipment creation can atomically associate an eligible task without replacing legacy idempotency", () => {
   assert.ok(migration.includes("create or replace function public.create_shipment_for_customer("));
@@ -22,6 +23,14 @@ test("task-linked delivery stops use explicit stop types; pickup remains fail-cl
   assert.ok(shipmentPage.includes('stop_type:"delivery"'));
   assert.ok(migration.includes("v_task.task_type not in ('cargo_delivery','multi_stop_delivery')"));
   assert.ok(migration.includes("v_expected_stop_type := 'delivery'"));
+});
+
+test("driver UI prevents starting unsupported tasks or deliveries without linked shipments", () => {
+  assert.ok(taskPage.includes('if (!["general_transport","cargo_delivery","multi_stop_delivery"].includes(task.task_type))'));
+  assert.ok(taskPage.includes('if (!linkedShipments?.length)'));
+  assert.ok(taskPage.includes('new Set(linkedShipments.map(shipment => shipment.customer_id)).size < 2'));
+  assert.ok(taskPage.includes('shipment_stops'));
+  assert.ok(shipmentPage.includes('tasks.filter(t=>t.status==="assigned"&&["cargo_delivery","multi_stop_delivery"].includes(t.task_type)'));
 });
 
 test("delivery trips cannot start before shipment links and assignment evidence exist", () => {
