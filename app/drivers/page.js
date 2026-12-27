@@ -85,7 +85,7 @@ export default function DriversPage() {
       .select("id,full_name,phone,license_number,license_class,license_expires_at,status,created_at,user_id")
       .eq("fleet_id", fleetId).order("created_at", { ascending: false }),15000,"טעינת רשימת הנהגים ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
-    if (error) setMessage("שגיאה בטעינת הנהגים: " + error.message);
+    if (error) throw new Error("שגיאה בטעינת הנהגים: " + error.message);
     else setDrivers(data || []);
   }
 
@@ -211,8 +211,12 @@ export default function DriversPage() {
         .eq("id", driver.id).eq("fleet_id", fleet.id),15000,"עדכון סטטוס הנהג ארך יותר מדי.");
       if (!isCurrentSession()) return;
       if (error) { setMessage("לא הצלחנו לעדכן את סטטוס הנהג: " + error.message); return; }
-      await loadDrivers(fleet.id, generation);
-      if (isCurrentSession()) setMessage(nextStatus === "active" ? "הנהג סומן כפעיל." : "הנהג סומן כלא פעיל.");
+      try{
+        await loadDrivers(fleet.id, generation);
+        if (isCurrentSession()) setMessage(nextStatus === "active" ? "הנהג סומן כפעיל." : "הנהג סומן כלא פעיל.");
+      }catch(refreshError){
+        if(isCurrentSession())setMessage("סטטוס הנהג עודכן, אך הרשימה לא התרעננה. רענן את הרשימה.");
+      }
     } catch (error) {
       if (isCurrentSession()) setMessage("עדכון סטטוס הנהג נכשל: " + (error?.message || "שגיאה לא ידועה"));
     } finally { statusInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
@@ -275,7 +279,7 @@ export default function DriversPage() {
       setMessage("אם כתובת המייל משויכת לחשבון, נשלח אליה קישור מאובטח. יש לפתוח אותו בדפדפן שבו הנהג משתמש ולהגדיר סיסמה חדשה.");
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת הקישור נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { if (isCurrentSession()) setBusy(false); }
+    } finally { recoveryInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
   }
 
   const today = getIsraelCalendarDate();
