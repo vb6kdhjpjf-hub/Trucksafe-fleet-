@@ -73,3 +73,12 @@ test("maintenance save locks are owned by the session that started the write",as
  assert.match(page,/if\(isCurrent\(\)\)setBusy\(false\)/);
  assert.match(page,/saveInFlightRef\.current=null;createRequestRef\.current=null/);
 });
+
+test("maintenance retry, void, compliance and status writes cannot update a later account workspace",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/function actionGuard\(\)/);
+ assert.match(page,/const guard=actionGuard\(\)/);
+ assert.match(page,/if\(!guard\.isCurrent\(\)\)return/);
+ assert.match(page,/finally\{if\(guard\.isCurrent\(\)\)setBusy\(false\);\}/);
+ assert.match(page,/load\(guard\.fleetId,guard\.generation,canManageMaintenance\)/);
+});
