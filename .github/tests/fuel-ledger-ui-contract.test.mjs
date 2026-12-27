@@ -11,9 +11,9 @@ test("save success is not reported as a failed write when refresh fails",async()
 
 test("fuel entries use stable row IDs to make retries idempotent within a pending submission",async()=>{
  const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
- assert.match(s,/requestKeyRef\.current=\{payload:requestPayload,id:globalThis\.crypto\.randomUUID\(\)\}/);
+ assert.match(s,/requestKeyRef\.current=attempt/);\n assert.match(s,/const attempt=matchingAttempt\|\|\{id:globalThis\.crypto\.randomUUID\(\),payload:requestPayload,createdAt:Date\.now\(\)\}/);
  assert.match(s,/\.insert\(\{\.\.\.payload,id:requestId\}\)/);
- assert.match(s,/error\.code!=="23505"/);
+ assert.match(s,/if\(error\.code==="23505"\)/);
  assert.match(s,/const matches=existing&&existing\.fleet_id===payload\.fleet_id/);
 });
 test("fuel page clears tenant data and ignores stale reads after account switches",async()=>{
@@ -32,4 +32,30 @@ test("fuel ledger authentication, workspace, data reads and idempotent writes ha
  assert.match(s,/resolveFleetWorkspace\(supabase,session\.user\.id\),12000/);
  assert.match(s,/טעינת ספר הדלק ארכה יותר מדי/);
  assert.match(s,/שמירת רישום הדלק ארכה יותר מדי/);
+});
+
+test("fuel entry writes persist the idempotency attempt across page refreshes",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/trucksafe:fuel-entry:/);
+ assert.match(s,/window\.sessionStorage\.setItem\(storageKey,JSON\.stringify\(attempt\)\)/);
+ assert.match(s,/window\.sessionStorage\.getItem\(storageKey\)/);
+ assert.match(s,/ageMs<120000/);
+ assert.match(s,/supabase\.from\("fuel_entries"\)\.select\("id"\)\.eq\("id",storedAttempt\.id\)/);
+});
+
+test("stale fuel submissions cannot release a newer account's save lock",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/savingRef=useRef\(null\)/);
+ assert.match(s,/savingRef\.current=null;requestKeyRef\.current=null/);
+ assert.match(s,/const lockToken=\{\};savingRef\.current=lockToken/);
+ assert.match(s,/if\(savingRef\.current===lockToken\)savingRef\.current=null/);
+});
+
+test("fuel ledger retains append-only semantics while verifying duplicate IDs by full payload",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/supabase\.from\("fuel_entries"\)\.insert\(\{\.\.\.payload,id:attempt\.id\}\)/);
+ assert.match(s,/existing\.vehicle_id===payload\.vehicle_id/);
+ assert.match(s,/existing\.odometer_km\)===payload\.odometer_km/);
+ assert.doesNotMatch(s,/supabase\.from\("fuel_entries"\)\.update\(/);
+ assert.doesNotMatch(s,/supabase\.from\("fuel_entries"\)\.delete\(/);
 });
