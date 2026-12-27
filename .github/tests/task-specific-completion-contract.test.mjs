@@ -37,6 +37,8 @@ test("driver UI prevents starting unsupported tasks or deliveries without linked
 
 test("delivery trips cannot start before shipment links and assignment evidence exist", () => {
   assert.ok(migration.includes("יש ליצור ולקשר משלוח למשימת ההובלה לפני פתיחת הנסיעה"));
+  assert.ok(migration.includes("v_vehicle.registration_verification_status IS DISTINCT FROM 'verified'"));
+  assert.ok(migration.includes("vehicle-registrations"));
   assert.ok(migration.includes("v_task.task_type IN ('cargo_delivery','multi_stop_delivery')"));
   assert.ok(migration.includes("חלוקה למספר לקוחות מחייבת משלוחים לשני לקוחות שונים לפחות לפני היציאה"));
 });
