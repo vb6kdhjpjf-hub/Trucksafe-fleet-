@@ -27,6 +27,17 @@ Evidence gathered so far:
 
 **Change in PR #70:** a separate full-dossier action now follows the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; it loads cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; private proof files are exposed only through 5-minute signed URLs; GPS expansion stays separate. A second review found the dossier initially showed only delivery-note metadata and line count, not the immutable document snapshot itself. The branch now renders issuer/customer/stop details, snapshot cargo quantities and pallet exchange, proof metadata, signature/photo previews, and has a print stylesheet. Contract tests were extended. Latest CI is running against the newest commit; the previously successful CI was for an earlier commit. A fresh Preview build and iPhone acceptance are still required.
 
+### P1 — Several high-volume screens still silently cap records
+The report page loads at most 500 trips, 500 maintenance records and 500 incidents over a 365-day window, and calculates trip distance with a separate GPS query capped at 3,000 points per trip. The shipments page loads only 100 shipments and 100 delivery notes. The fuel page loads 250 entries. The trip-cost page loads 250 trips, 500 cost entries and 2,000 allocations. These limits can silently produce incomplete totals and missing operational history for a 200+ vehicle carrier.
+
+**Required action:** server-side cursor pagination for detail lists; aggregate RPCs/materialized views for dashboard and report totals; explicit truncation warnings until pagination is complete; export jobs that cover the entire selected date range. Do not present capped results as complete company totals.
+
+### P1 — Fleet map refresh is not yet optimized for large fleets
+The map polls every 15 seconds and performs per-active-trip location/driver/vehicle lookups. Cached history reduces repeated history reads, but the current approach still scales query count with active trucks. Replace this with a tenant-scoped latest-location query/RPC and a bounded route-history endpoint, or a carefully designed Realtime subscription, before a large-fleet pilot.
+
+### P1 — Delivery acceptance had no account-switch guard or stable retry key; patched in PR #70
+The driver delivery-acceptance screen previously had no auth-state subscription, request generation guard or stable event key across retries. It now clears private state on account changes, ignores stale reads/writes, removes drafts for completed stops, reuses the same event key for an unchanged retry payload, and bounds network waits. The corresponding contract tests were added; CI and Preview validation are still pending.
+
 ### P1 — Trip history is capped and not searchable
 The history page currently loads only the latest 100 trips and has no server-side pagination, date range, driver/vehicle/customer filters, or fleet-wide export. This is insufficient for a large carrier's operational and audit history.
 
