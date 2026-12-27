@@ -104,7 +104,7 @@ test("trip history bounds auth, list, detail, GPS and signed-media requests and 
  assert.match(history,/withTimeout\(supabase\.auth\.getSession\(\), 10000/);
  assert.match(history,/withTimeout\(resolveFleetWorkspace\(/);
  assert.match(history,/let query = supabase\.from\("trips"\)/);
- assert.match(history,/withTimeout\(query, 12000/);
+ assert.match(history,/withTimeout\(\s*query\.order\("started_at", \{ ascending: false \}\)\.order\("id", \{ ascending: false \}\)\.limit\(101\),\s*15000/);
  assert.match(history,/withTimeout\(Promise\.all\(proofs\.map/);
  assert.match(history,/withTimeout\(supabase\.from\("trip_locations"\)/);
  assert.match(history,/detailsInFlightRef\.current\.has\(trip\.id\)/);
