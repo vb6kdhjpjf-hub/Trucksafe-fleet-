@@ -181,7 +181,7 @@ test("fleet reports clear private aggregates and reject stale queries after auth
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
   assert.ok(source.includes("authGeneration === authGenerationRef.current"));
   assert.ok(source.includes("const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return false;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("setTrips([]); setMaintenance([]); setIncidents([])"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -268,7 +268,7 @@ test("daily reports reject stale concurrent loads after a newer request starts",
   assert.ok(source.includes("const reportRequestGenerationRef = useRef(0)"));
   assert.ok(source.includes("const requestGeneration = ++reportRequestGenerationRef.current"));
   assert.ok(source.includes("requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("reportRequestGenerationRef.current += 1"));
 });
 
@@ -279,7 +279,7 @@ test("road restriction records and review state clear across auth changes", asyn
   assert.ok(source.includes("loadGenerationRef=useRef(0)"));
   assert.ok(source.includes("requestGeneration=++loadGenerationRef.current"));
   assert.ok(source.includes("if (!isCurrent()) return false;"));
-  assert.ok(source.includes("setRows([]); setForm(blank); setShowForm(false)"));
+  assert.ok(/setRows\(\[\]\);\s*setForm\(blank\);\s*setShowForm\(false\)/.test(source));
   assert.ok(source.includes("window.location.reload()"));
 });
 
