@@ -243,7 +243,10 @@ export default function DocumentsPage() {
     const authGeneration=authGenerationRef.current,requestingUserId=session.user.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if(!entityId){setMessage("יש לבחור רכב, נהג או נגרר.");return;}
-    if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}\n    if(file.name.length>255){setMessage("שם הקובץ ארוך מדי. יש לבחור שם עד 255 תווים.");return;}\n    if(title.trim().length>160){setMessage("שם המסמך יכול להכיל עד 160 תווים.");return;}\n    if(documentNumber.trim().length>128){setMessage("מספר המסמך יכול להכיל עד 128 תווים.");return;}
+    if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}
+    if(file.name.length>255){setMessage("שם הקובץ ארוך מדי. יש לבחור שם עד 255 תווים.");return;}
+    if(title.trim().length>160){setMessage("שם המסמך יכול להכיל עד 160 תווים.");return;}
+    if(documentNumber.trim().length>128){setMessage("מספר המסמך יכול להכיל עד 128 תווים.");return;}
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
     if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
     if(issuedAt&&issuedAt>getIsraelCalendarDate()){setMessage("תאריך ההנפקה אינו יכול להיות בעתיד.");return;}
@@ -255,7 +258,11 @@ export default function DocumentsPage() {
     uploadInFlightRef.current=true;setBusy(true);setMessage("");
     try{
       const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
-      if(uploadError)throw uploadError;
+      if(uploadError){
+        const {error:cleanupError}=await supabase.storage.from(BUCKET).remove([path]);
+        if(cleanupError)throw new Error("העלאת הקובץ נכשלה ולא ניתן לוודא שנמחק הקובץ הזמני. יש לפנות למנהל המערכת לפני ניסיון נוסף.");
+        throw uploadError;
+      }
       if(!isCurrent()){await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});return;}
       const payload={
         id:documentId,fleet_id:fleet.id,entity_type:entityType,
@@ -319,7 +326,8 @@ export default function DocumentsPage() {
     const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     const note=reviewNote.trim();
-    if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}\n    if(note.length>1000){setMessage("הערת הבדיקה יכולה להכיל עד 1,000 תווים.");return;}
+    if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}
+    if(note.length>1000){setMessage("הערת הבדיקה יכולה להכיל עד 1,000 תווים.");return;}
     if(status==="verified"&&doc.expires_at&&doc.expires_at<getIsraelCalendarDate()){setMessage("לא ניתן לאשר מסמך שפג תוקפו. יש להעלות מסמך עדכני.");return;}
     if(status==="rejected"&&note.length<5){setMessage("כדי לדחות מסמך יש להזין סיבת דחייה.");return;}
     setBusy(true);setMessage("");
