@@ -9,14 +9,7 @@ import { toIsraelDateKey } from "../../lib/report-date-filter.mjs";
 import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
-const kmBetween = (a, b) => {
-  const rad = n => n * Math.PI / 180;
-  const dLat = rad(Number(b.latitude) - Number(a.latitude));
-  const dLng = rad(Number(b.longitude) - Number(a.longitude));
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(Number(a.latitude))) * Math.cos(rad(Number(b.latitude))) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-};
-const distanceFor = points => points.length < 2 ? null : points.slice(1).reduce((sum, p, i) => sum + kmBetween(points[i], p), 0);
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const durationFor = trip => trip.started_at && trip.ended_at ? Math.max(0, (new Date(trip.ended_at) - new Date(trip.started_at)) / 60000) : null;
 const fmt = n => n == null ? "—" : n < 10 ? n.toFixed(1) : Math.round(n).toLocaleString("he-IL");
 
@@ -44,33 +37,40 @@ export default function ReportsPage() {
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current;
     const since = new Date();
     since.setDate(since.getDate() - 365);
-    const { data, error: tripError } = await supabase.from("trips")
+    const { data, error: tripError } = await withTimeout(supabase.from("trips")
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
-      .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500);
+      .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500),15000,"טעינת הנסיעות לדוחות ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return; }
-    const { data: maintenanceRows, error: maintenanceError } = await supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500);
+    const { data: maintenanceRows, error: maintenanceError } = await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500),15000,"טעינת הוצאות התחזוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return; }
     if (!isCurrent()) return;
     setMaintenance(maintenanceRows || []);
-    const { data: incidentRows, error: incidentError } = await supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500);
+    const { data: incidentRows, error: incidentError } = await withTimeout(supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500),15000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return; }
     if (!isCurrent()) return;
     setIncidents(incidentRows || []);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
     const vehicleIds = [...new Set((data || []).map(t => t.vehicle_id).filter(Boolean))];
-    const [driverRows, vehicleRows] = await Promise.all([
+    const [driverRows, vehicleRows] = await withTimeout(Promise.all([
       ids.length ? supabase.from("drivers").select("id,full_name").in("id", ids) : Promise.resolve({ data: [] }),
-      vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").in("id", vehicleIds) : Promise.resolve({ data: [] })
-    ]);
+      vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").eq("fleet_id",id).in("id", vehicleIds) : Promise.resolve({ data: [],error:null })
+    ]),15000,"טעינת פרטי הנהגים והרכבים ארכה יותר מדי.");
     if (!isCurrent()) return;
-    const rows = await Promise.all((data || []).map(async trip => {
-      const { data: points } = await supabase.from("trip_locations").select("latitude,longitude,recorded_at")
-        .eq("trip_id", trip.id).order("recorded_at", { ascending: true }).limit(3000);
-      return { ...trip, points: points || [], km: distanceFor(points || []), minutes: durationFor(trip) };
-    }));
+    const {data:distanceRows,error:distanceError}=await withTimeout(
+      supabase.rpc("get_trip_distance_summaries",{p_fleet_id:id,p_trip_ids:(data||[]).map(trip=>trip.id)}),
+      15000,
+      "חישוב מרחקי ה-GPS לדוחות ארך יותר מדי."
+    );
+    if(!isCurrent())return;
+    if(distanceError){setError("לא ניתן לחשב מרחקי GPS לדוחות: "+distanceError.message);return;}
+    const distanceByTrip=new Map((distanceRows||[]).map(row=>[row.trip_id,row]));
+    const rows=(data||[]).map(trip=>{
+      const summary=distanceByTrip.get(trip.id);
+      return {...trip,pointCount:Number(summary?.point_count||0),km:summary?.gps_distance_km==null?null:Number(summary.gps_distance_km),minutes:durationFor(trip)};
+    });
     if (!isCurrent()) return;
     setDrivers(driverRows.data || []);
     setVehicles(vehicleRows.data || []);
@@ -104,11 +104,11 @@ export default function ReportsPage() {
         router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error: sessionError }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (sessionError || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
@@ -127,7 +127,7 @@ export default function ReportsPage() {
       await loadReport(workspace.fleet.id, initialAuthGeneration);
       if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
     }).catch(() => {
-      if (alive && initialAuthGeneration === authGenerationRef.current) { setError("לא ניתן לאמת את ההתחברות."); setLoading(false); }
+      if (alive && initialAuthGeneration === authGenerationRef.current) { setError("טעינת הדוחות נכשלה: "+(error?.message||"לא ניתן לאמת את ההתחברות.")); setLoading(false); }
     });
     return () => { alive = false; authGenerationRef.current += 1; reportRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
@@ -172,7 +172,7 @@ export default function ReportsPage() {
       drivers.find(d => d.id === t.driver_id)?.full_name || "לא צוין",
       vehicles.find(v => v.id === t.vehicle_id)?.registration_number || "לא צוין",
       t.status || "", "", "", "", "", t.km == null ? "" : t.km.toFixed(2),
-      t.minutes == null ? "" : Math.round(t.minutes), t.points.length,
+      t.minutes == null ? "" : Math.round(t.minutes), t.pointCount,
       t.origin_address || "", t.destination_address || ""
     ]);
     const maintenanceRows = filteredMaintenance.map(r => [
@@ -222,7 +222,7 @@ export default function ReportsPage() {
       </section>
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12, marginBottom: 14 }}>
         <Stat icon={<Route/>} title="נסיעות בתקופה" value={filtered.length}/>
-        <Stat icon={<BarChart3/>} title="מרחק מצטבר משוער" value={fmt(totalKm) + " ק״מ"}/>
+        <Stat icon={<BarChart3/>} title="מרחק GPS מצטבר משוער" value={fmt(totalKm) + " ק״מ"}/>
         <Stat icon={<Truck/>} title="זמן נסיעה מצטבר" value={Math.floor(totalMinutes/60) + " ש׳ " + Math.round(totalMinutes%60) + " ד׳"}/>
         <Stat icon={<Users/>} title="נסיעות עם GPS מספיק" value={withDistance}/>
         <Stat icon={<BarChart3/>} title="הוצאות תחזוקה בתקופה" value={maintenanceSpend.toLocaleString("he-IL")+" ₪"}/>
@@ -263,7 +263,7 @@ export default function ReportsPage() {
         <h3 style={{marginTop:0}}>פירוט נסיעות</h3>
         {filtered.length ? filtered.map(t=><div key={t.id} style={line}><div><b>{drivers.find(d=>d.id===t.driver_id)?.full_name || "נהג לא ידוע"} · {vehicles.find(v=>v.id===t.vehicle_id)?.registration_number || "רכב לא ידוע"}</b><div style={{fontSize:13,color:"#718096"}}>{date(t.started_at)} · {t.status==="completed"?"הושלמה":t.status==="active"?"פעילה":t.status}</div></div><span>{t.km==null?"אין מספיק נקודות GPS":fmt(t.km)+" ק״מ"} · {t.minutes==null?"—":Math.round(t.minutes)+" דקות"}</span></div>) : <p>אין נסיעות מתאימות לסינון.</p>}
       </section>
-      <p style={{fontSize:12,color:"#718096"}}>המרחק מחושב בקו בין נקודות GPS שנשמרו, ולא לפי כבישים. נסיעות ללא לפחות שתי נקודות GPS אינן נכללות בחישוב המרחק. הנתונים מוגבלים ל־500 נסיעות אחרונות בשנה האחרונה.</p>
+      <p style={{fontSize:12,color:"#718096"}}>המרחק מחושב לפי נקודות GPS באמצעות קו אווירי בין נקודות, ולא לפי כבישים או מד-אוץ. זהו אומדן בלבד ועלול להיות מושפע מפערי מעקב או מקפיצות GPS; אין להשתמש בו כמרחק חשבונאי או משפטי. הנתונים מוגבלים ל־500 נסיעות אחרונות בשנה האחרונה.</p>
     </>}
   </main>;
 }
