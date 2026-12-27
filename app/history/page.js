@@ -232,7 +232,7 @@ export default function TripHistoryPage() {
       if (customerIds.length) customers = await read(supabase.from("customers").select("id,display_name,legal_name,customer_code").eq("fleet_id", fleetId).in("id", customerIds));
       if (!isCurrent()) return;
       const [costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, dailyLoadEventsResult] = await withTimeout(Promise.all([
-        costRows.length
+        costRows.length && ["owner","fleet_manager"].includes(fleetRole)
           ? read(supabase.from("trip_cost_audit_events").select("id,cost_entry_id,event_type,details,created_at").eq("fleet_id", fleetId).in("cost_entry_id", costRows.map(row => row.id)).order("created_at"))
           : Promise.resolve([]),
         shipmentStops.length
