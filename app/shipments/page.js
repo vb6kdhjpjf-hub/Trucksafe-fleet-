@@ -353,7 +353,7 @@ export default function ShipmentsPage(){
       authGenerationRef.current+=1;
       setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setCustomers([]);setTasks([]);setNotes([]);setSettings(null);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentAvailable(false);setReassignmentForm({vehicle_id:"",reason:""});
-      createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
+      createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;shipmentPrefillHandledRef.current=false;
       setBusy(false);setMessage("");setLoading(false);
     };
     const initialAuthGeneration=authGenerationRef.current;
