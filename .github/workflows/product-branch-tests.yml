@@ -27,6 +27,7 @@ on:
       - feat/compliance-alerts-2026-12-24
       - fix/document-alert-action-scroll-2026-12-24
       - fix/compliance-document-center-resilience-2026-12-24
+      - security/driver-membership-rls-2026-12-27
   pull_request:
     branches:
       - release/review-candidate-2026-12
