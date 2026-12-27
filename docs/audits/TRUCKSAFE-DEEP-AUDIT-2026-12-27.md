@@ -75,6 +75,14 @@ The first manual Preview deployment for this audit returned the app shell but re
 
 **Change:** created the same four variables on the audit branch only, with target `preview`, copied from the previously validated Test Preview configuration. Turnstile remains required. No Production environment variable was read or changed. A fresh Preview deployment is building and must be checked for database connectivity and CAPTCHA before iPhone testing.
 
+### P1 — Fuel ledger is not yet a complete auditable accounting workflow
+The current ledger uses full-to-full efficiency calculations and data-quality labels, which is a strong base. It still shows only the latest 250 fuel entries, has no receipt upload despite a `receipt_path` column, has no append-only correction/void ledger, and has no direct trip foreign key or automated trip-to-customer fuel-cost allocation. It also has no fuel-card/provider import or station-benefit reconciliation. A private receipt bucket, signed-URL access, immutable adjustment events, pagination, and a single source-of-truth allocation model are required. Do not count a manual fuel cost in `trip_cost_entries` and a fuel-ledger estimate for the same trip twice.
+
+**Change in PR #70:** fuel entry submission now uses a stable client-generated row ID to recognize a retry after a lost response, prevents rapid double-submit, and guards stale tenant requests. This does not yet provide idempotency across a full browser reload; a database idempotency binding is the stronger final design.
+
+### P1 — Trip-cost entry previously excluded task-origin trips
+The trip-cost page originally loaded only trips with `daily_work_plan_id`, so task-origin trips could not receive general trip expenses. PR #70 now includes active/completed task trips, guards tenant state, and reuses idempotency keys for requests. Customer allocation is disabled when a task trip has no linked shipments, rather than offering a button that must fail. This remains pending CI and Preview acceptance.
+
 ### P1 — Enterprise migration is not yet a one-action migration
 The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
 
