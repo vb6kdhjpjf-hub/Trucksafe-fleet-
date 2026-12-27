@@ -575,6 +575,11 @@ begin
     join public.shipments s on s.fleet_id=dn.fleet_id and s.id=dn.shipment_id and s.task_id=rpt.task_id
     where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
     order by dn.id for update of dn;
+
+    -- Lock physical route stops in the same plan-first order as load operations.
+    perform 1 from public.daily_work_stops dws
+    where dws.fleet_id=p_fleet_id and dws.plan_id=v_candidate_plan_id
+    order by dws.sequence_no,dws.id for update;
   end if;
 
   select * into v_trip from public.trips
@@ -711,6 +716,15 @@ begin
         and (select count(distinct s.customer_id) from public.shipments s
              where s.fleet_id=t.fleet_id and s.task_id=t.id and s.customer_id is not null)<2
     ) then raise exception 'משימת חלוקה מרובת לקוחות מחייבת לפחות שני לקוחות שונים'; end if;
+  end if;
+
+  if v_trip.daily_work_plan_id is not null and exists (
+    select 1 from public.daily_work_stops dws
+    where dws.fleet_id=p_fleet_id and dws.plan_id=v_trip.daily_work_plan_id
+      and (dws.status not in ('completed','skipped')
+        or (dws.status='skipped' and nullif(btrim(dws.skipped_reason),'') is null))
+  ) then
+    raise exception 'לא ניתן לסיים: נותרו תחנות קו ללא שקילה והשלמה או ללא סיבת דילוג מתועדת';
   end if;
 
   update public.trips set status='completed',ended_at=now(),updated_at=now()
