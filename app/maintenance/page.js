@@ -59,6 +59,7 @@ export default function MaintenancePage() {
   async function load(id,authGeneration=authGenerationRef.current,manager=false){
     const requestGeneration=++loadRequestGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
+    try{
     const [v,r,i,f,res]=await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,odometer_km,next_service_at,test_due_at,insurance_due_at,registration_due_at").eq("fleet_id",id).order("registration_number"),
       supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status,created_at").eq("fleet_id",id).order("scheduled_at",{ascending:true}),
@@ -69,6 +70,10 @@ export default function MaintenancePage() {
     if(!isCurrent())return false;
     if(v.error || r.error || i.error || f.error || res.error){setMessage("שגיאה בטעינת הנתונים: "+(v.error?.message||r.error?.message||i.error?.message||f.error?.message||res.error?.message));return false;}
     setVehicles(v.data||[]);setIncidents(i.data||[]);setCompliance(Object.fromEntries((v.data||[]).map(x=>[x.id,{test_due_at:x.test_due_at||"",insurance_due_at:x.insurance_due_at||"",registration_due_at:x.registration_due_at||""}])));setRecords(r.data||[]);setFinancialRecords(f.data||[]);setReserveRows(res.data||[]);return true;
+    }catch(error){
+      if(isCurrent())setMessage("טעינת נתוני התחזוקה נכשלה: "+(error?.message||"שגיאה"));
+      return false;
+    }
   }
   const canManageMaintenance = ["owner", "fleet_manager"].includes(fleet?.role);
   async function save(e){
