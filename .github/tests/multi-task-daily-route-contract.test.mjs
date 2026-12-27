@@ -63,7 +63,9 @@ test("driver can open the exact customer shipment from an active multi-task rout
   assert.ok(tasksPage.includes('supabase.from("shipments").select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id")'));
   assert.ok(tasksPage.includes("routeShipments.filter(shipment => shipment.task_id === task.id)"));
   assert.ok(tasksPage.includes('href={"/shipments#shipment-" + shipment.id}'));
-  assert.ok(tasksPage.includes("setRouteShipments(routeShipmentResult.data || [])"));
+  assert.ok(tasksPage.includes("activeRouteTaskIds = [...new Set("));
+  assert.ok(tasksPage.includes('.in("task_id", activeRouteTaskIds)'));
+  assert.ok(tasksPage.includes("setRouteShipments(routeShipmentRows || [])"));
   assert.ok(tasksPage.includes("setRouteShipments([])"));
   assert.ok(shipmentsPage.includes('id={"shipment-" + shipment.id}'));
   assert.ok(shipmentsPage.includes("<DeliveryProofPanel"));
