@@ -34,7 +34,7 @@ test("trailer page bounds session workspace and list loading on slow mobile netw
 });
 
 test("trailer create and update writes use stable IDs and verify ambiguous commit outcomes",()=>{
- assert.match(source,/const trailerId=editing\?\.id\|\|globalThis\.crypto\.randomUUID\(\)/);
+ assert.match(source,/const requestPayload=JSON\.stringify\(payload\)/);\n assert.match(source,/createRequestRef\.current=\{payload:requestPayload,id:globalThis\.crypto\.randomUUID\(\)\}/);\n assert.match(source,/const trailerId=editing\?\.id\|\|createRequestRef\.current\.id/);\n assert.match(source,/if\(!editing\)createRequestRef\.current=null/);
  assert.match(source,/\.insert\(\{\.\.\.payload,id:trailerId,fleet_id:fleet\.id\}\)\.select\("id"\)\.single\(\)/);
  assert.match(source,/\.update\(payload\).*\.select\("id"\)\.maybeSingle\(\)/);
  assert.match(source,/select\("id,updated_at,registration_number"\)/);
