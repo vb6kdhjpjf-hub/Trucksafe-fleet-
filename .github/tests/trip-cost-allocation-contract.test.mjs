@@ -74,7 +74,7 @@ test("trip cost creation is idempotent and direct creation is atomic",async()=>{
 });
 
 test("automatic trip cost allocation rejects incomplete cargo snapshots and partial deliveries",async()=>{
- const migration=await read("supabase/migrations/20261227210000_require_cargo_lines_for_trip_cost_allocation.sql");
+ const migration=await read("supabase/migrations/20261227193728_require_cargo_lines_for_trip_cost_allocation.sql");
  assert.ok(migration.includes("Every linked customer delivery must contain at least one cargo line"));
  assert.match(migration,/not exists\([\s\S]*?from public\.shipment_stop_lines sl[\s\S]*?sl\.stop_id=a\.shipment_stop_id/);
  assert.ok(migration.includes("Automatic cost allocation is blocked for partial deliveries"));
