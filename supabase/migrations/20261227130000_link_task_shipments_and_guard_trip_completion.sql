@@ -298,6 +298,24 @@ BEGIN
     RAISE EXCEPTION 'אחד ממסמכי הרכב פג תוקף. יש לעדכן את הטסט, הביטוח או רישיון הרכב לפני פתיחת נסיעה';
   END IF;
 
+  -- Require an explicitly reviewed registration document, not just an unexpired date.
+  IF v_vehicle.registration_verification_status IS DISTINCT FROM 'verified'
+     OR v_vehicle.registration_document_path IS NULL
+     OR v_vehicle.registration_document_path NOT LIKE p_fleet_id::text || '/' || p_vehicle_id::text || '/%'
+     OR v_vehicle.registration_document_uploaded_at IS NULL
+     OR v_vehicle.registration_verified_at IS NULL
+     OR v_vehicle.registration_verified_by IS NULL
+     OR NULLIF(btrim(v_vehicle.registration_verification_note), '') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM storage.objects o
+       WHERE o.bucket_id = 'vehicle-registrations'
+         AND o.name = v_vehicle.registration_document_path
+         AND COALESCE(o.is_delete_marker, false) = false
+         AND o.archived_at IS NULL
+     ) THEN
+    RAISE EXCEPTION 'רישיון הרכב טרם אומת או שמסמך הרישוי אינו זמין. יש להשלים בדיקה לפני פתיחת נסיעה';
+  END IF;
+
   IF EXISTS (
     SELECT 1 FROM public.incidents i
     WHERE i.fleet_id = p_fleet_id
@@ -362,156 +380,6 @@ BEGIN
 
   RETURN v_trip_id;
 END;
-$function$
-
-
-create or replace function public.finish_trip(p_fleet_id uuid,p_trip_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  v_trip public.trips%rowtype;
-  v_driver public.drivers%rowtype;
-  v_task_type text;
-  v_candidate_driver_id uuid;
-  v_candidate_task_id uuid;
-  v_candidate_vehicle_id uuid;
-  v_candidate_plan_id uuid;
-  v_stop_count bigint;
-  v_customer_count bigint;
-begin
-  if auth.uid() is null then raise exception 'יש להתחבר כדי לסיים נסיעה'; end if;
-  if not private.is_fleet_member(p_fleet_id) then
-    raise exception 'רק חבר צי פעיל יכול לסיים נסיעה';
-  end if;
-
-  select driver_id,task_id,vehicle_id,daily_work_plan_id
-    into v_candidate_driver_id,v_candidate_task_id,v_candidate_vehicle_id,v_candidate_plan_id
-  from public.trips where id=p_trip_id and fleet_id=p_fleet_id;
-  if not found then raise exception 'הנסיעה לא נמצאה בצי'; end if;
-
-  if v_candidate_task_id is not null then
-    perform 1 from public.tasks
-    where id=v_candidate_task_id and fleet_id=p_fleet_id for update;
-    if not found then raise exception 'המשימה של הנסיעה לא נמצאה בצי'; end if;
-  end if;
-
-  select d.* into v_driver from public.drivers d
-  where d.id=v_candidate_driver_id and d.fleet_id=p_fleet_id
-  for update;
-  if not found then raise exception 'הנהג של הנסיעה לא נמצא בצי'; end if;
-
-  if v_candidate_plan_id is not null then
-    perform 1 from public.daily_work_plans
-    where id=v_candidate_plan_id and fleet_id=p_fleet_id for update;
-    if not found then raise exception 'תוכנית החלוקה של הנסיעה לא נמצאה בצי'; end if;
-  end if;
-
-  perform 1 from public.vehicles
-  where id=v_candidate_vehicle_id and fleet_id=p_fleet_id for update;
-  if not found then raise exception 'הרכב של הנסיעה לא נמצא בצי'; end if;
-
-  select * into v_trip from public.trips
-  where id=p_trip_id and fleet_id=p_fleet_id for update;
-  if not found then raise exception 'הנסיעה לא נמצאה בצי'; end if;
-  if v_trip.driver_id is distinct from v_candidate_driver_id
-     or v_trip.task_id is distinct from v_candidate_task_id
-     or v_trip.vehicle_id is distinct from v_candidate_vehicle_id
-     or v_trip.daily_work_plan_id is distinct from v_candidate_plan_id then
-    raise exception 'שיוך הנסיעה השתנה במקביל; יש לנסות שוב';
-  end if;
-  if v_trip.status<>'active' then raise exception 'הנסיעה אינה פעילה או שכבר הסתיימה'; end if;
-
-  if not private.has_fleet_role(p_fleet_id,array['owner','fleet_manager','dispatcher'])
-     and v_driver.user_id is distinct from auth.uid() then
-    raise exception 'רק מנהל הצי או הנהג המשויך לנסיעה יכולים לסיים אותה';
-  end if;
-
-  if v_trip.task_id is not null then
-    select t.task_type into v_task_type
-    from public.tasks t
-    where t.id=v_trip.task_id and t.fleet_id=p_fleet_id;
-
-    if v_task_type in ('cargo_delivery','multi_stop_delivery') then
-      if not exists (
-        select 1 from public.shipments s
-        where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id
-      ) then
-        raise exception 'לא ניתן לסיים: יש לקשר לפחות משלוח אחד למשימה';
-      end if;
-
-      select count(*)
-        into v_stop_count
-      from public.shipments s
-      join public.shipment_stops st
-        on st.fleet_id=s.fleet_id and st.shipment_id=s.id
-      where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id;
-
-      if v_stop_count=0 then
-        raise exception 'לא ניתן לסיים: למשלוחים המקושרים אין תחנות';
-      end if;
-      select count(distinct s.customer_id)
-        into v_customer_count
-      from public.shipments s
-      where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id and s.customer_id is not null;
-      if v_task_type='multi_stop_delivery' and v_customer_count<2 then
-        raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת משלוחים לשני לקוחות שונים לפחות';
-      end if;
-
-      if exists (
-        select 1
-        from public.shipments s
-        join public.shipment_stops st
-          on st.fleet_id=s.fleet_id and st.shipment_id=s.id
-        left join public.delivery_proofs dp
-          on dp.fleet_id=st.fleet_id and dp.shipment_id=st.shipment_id and dp.stop_id=st.id
-        left join public.delivery_notes dn
-          on dn.fleet_id=st.fleet_id and dn.shipment_id=st.shipment_id
-         and dn.stop_id=st.id and dn.proof_id=dp.id
-        where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id
-          and (
-            st.stop_type is distinct from 'delivery'
-            or st.status not in ('completed','partially_completed')
-            or dp.id is null
-            or dn.id is null
-            or s.customer_id is null
-            or s.status not in ('delivered','partially_delivered')
-            or s.assigned_driver_id is distinct from v_trip.driver_id
-            or s.assigned_vehicle_id is distinct from v_trip.vehicle_id
-          )
-      ) then
-        raise exception 'לא ניתן לסיים: חסרים אישורי מסירה או תעודות משלוח או התאמת שיבוץ באחת התחנות';
-      end if;
-    elsif v_task_type in ('branch_transfer','maintenance','inspection','vehicle_transfer','other') then
-      raise exception 'תהליך ההשלמה לסוג משימה זה עדיין אינו פעיל. הנסיעה נשארה פתוחה כדי למנוע סגירה ללא תיעוד.';
-    elsif v_task_type is distinct from 'general_transport' then
-      raise exception 'סוג המשימה אינו מוכר; לא ניתן לסיים נסיעה ללא תהליך מאומת';
-    end if;
-  end if;
-
-  update public.trips set status='completed',ended_at=pg_catalog.now(),updated_at=pg_catalog.now()
-  where id=p_trip_id and fleet_id=p_fleet_id;
-
-  if not exists(
-    select 1 from public.trips
-    where fleet_id=p_fleet_id and vehicle_id=v_trip.vehicle_id
-      and status='active' and id<>p_trip_id
-  ) then
-    update public.vehicles set status='available',updated_at=pg_catalog.now()
-    where id=v_trip.vehicle_id and fleet_id=p_fleet_id and status='on_trip';
-  end if;
-
-  if v_trip.daily_work_plan_id is not null then
-    update public.daily_work_plans set status='completed',updated_at=pg_catalog.now()
-    where id=v_trip.daily_work_plan_id and fleet_id=p_fleet_id and status='active';
-  end if;
-  if v_trip.task_id is not null then
-    update public.tasks set status='completed',updated_at=pg_catalog.now()
-    where id=v_trip.task_id and fleet_id=p_fleet_id;
-  end if;
-end;
 $function$;
 
 revoke all on function public.finish_trip(uuid,uuid) from public,anon;
