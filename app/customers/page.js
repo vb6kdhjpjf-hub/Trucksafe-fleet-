@@ -11,6 +11,17 @@ const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact
 const managerRoles = ["owner","fleet_manager","dispatcher"];
 const viewRoles = ["owner","fleet_manager","dispatcher"];
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,{pageSize=500,maxRows=10000,message="טעינת הרשומות נכשלה."}={}){
+  const rows=[];
+  for(let offset=0;offset<maxRows;offset+=pageSize){
+    const {data,error}=await buildQuery().range(offset,offset+pageSize-1);
+    if(error)throw error;
+    const page=data||[];
+    rows.push(...page);
+    if(page.length<pageSize)return rows;
+  }
+  throw new Error(message+" המאגר חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית.");
+}
 
 export default function CustomersPage(){
   const router = useRouter();
@@ -35,19 +46,21 @@ export default function CustomersPage(){
   const load = useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
     const requestGeneration=++loadGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-    const [customerResult,siteResult] = await withTimeout(Promise.all([
-      supabase.from("customers")
+    const [nextCustomers,nextSites] = await withTimeout(Promise.all([
+      loadAllRows(()=>supabase.from("customers")
         .select("id,display_name,customer_code,legal_name,contact_name,phone,email,notes,status,created_at")
-        .eq("fleet_id",fleetId).eq("status","active").order("display_name"),
-      supabase.from("customer_sites")
+        .eq("fleet_id",fleetId).eq("status","active").order("display_name").order("id"),{
+          message:"טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי."
+        }),
+      loadAllRows(()=>supabase.from("customer_sites")
         .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,is_active,created_at")
-        .eq("fleet_id",fleetId).eq("is_active",true).order("site_name")
+        .eq("fleet_id",fleetId).eq("is_active",true).order("site_name").order("id"),{
+          message:"טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי."
+        })
     ]),15000,"טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי.");
     if(!isCurrent())return;
-    if(customerResult.error || siteResult.error) throw new Error(customerResult.error?.message || siteResult.error?.message || "לא ניתן לטעון את מאגר הלקוחות");
-    const nextCustomers = customerResult.data || [];
     setCustomers(nextCustomers);
-    setSites(siteResult.data || []);
+    setSites(nextSites);
     setSelectedCustomerId(current=>nextCustomers.some(customer=>customer.id===current)?current:(nextCustomers[0]?.id||""));
   },[]);
 
