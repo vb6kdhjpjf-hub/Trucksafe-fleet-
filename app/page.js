@@ -25,6 +25,7 @@ export default function Home() {
   const [workspaceChecked,setWorkspaceChecked]=useState(false);
   const [workspaceError,setWorkspaceError]=useState("");
   const fleetLoadRef=useRef(0);
+  const liveLocationRequestRef=useRef(0);
   const authGenerationRef=useRef(0);
   const authUserIdRef=useRef(null);
   const [busy,setBusy]=useState(false);
@@ -241,19 +242,29 @@ export default function Home() {
 
   async function refreshLiveLocations() {
     if(!fleet?.id) return;
+    const requestId=++liveLocationRequestRef.current;
     const authGeneration=authGenerationRef.current;
     const currentFleetId=fleet.id;
-    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active");
-    if(error||authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId) return;
-    const points=await Promise.all((trips||[]).map(async trip=>{
-      const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-      if(locError||!loc) return null;
-      return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-    }));
-    if(authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId)return;
-    setLiveLocations(points.filter(Boolean));
+    const isCurrent=()=>requestId===liveLocationRequestRef.current&&authGeneration===authGenerationRef.current&&fleet?.id===currentFleetId;
+    try {
+      const {data:trips,error}=await withTimeout(
+        supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active"),
+        12000,
+        "טעינת הנסיעות הפעילות נמשכה זמן רב מדי."
+      );
+      if(!isCurrent())return;
+      if(error){setMessage("שגיאה בטעינת מיקומי נהגים: "+error.message);return;}
+      const points=await withTimeout(Promise.all((trips||[]).map(async trip=>{
+        const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
+        if(locError||!loc)return null;
+        return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
+      })),15000,"טעינת מיקומי הנהגים נמשכה זמן רב מדי.");
+      if(!isCurrent())return;
+      setLiveLocations(points.filter(Boolean));
+    } catch(error) {
+      if(isCurrent())setMessage(error?.message||"לא הצלחנו לרענן מיקומי נהגים.");
+    }
   }
-
   useEffect(()=>{
     if(!session||!fleet?.id) return;
     refreshLiveLocations();
@@ -273,6 +284,7 @@ export default function Home() {
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
       fleetLoadRef.current+=1;
+      liveLocationRequestRef.current+=1;
       setFleet(null);setWorkspaceChecked(false);setWorkspaceError("");
       setVehicles([]);setDrivers([]);setActiveTrips(0);setOpenIncidents(0);setIncidentAlerts([]);
       setActiveTasks(0);setMaintenanceAlerts([]);setLiveLocations([]);
@@ -371,7 +383,7 @@ export default function Home() {
         setLoading(false);
       }
     });
-    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;liveLocationRequestRef.current+=1;subscription.unsubscribe();};
   },[]);
 
   function resetCaptcha(){
