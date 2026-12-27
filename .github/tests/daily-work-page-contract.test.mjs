@@ -21,8 +21,8 @@ test("daily-work plan creation keeps a persistent idempotency key and has a boun
 });
 
 test("daily-work mutations have bounded server calls and truthful refresh feedback",()=>{
- for(const msg of ["שיוך תחנת המשלוח ארך יותר מדי","הסרת תחנת המשלוח ארכה יותר מדי","פתיחת נסיעת קו החלוקה ארכה יותר מדי","דילוג על התחנה ארך יותר מדי","הפעלת קו החלוקה ארכה יותר מדי","שמירת נתוני השקילה ארכה יותר מדי"])assert.ok(page.includes(msg),msg);
- assert.match(page,/תחנת הלקוח צורפה, אך הרשימה לא התרעננה/);
+ for(const msg of ["שיוך משלוחי הלקוחות שנבחרו ארך יותר מדי","שיוך קבוצת תחנות המשלוח ארך יותר מדי","הסרת תחנת המשלוח ארכה יותר מדי","פתיחת נסיעת קו החלוקה ארכה יותר מדי","דילוג על התחנה ארך יותר מדי","הפעלת קו החלוקה ארכה יותר מדי","שמירת נתוני השקילה ארכה יותר מדי"])assert.ok(page.includes(msg),msg);
+ assert.match(page,/השיוך נשמר, אך הרשימה לא התרעננה/);
  assert.match(page,/תחנת הלקוח הוסרה, אך הרשימה לא התרעננה/);
  assert.match(page,/נסיעת החלוקה נפתחה ונשמרה, אך הרשימה לא התרעננה/);
  assert.match(page,/התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה/);
