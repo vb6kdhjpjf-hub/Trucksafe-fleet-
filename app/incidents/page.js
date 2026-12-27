@@ -151,55 +151,100 @@ export default function IncidentsPage() {
   async function submitIncident(e) {
     e.preventDefault();
     if (!fleet || !session) return;
+    if(incidentSubmitInFlightRef.current)return;
     if (!form.description.trim()) { setMessage("יש לתאר את האירוע לפני השליחה."); return; }
     if (form.driver_id && !drivers.some(driver=>driver.id===form.driver_id)) { setMessage("הנהג שנבחר אינו שייך לצי הפעיל. רענן את הרשימה ובחר נהג תקין."); return; }
     if (form.vehicle_id && !vehicles.some(vehicle=>vehicle.id===form.vehicle_id)) { setMessage("הרכב שנבחר אינו שייך לצי הפעיל. רענן את הרשימה ובחר רכב תקין."); return; }
     if ((gps.latitude == null) !== (gps.longitude == null)) { setMessage("נתוני המיקום אינם מלאים. נסה לקלוט GPS מחדש או נקה את המיקום."); return; }
-    const actionAuthGeneration = authGenerationRef.current;
-    setBusy(true); setMessage("");
-    let photoPath = null;
-    try {
-      if (photoFile) {
-        if (!["image/jpeg","image/png","image/webp"].includes(photoFile.type) || !Number.isFinite(photoFile.size) || photoFile.size <= 0) { setMessage("אפשר להעלות תמונה תקינה מסוג JPG, PNG או WEBP בלבד."); return; }
-        if (photoFile.size > 5 * 1024 * 1024) { setMessage("גודל התמונה המרבי הוא 5MB."); return; }
-        const extension = photoFile.type === "image/png" ? "png" : photoFile.type === "image/webp" ? "webp" : "jpg";
-        photoPath = fleet.id+"/incidents/"+crypto.randomUUID()+"."+extension;
-        const {error:uploadError} = await supabase.storage.from("incident-photos").upload(photoPath,photoFile,{contentType:photoFile.type,upsert:false});
-        if (uploadError) { if (actionAuthGeneration === authGenerationRef.current) setMessage("העלאת התמונה נכשלה: "+uploadError.message); return; }
-        if (actionAuthGeneration !== authGenerationRef.current) return;
+    const actionAuthGeneration=authGenerationRef.current;
+    const requestingUserId=session.user.id;
+    const fleetId=fleet.id;
+    const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id;
+    incidentSubmitInFlightRef.current=true;
+    setBusy(true);setMessage("");
+    try{
+      if(photoFile&&(!["image/jpeg","image/png","image/webp"].includes(photoFile.type)||!Number.isFinite(photoFile.size)||photoFile.size<=0)){
+        setMessage("אפשר להעלות תמונה תקינה מסוג JPG, PNG או WEBP בלבד.");return;
       }
-      if (actionAuthGeneration !== authGenerationRef.current) return;
-      const payload = {
-        fleet_id:fleet.id, incident_type:form.incident_type, severity:form.severity,
-        description:form.description.trim(), location_text:form.location_text.trim()||null,
-        driver_id:form.driver_id||null, vehicle_id:form.vehicle_id||null,
-        latitude:gps.latitude, longitude:gps.longitude, photo_path:photoPath,
-        status:"open", reported_at:new Date().toISOString(), created_by:session.user.id
+      if(photoFile&&photoFile.size>5*1024*1024){setMessage("גודל התמונה המרבי הוא 5MB.");return;}
+      const photoHash=await fingerprintIncidentPhoto(photoFile);
+      if(!isCurrent())return;
+      const requestFingerprint=JSON.stringify({
+        incident_type:form.incident_type,severity:form.severity,description:form.description.trim(),
+        location_text:form.location_text.trim()||null,driver_id:form.driver_id||null,vehicle_id:form.vehicle_id||null,
+        latitude:gps.latitude,longitude:gps.longitude,photoHash
+      });
+      const storageKey="trucksafe:incident-create:"+fleetId+":"+requestingUserId;
+      let pending=incidentCreateRequestRef.current;
+      if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestFingerprint){
+        let stored=null;
+        try{
+          if(typeof window!=="undefined"){
+            const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");
+            if(parsed?.fingerprint===requestFingerprint&&typeof parsed.id==="string")stored=parsed;
+          }
+        }catch{}
+        if(pending?.photoPath&&pending.fingerprint!==requestFingerprint){
+          try{await withTimeout(supabase.storage.from("incident-photos").remove([pending.photoPath]),5000,"");}catch{}
+        }
+        const requestId=stored?.id||globalThis.crypto.randomUUID();
+        const extension=photoFile?(photoFile.type==="image/png"?"png":photoFile.type==="image/webp"?"webp":"jpg"):null;
+        pending={
+          fingerprint:requestFingerprint,id:requestId,reportedAt:stored?.reportedAt||new Date().toISOString(),
+          photoPath:photoFile?(stored?.photoPath||fleetId+"/incidents/"+requestId+"."+extension):null,
+          storageKey
+        };
+        incidentCreateRequestRef.current=pending;
+        try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(pending));}catch{}
+      }
+      const requestId=pending.id;
+      const photoPath=pending.photoPath;
+      if(photoFile&&photoPath){
+        const {error:uploadError}=await withTimeout(
+          supabase.storage.from("incident-photos").upload(photoPath,photoFile,{contentType:photoFile.type,upsert:false}),
+          30000,
+          "העלאת תמונת האירוע ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים."
+        );
+        const duplicateUpload=uploadError&&(uploadError.statusCode==="409"||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||""));
+        if(uploadError&&!duplicateUpload)throw uploadError;
+        if(!isCurrent())return;
+      }
+      const payload={
+        id:requestId,fleet_id:fleetId,incident_type:form.incident_type,severity:form.severity,
+        description:form.description.trim(),location_text:form.location_text.trim()||null,
+        driver_id:form.driver_id||null,vehicle_id:form.vehicle_id||null,
+        latitude:gps.latitude,longitude:gps.longitude,photo_path:photoPath,
+        status:"open",reported_at:pending.reportedAt,created_by:requestingUserId
       };
-      const {error} = await supabase.from("incidents").insert(payload);
-      if (actionAuthGeneration !== authGenerationRef.current) return;
-      if (error) {
-        if (photoPath) {
-          const {error:cleanupError} = await supabase.storage.from("incident-photos").remove([photoPath]);
-          setMessage("לא הצלחנו לדווח על האירוע: "+error.message+(cleanupError ? " בנוסף, מחיקת התמונה נכשלה: "+cleanupError.message : ""));
-          photoPath = null;
-        } else setMessage("לא הצלחנו לדווח על האירוע: "+error.message);
-        return;
+      const {error:insertError}=await withTimeout(
+        supabase.from("incidents").insert(payload),
+        15000,
+        "שמירת האירוע ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים."
+      );
+      if(!isCurrent())return;
+      if(insertError){
+        const {data:existing,error:lookupError}=await withTimeout(
+          supabase.from("incidents").select("id,fleet_id,created_by,photo_path").eq("fleet_id",fleetId).eq("id",requestId).maybeSingle(),
+          10000,
+          "אימות שמירת האירוע ארך יותר מדי. מפתח הבקשה נשמר לניסיון חוזר."
+        );
+        if(!isCurrent())return;
+        if(lookupError)throw new Error("לא ניתן לאמת אם האירוע נשמר: "+lookupError.message);
+        if(!existing||existing.created_by!==requestingUserId||existing.photo_path!==photoPath)throw insertError;
       }
-      photoPath = null;
-      setForm(emptyForm); setGps({latitude:null,longitude:null}); setPhotoFile(null); setShowForm(false);
-      await loadIncidents(fleet.id, actionAuthGeneration);
-      if (actionAuthGeneration === authGenerationRef.current) setMessage("האירוע דווח ונשמר במערכת.");
-    } catch (error) {
-      if (actionAuthGeneration !== authGenerationRef.current) return;
-      if (photoPath) {
-        const {error:cleanupError} = await supabase.storage.from("incident-photos").remove([photoPath]);
-        setMessage("דיווח האירוע נכשל: "+(error?.message||"שגיאה לא ידועה")+(cleanupError ? " בנוסף, מחיקת התמונה נכשלה: "+cleanupError.message : ""));
-      } else setMessage("דיווח האירוע נכשל: "+(error?.message||"שגיאה לא ידועה"));
-    } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
+      if(!isCurrent())return;
+      incidentCreateRequestRef.current=null;
+      try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+      setForm(emptyForm);setGps({latitude:null,longitude:null});setPhotoFile(null);setShowForm(false);
+      const refreshed=await loadIncidents(fleetId,actionAuthGeneration);
+      if(isCurrent())setMessage(refreshed?"האירוע דווח ונשמר במערכת.":"האירוע נשמר, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
+    }catch(error){
+      if(isCurrent())setMessage("דיווח האירוע לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; נסה שוב עם אותם פרטים.");
+    }finally{
+      incidentSubmitInFlightRef.current=false;
+      if(isCurrent())setBusy(false);
+    }
   }
-
-  const canResolveIncidents = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
 
   async function resolveIncident(incident) {
     if (!fleet || !["owner","fleet_manager","safety_manager"].includes(fleet.role)) {
