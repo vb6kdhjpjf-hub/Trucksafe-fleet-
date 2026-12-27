@@ -152,7 +152,7 @@ export default function TripCostsPage(){
      <td>{categories.find(c=>c[0]===entry.category)?.[1]||entry.category}</td><td>{entry.description}</td><td>{money(entry.amount)}</td>
      <td>{entry.allocation_status==="allocated"?"חולק":"ממתין לחלוקה"}</td>
      <td>{parts.length?parts.map(part=><div key={part.id}>{customerById.get(part.customer_id)||"לקוח"} · {money(part.amount)} · {part.allocation_method==="direct_to_shipment"?"שיוך ישיר · "+(shipmentById.get(part.shipment_id)?.delivery_reference||"משלוח"):km(part.allocated_distance_km)+" ק״מ"}</div>):"—"}</td>
-     <td>{entry.allocation_status==="unallocated"?(trip?.status==="completed"?<button className="secondary-btn" disabled={Boolean(allocating)} onClick={()=>allocate(entry)}>{allocating===entry.id?"מחשב...":"חלוקה לפי GPS"}</button>:<span>לאחר סיום הנסיעה</span>):<span>הושלם</span>}</td>
+     <td>{entry.allocation_status==="unallocated"?(trip?.status!=="completed"?<span>לאחר סיום הנסיעה</span>:trip?.shipments?.length>0?<button className="secondary-btn" disabled={Boolean(allocating)} onClick={()=>allocate(entry)}>{allocating===entry.id?"מחשב...":"חלוקה לפי GPS"}</button>:<span>אין משלוחים משויכים לנסיעה — לא ניתן לחלק ללקוחות</span>):<span>הושלם</span>}</td>
     </tr>;})}
     </tbody></table></div>}
   </section>
