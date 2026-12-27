@@ -27,7 +27,7 @@ export default function DriversPage() {
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
-  const saveInFlightRef = useRef(false), createRequestRef = useRef(null), statusInFlightRef = useRef(false), inviteInFlightRef = useRef(false), recoveryInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(null), createRequestRef = useRef(null), statusInFlightRef = useRef(null), inviteInFlightRef = useRef(null), recoveryInFlightRef = useRef(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
@@ -38,7 +38,7 @@ export default function DriversPage() {
       if (nextUserId && authUserIdRef.current && nextUserId !== authUserIdRef.current) {
         authGenerationRef.current += 1;
         setSession(null); setFleet(null); setDrivers([]);
-        setEditing(null); setShowForm(false); setForm(emptyForm); saveInFlightRef.current=false; createRequestRef.current=null; statusInFlightRef.current=false;inviteInFlightRef.current=false;recoveryInFlightRef.current=false; setMessage("");
+        setEditing(null); setShowForm(false); setForm(emptyForm); saveInFlightRef.current=null; createRequestRef.current=null; statusInFlightRef.current=null;inviteInFlightRef.current=null;recoveryInFlightRef.current=null; setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
         return;
@@ -48,7 +48,7 @@ export default function DriversPage() {
         authUserIdRef.current = null;
         authGenerationRef.current += 1;
         setSession(null); setFleet(null); setDrivers([]);
-        setEditing(null); setShowForm(false); setForm(emptyForm); setBusy(false); saveInFlightRef.current=false; createRequestRef.current=null; statusInFlightRef.current=false; setMessage("");
+        setEditing(null); setShowForm(false); setForm(emptyForm); setBusy(false); saveInFlightRef.current=null; createRequestRef.current=null; statusInFlightRef.current=null; setMessage("");
         router.replace("/");
       }
     });
@@ -112,7 +112,7 @@ export default function DriversPage() {
     if (!canManageDrivers) { setMessage("אין לך הרשאה לניהול נהגים."); return; }
     if (!fleet) return;
     if (!form.full_name.trim()) { setMessage("יש להזין שם מלא לנהג."); return; }
-    saveInFlightRef.current=true;setBusy(true); setMessage("");
+    const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true); setMessage("");
     try {
       const payload = {
         full_name: form.full_name.trim(), phone: form.phone.trim() || null,
@@ -150,7 +150,7 @@ export default function DriversPage() {
       }
     } catch (error) {
       if (isCurrentSession()) setMessage("שמירת הנהג נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { saveInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
+    } finally { saveInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function toggleStatus(driver) {
@@ -163,7 +163,7 @@ export default function DriversPage() {
     if (!canManageDrivers) { setMessage("אין לך הרשאה לניהול נהגים."); return; }
     if (!fleet || !driver?.id) return;
     const nextStatus = driver.status === "active" ? "off_duty" : "active";
-    statusInFlightRef.current=true;setBusy(true); setMessage("");
+    const statusLockToken={};statusInFlightRef.current=statusLockToken;setBusy(true); setMessage("");
     try {
       if (nextStatus === "off_duty") {
         const { data: reservedTrips, error: tripError } = await withTimeout(supabase.from("trips")
@@ -219,7 +219,7 @@ export default function DriversPage() {
       }
     } catch (error) {
       if (isCurrentSession()) setMessage("עדכון סטטוס הנהג נכשל: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { statusInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
+    } finally { statusInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverInvite(e) {
@@ -235,7 +235,7 @@ export default function DriversPage() {
       setMessage("יש להזין כתובת מייל תקינה.");
       return;
     }
-    inviteInFlightRef.current=true;setBusy(true); setMessage("");
+    const inviteLockToken={};inviteInFlightRef.current=inviteLockToken;setBusy(true); setMessage("");
     try {
       const { data, error } = await withTimeout(supabase.functions.invoke("invite-driver", {
         body: { driver_id: inviteTarget.id, email: normalizedEmail }
@@ -250,7 +250,7 @@ export default function DriversPage() {
       catch(refreshError){if(isCurrentSession())setMessage("ההזמנה נשלחה, אך רשימת הנהגים לא התרעננה. רענן את הרשימה.");}
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת ההזמנה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { inviteInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
+    } finally { inviteInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverRecovery(e) {
@@ -266,7 +266,7 @@ export default function DriversPage() {
       setMessage("יש להזין כתובת מייל תקינה.");
       return;
     }
-    recoveryInFlightRef.current=true;setBusy(true); setMessage("");
+    const recoveryLockToken={};recoveryInFlightRef.current=recoveryLockToken;setBusy(true); setMessage("");
     try {
       const redirectTo = typeof window!=="undefined" ? new URL("/?reset=1",window.location.origin).toString() : undefined;
       const { error } = await withTimeout(supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo }),20000,"שליחת קישור איפוס הסיסמה ארכה יותר מדי.");
@@ -279,7 +279,7 @@ export default function DriversPage() {
       setMessage("אם כתובת המייל משויכת לחשבון, נשלח אליה קישור מאובטח. יש לפתוח אותו בדפדפן שבו הנהג משתמש ולהגדיר סיסמה חדשה.");
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת הקישור נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { recoveryInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
+    } finally { recoveryInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   const today = getIsraelCalendarDate();
