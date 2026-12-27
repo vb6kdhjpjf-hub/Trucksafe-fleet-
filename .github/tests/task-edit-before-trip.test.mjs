@@ -48,3 +48,11 @@ test("a committed task save is not reported as failed when list refresh fails", 
   assert.match(page, /המשימה נשמרה, אך הרשימה לא התרעננה/);
   assert.match(page, /לפני ניסיון נוסף כדי למנוע יצירת משימה כפולה/);
 });
+
+test("task screen authentication and workspace reads have bounded waits", () => {
+  assert.match(page, /function withTimeout\(promise, timeoutMs, message\)/);
+  assert.match(page, /supabase\.auth\.getSession\(\), 10000/);
+  assert.match(page, /resolveFleetWorkspace\(supabase, user\.id\), 12000/);
+  assert.match(page, /טעינת נתוני המשימות ארכה יותר מדי/);
+  assert.match(page, /טעינת היסטוריית בדיקות הרכב ארכה יותר מדי/);
+});
