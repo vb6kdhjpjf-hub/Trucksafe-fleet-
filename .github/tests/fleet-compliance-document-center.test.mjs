@@ -153,6 +153,16 @@ test("safety managers can clean up only unreferenced failed compliance uploads",
  assert.match(cleanupMigration,/not exists\s*\(\s*select 1\s*from public\.fleet_compliance_documents/i);
 });
 
+test("compliance workspace paginates every fleet table and refuses silent truncation",()=>{
+ assert.match(docs,/async function fetchAllRows\(queryFactory,pageSize=500,maxRows=10000\)/);
+ assert.match(docs,/queryFactory\(\)\.range\(offset,Math\.min\(offset\+pageSize-1,maxRows-1\)\)/);
+ assert.match(docs,/queryFactory\(\)\.range\(maxRows,maxRows\)/);
+ assert.match(docs,/היקף הרשומות עבר את מגבלת הטעינה הבטוחה/);
+ assert.equal((docs.match(/fetchAllRows\(\(\)=>supabase\.from\(/g)||[]).length,5);
+ assert.match(docs,/\.order\("uploaded_at",\{ascending:false\}\)\.order\("id"\)/);
+ assert.match(docs,/30000,"טעינת נתוני הצי ארכה יותר מדי/);
+});
+
 test("document center bounds session, workspace and list loading time",()=>{
  assert.match(docs,/function withTimeout\(promise, ms, message\)/);
  assert.match(docs,/withTimeout\(Promise\.all\(\[/);
