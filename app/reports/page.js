@@ -26,7 +26,7 @@ export default function ReportsPage() {
   const [driverFilter, setDriverFilter] = useState("all");
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const [period, setPeriod] = useState("30");
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");\n  const [tripDataCapped,setTripDataCapped]=useState(false),[maintenanceDataCapped,setMaintenanceDataCapped]=useState(false),[incidentDataCapped,setIncidentDataCapped]=useState(false);
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const reportRequestGenerationRef = useRef(0);
@@ -42,15 +42,15 @@ export default function ReportsPage() {
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
       .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500),15000,"טעינת הנסיעות לדוחות ארכה יותר מדי.");
     if (!isCurrent()) return false;
-    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }
+    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }\n    if(!isCurrent())return false;setTripDataCapped((data||[]).length===500);
     const { data: maintenanceRows, error: maintenanceError } = await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500),15000,"טעינת הוצאות התחזוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }
+    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }\n    if(!isCurrent())return false;setMaintenanceDataCapped((maintenanceRows||[]).length===500);
     if (!isCurrent()) return;
     setMaintenance(maintenanceRows || []);
     const { data: incidentRows, error: incidentError } = await withTimeout(supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500),15000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }
+    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }\n    if(!isCurrent())return false;setIncidentDataCapped((incidentRows||[]).length===500);
     if (!isCurrent()) return;
     setIncidents(incidentRows || []);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
@@ -91,7 +91,7 @@ export default function ReportsPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       reportRequestGenerationRef.current += 1;
-      setFleetId(null); setFleetRole(""); setTrips([]); setMaintenance([]); setIncidents([]); setDrivers([]); setVehicles([]);
+      setFleetId(null); setFleetRole(""); setTrips([]); setMaintenance([]); setIncidents([]); setDrivers([]); setVehicles([]);setTripDataCapped(false);setMaintenanceDataCapped(false);setIncidentDataCapped(false);
       setDriverFilter("all"); setVehicleFilter("all"); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -220,7 +220,7 @@ export default function ReportsPage() {
       <div style={{ display: "flex", gap: 8 }}><button onClick={exportCsv} style={btn}><Download size={16}/> ייצוא לאקסל</button><button onClick={() => loadReport(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button><button onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button></div>
     </header>
     {error && <p style={{ background: "#fff0f0", padding: 12, borderRadius: 10 }}>{error}</p>}
-    {loading ? <p>טוען דוחות...</p> : <>
+    {(tripDataCapped||maintenanceDataCapped||incidentDataCapped)&&<div className="auth-message" role="status" style={{marginTop:12}}>אזהרה: הדוח עשוי להיות חלקי כי הגעת למגבלת הטעינה של 500 רשומות. {tripDataCapped?"נסיעות: 500. ":""}{maintenanceDataCapped?"טיפולים: 500. ":""}{incidentDataCapped?"אירועי בטיחות: 500. ":""}הייצוא כולל את הנתונים שנטענו בלבד ואינו דוח מלא לכל הצי.</div>}\n    {loading ? <p>טוען דוחות...</p> : <>
       <section style={{ ...panel, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         <label>תקופה <select value={period} onChange={e=>setPeriod(e.target.value)} style={field}><option value="7">7 ימים</option><option value="30">30 ימים</option><option value="90">90 ימים</option><option value="365">שנה</option></select></label>
         <label>נהג <select value={driverFilter} onChange={e=>setDriverFilter(e.target.value)} style={field}><option value="all">כל הנהגים</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.full_name}</option>)}</select></label>
