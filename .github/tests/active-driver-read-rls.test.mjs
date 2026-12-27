@@ -31,21 +31,21 @@ test("all assigned-data driver read policies require an active assigned driver",
     const start = match.index;
     const next = migration.indexOf("drop policy if exists", start);
     const block = migration.slice(start, next < 0 ? migration.length : next);
-    assert.match(block, /private\\.is_active_assigned_fleet_driver\\s*\\(/i, policy + " must check active driver membership");
-    assert.match(block, /private\\.has_fleet_role\\s*\\(/i, policy + " must preserve authorized manager access");
+    assert.match(block, /private\.is_active_assigned_fleet_driver\s*\(/i, policy + " must check active driver membership");
+    assert.match(block, /private\.has_fleet_role\s*\(/i, policy + " must preserve authorized manager access");
   }
 });
 
 test("the migration covers all 14 driver-scoped read policies without weakening the active-driver helper", () => {
-  const created = [...migration.matchAll(/create\\s+policy\\s+([a-z0-9_]+)/gi)].map(match => match[1]);
+  const created = [...migration.matchAll(/create\s+policy\s+([a-z0-9_]+)/gi)].map(match => match[1]);
   assert.deepEqual([...created].sort(), [...protectedPolicies].sort());
-  assert.doesNotMatch(migration, /set\\s+row_security\\s*=\\s*off/i);
-  assert.doesNotMatch(migration, /grant\\s+execute\\s+on\\s+function/i);
+  assert.doesNotMatch(migration, /set\s+row_security\s*=\s*off/i);
+  assert.doesNotMatch(migration, /grant\s+execute\s+on\s+function/i);
 });
 
 test("incident history is not readable by a deactivated driver solely because they created the incident", () => {
   const start = migration.indexOf("create policy incidents_select_member");
   const next = migration.indexOf("drop policy if exists inspections_select_member", start);
   const block = migration.slice(start, next);
-  assert.match(block, /private\\.is_active_assigned_fleet_driver\\s*\\([\\s\\S]*?incidents\\.created_by/i);
+  assert.match(block, /private\.is_active_assigned_fleet_driver\s*\([\s\S]*?incidents\.created_by/i);
 });
