@@ -101,6 +101,11 @@ The driver workflow uses browser `navigator.geolocation.watchPosition` and write
 ### P1 — Trailer records are not yet used to calculate a safe truck-and-trailer route
 The compliance stack captures trailer dimensions, weights, axle count, legal dates and verified documents. The trip-start database gate checks the assigned trailer count and required evidence. However, the route profile helper intentionally returns no route profile whenever `trailer_count > 0`; the route API does not yet build a combined tractor/trailer geometry and weight profile from the `trailers` table. This is fail-closed and avoids sending a tractor-only profile, but means trailer route planning is not available yet.
 
+### P1 — Special-equipment evidence needed bounded upload/review and save-state handling
+The special-equipment profile correctly separates travel dimensions from working dimensions, requires manufacturer charts for crane/platform/pump profiles, blocks demo vehicles, and keeps unreviewed equipment out of safe routing. The page previously had unbounded auth/workspace/data/signed-URL calls and could report a committed upsert as failed if the follow-up refresh failed. The current branch adds bounded waits, duplicate action guards, upload/review timeouts and explicit saved-but-refresh-failed feedback.
+
+**Remaining:** evidence content-signature validation is still client-side and therefore bypassable; upload intent/actual MIME scanning must be server-side before enterprise use. Verify that every private storage delete policy protects both lifting-chart and operating-manual references, not only vehicle-registration documents.
+
 ### P1 — Driver management needed retry protection and Preview-safe recovery URLs
 The driver page previously had unbounded session/workspace/list requests and direct create/update calls without a stable client ID. A lost create response could create a second driver; a successful save followed by a failed refresh could be shown as a failed save. Recovery emails also used a hardcoded Vercel hostname, which could send a Preview tester to the wrong environment. The current branch adds bounded waits, stable UUID retry verification, a save lock, bounded off-duty eligibility checks, and uses the current app origin for recovery redirects.
 
