@@ -107,7 +107,12 @@ export default function WorkOrdersPage(){
     })();
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
       if(!session){authUserIdRef.current=null;setFleet(null);setOrders([]);setLines([]);setAllocations([]);router.replace("/");return;}
-      if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){authUserIdRef.current=session.user.id;setFleet(null);setOrders([]);setLines([]);setAllocations([]);router.replace("/");}
+      if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
+        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
+        setForm(emptyForm);setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
+        setSaving(false);setMessage("");setError("");
+        if(typeof window!=="undefined")window.location.replace("/");
+      }
     });
     return ()=>{alive=false;subscription.unsubscribe();};
   },[router,load]);
