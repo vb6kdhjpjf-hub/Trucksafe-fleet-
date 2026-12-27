@@ -39,6 +39,7 @@ export default function TasksPage() {
   const locationWriteInFlightRef = useRef(false);
   const trackingGenerationRef = useRef(0);
   const authGenerationRef = useRef(0);
+  const saveTaskInFlightRef = useRef(false);
   const authUserIdRef = useRef(null);
 
   function isCurrentAuthSession(generation = authGenerationRef.current, userId = authUserIdRef.current) {
@@ -66,7 +67,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); saveTaskInFlightRef.current = false;
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -220,7 +221,7 @@ export default function TasksPage() {
     e.preventDefault();
     const generation = authGenerationRef.current;
     const requestingUserId = authUserIdRef.current;
-    if (!isCurrentAuthSession(generation, requestingUserId)) return;
+    if (!isCurrentAuthSession(generation, requestingUserId) || saveTaskInFlightRef.current) return;
     if (!fleet || !form.title.trim()) return;
     if (!canManageTasks) { setMessage("אין לך הרשאה לניהול משימות."); return; }
     if (form.assigned_driver_id) {
@@ -241,6 +242,7 @@ export default function TasksPage() {
         return;
       }
     }
+    saveTaskInFlightRef.current = true;
     setBusy(true); setMessage("");
     try {
       const payload = {
@@ -289,19 +291,28 @@ export default function TasksPage() {
         if (error) { setMessage("לא הצלחנו לעדכן את המשימה: " + error.message); return; }
         if (!updatedTask) { setMessage("המשימה השתנתה או התחילה בינתיים. לא נשמרו שינויים; רענן את הרשימה."); return; }
         setForm(emptyForm); setShowForm(false); setEditingTaskId(null);
-        await loadWorkspace(session.user, generation);
-        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("השינויים במשימה נשמרו בהצלחה.");
+        try {
+          await loadWorkspace(session.user, generation);
+          if (isCurrentAuthSession(generation, requestingUserId)) setMessage("השינויים במשימה נשמרו בהצלחה.");
+        } catch (refreshError) {
+          if (isCurrentAuthSession(generation, requestingUserId)) setMessage("השינויים במשימה נשמרו, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");
+        }
       } else {
         const { error } = await supabase.from("tasks").insert(payload);
         if (!isCurrentAuthSession(generation, requestingUserId)) return;
         if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
         setForm(emptyForm); setShowForm(false);
-        await loadWorkspace(session.user, generation);
-        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+        try {
+          await loadWorkspace(session.user, generation);
+          if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+        } catch (refreshError) {
+          if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון לפני ניסיון נוסף כדי למנוע יצירת משימה כפולה.");
+        }
       }
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
+      saveTaskInFlightRef.current = false;
       if (isCurrentAuthSession(generation, requestingUserId)) setBusy(false);
     }
   }
