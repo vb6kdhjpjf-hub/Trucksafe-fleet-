@@ -270,14 +270,14 @@ export default function TasksPage() {
     setBusy(true); setMessage("");
     try {
       if (status === "cancelled") {
-        const { data: activeTrip, error: activeTripError } = await supabase
-          .from("trips").select("id").eq("task_id", task.id).in("status", ["planned", "active"]).limit(1).maybeSingle();
+        const { data: activeTrip, error: activeTripError } = await withTimeout(supabase
+          .from("trips").select("id").eq("task_id", task.id).in("status", ["planned", "active"]).limit(1).maybeSingle(),10000,"בדיקת נסיעה פעילה ארכה יותר מדי.");
         if (!isCurrentAuthSession(generation, requestingUserId)) return;
         if (activeTripError) { setMessage("לא ניתן לאמת אם קיימת נסיעה פעילה. נסה שוב לפני ביטול המשימה."); return; }
         if (activeTrip) { setMessage("לא ניתן לבטל משימה בזמן שהנסיעה שלה מתוכננת או פעילה. יש לבטל או לסיים את הנסיעה תחילה."); return; }
       }
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
-      const { error } = await supabase.from("tasks").update({ status }).eq("id", task.id).eq("fleet_id", fleet.id);
+      const { error } = await withTimeout(supabase.from("tasks").update({ status }).eq("id", task.id).eq("fleet_id", fleet.id),12000,"עדכון סטטוס המשימה ארך יותר מדי.");
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא הצלחנו לעדכן סטטוס: " + error.message); return; }
       await loadWorkspace(session.user, generation);
@@ -304,16 +304,16 @@ export default function TasksPage() {
     if (!result.valid) { setMessage(result.message); return; }
     setBusy(true); setMessage("");
     try {
-      const { data: startedTripId, error } = await supabase.rpc("start_trip_with_inspection", {
+      const { data: startedTripId, error } = await withTimeout(supabase.rpc("start_trip_with_inspection", {
         p_fleet_id: fleet.id, p_task_id: task.id, p_driver_id: task.assigned_driver_id,
         p_vehicle_id: task.assigned_vehicle_id, p_origin_address: task.pickup_address,
         p_destination_address: task.delivery_address, p_checklist: result.checklist
-      });
+      }),15000,"פתיחת הנסיעה ארכה יותר מדי. בדוק את היסטוריית הנסיעות לפני ניסיון נוסף.");
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא ניתן לפתוח נסיעה או לשמור בדיקת רכב: " + error.message); return; }
       setPreTripTask(null);
       setPreTripDefectDetails("");
-      await loadWorkspace(session.user, generation);
+      try{await loadWorkspace(session.user, generation);}catch(refreshError){if(isCurrentAuthSession(generation,requestingUserId)){setMessage("הבדיקה ופתיחת הנסיעה נשמרו, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");return;}}
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (!startedTripId) {
         setMessage(result.hasDefects
@@ -337,10 +337,10 @@ export default function TasksPage() {
     if (!fleet || !session?.user || !trip?.id) return;
     setBusy(true); setMessage("");
     try {
-      const { error } = await supabase.rpc("finish_trip", {
+      const { error } = await withTimeout(supabase.rpc("finish_trip", {
         p_fleet_id: fleet.id,
         p_trip_id: trip.id
-      });
+      }),15000,"סיום הנסיעה ארך יותר מדי. בדוק את היסטוריית הנסיעות לפני ניסיון נוסף.");
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא הצלחנו לסיים נסיעה: " + error.message); return; }
       if (trackingTripId === trip.id) {
@@ -349,8 +349,8 @@ export default function TasksPage() {
         watchIdRef.current = null;
         setTrackingTripId(null);
       }
-      await loadWorkspace(session.user, generation);
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage(trip.daily_work_plan_id ? "נסיעת החלוקה הסתיימה וקו החלוקה נסגר. סטטוס הרכב עודכן." : "הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.");
+      try{await loadWorkspace(session.user, generation);if(isCurrentAuthSession(generation, requestingUserId))setMessage(trip.daily_work_plan_id ? "נסיעת החלוקה הסתיימה וקו החלוקה נסגר. סטטוס הרכב עודכן." : "הנסיעה והמשימה הסתיימו וסטטוס הרכב עודכן.");}
+      catch(refreshError){if(isCurrentAuthSession(generation, requestingUserId))setMessage("הנסיעה הסתיימה ונשמרה, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");}
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("אירעה שגיאה בסיום הנסיעה: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
@@ -388,7 +388,7 @@ export default function TasksPage() {
       locationWriteInFlightRef.current = true;
       lastLocationWriteRef.current = now;
       try {
-        const { error } = await supabase.from("trip_locations").insert({
+        const { error } = await withTimeout(supabase.from("trip_locations").insert({
           trip_id: trip.id, driver_id: trip.driver_id, latitude, longitude,
           speed_kmh: speed == null || !Number.isFinite(speed) || speed < 0 ? null : Math.round(speed * 3.6 * 10) / 10,
           heading_degrees: heading == null || !Number.isFinite(heading) || heading < 0 || heading > 360 ? null : heading
