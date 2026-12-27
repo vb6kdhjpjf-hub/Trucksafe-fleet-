@@ -352,6 +352,12 @@ export default function TripHistoryPage() {
 
   const canViewFinancials = ["owner","fleet_manager"].includes(fleetRole);
   const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
+  const elapsedDuration = (start,end) => {
+    const startMs=Date.parse(start),endMs=Date.parse(end);
+    if(!Number.isFinite(startMs)||!Number.isFinite(endMs)||endMs<startMs)return "נתוני זמן לא תקינים";
+    const minutes=Math.round((endMs-startMs)/60000);
+    return `${Math.floor(minutes/60)} שעות ו־${minutes%60} דקות`;
+  };
   return <main className="trip-history-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>היסטוריית נסיעות מלאה בטעינה מדורגת · עד 100 נסיעות בכל טעינה</p></div>
@@ -386,7 +392,7 @@ export default function TripHistoryPage() {
               <h3>סיכום נסיעה</h3>
               <div style={detailGrid}>
                 <div><b>נהג</b><div>{trip.driverName}</div></div><div><b>רכב</b><div>{trip.vehicleName}</div></div>
-                <div><b>תחילת נסיעה</b><div>{date(trip.started_at)}</div></div><div><b>סיום נסיעה</b><div>{date(trip.ended_at)}</div></div>
+                <div><b>תחילת נסיעה</b><div>{date(trip.started_at)}</div></div><div><b>סיום נסיעה</b><div>{date(trip.ended_at)}</div></div><div><b>משך נסיעה</b><div>{trip.ended_at?elapsedDuration(trip.started_at,trip.ended_at):"נסיעה פעילה"}</div></div>
                 <div><b>מוצא</b><div>{trip.origin_address||"—"}</div></div><div><b>יעד</b><div>{trip.destination_address||"—"}</div></div>
                 <div><b>סטטוס</b><div>{trip.status}</div></div><div><b>נקודות GPS</b><div>{Object.prototype.hasOwnProperty.call(pointsByTrip,trip.id)?pointsByTrip[trip.id].length:"לא נטענו עדיין"}</div></div>
                 <div><b>קואורדינטות התחלה</b><div>{trip.start_lat!=null&&trip.start_lng!=null&&Number.isFinite(Number(trip.start_lat))&&Number.isFinite(Number(trip.start_lng))&&Number(trip.start_lat)>=-90&&Number(trip.start_lat)<=90&&Number(trip.start_lng)>=-180&&Number(trip.start_lng)<=180?<a href={"https://www.google.com/maps?q="+trip.start_lat+","+trip.start_lng} target="_blank" rel="noreferrer">פתח מפה</a>:"לא נשמרו"}</div></div>
