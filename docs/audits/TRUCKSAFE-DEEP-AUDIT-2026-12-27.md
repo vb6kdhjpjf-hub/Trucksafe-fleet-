@@ -5,7 +5,8 @@
 This is a living audit, not a declaration that the product is production-ready. The current review is against the review/Preview code line `fix/mobile-nav-overflow-2026-12-24` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
 
 Evidence gathered so far:
-- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migrations, and 125 existing test files before this audit's three new contract tests.
+- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migration files, and 125 existing test files before this audit's three new contract tests.
+- Supabase Test migration history: 136 applied versions. Compared by exact version ID with the 121 files in the reviewed branch, only 41 versions match; 95 applied IDs are absent from the branch and 80 branch migration files are not recorded as applied in Test. This is a confirmed migration-history divergence, not yet a confirmed object-by-object schema diff.
 - Supabase Test: 59 public tables; all 59 have RLS enabled.
 - The four RLS-enabled tables with no policies are internal staging/idempotency/request-binding tables. Direct anon/authenticated SELECT and INSERT grants were checked and are absent for the three public request/staging tables.
 - Security advisor: leaked-password protection is disabled.
@@ -14,6 +15,11 @@ Evidence gathered so far:
 - The current UI inventory includes fleet dashboard, drivers, tasks/trips, history, live map, daily report/work plans, shipments/delivery proofs, customers, pricing, work orders, trip costs, fuel, maintenance, incidents, vehicle usage, special equipment and import preview.
 
 ## Findings and work started
+
+### P0 — Supabase Test migration history diverges from the reviewed branch
+**Confirmed release blocker.** The reviewed branch contains 121 migration files, while Supabase Test records 136 applied versions. Only 41 version IDs match; 95 Test-applied versions have no matching file in the branch and 80 branch files are not recorded as applied in Test. The project may contain equivalent changes under different historical migration IDs, but that has not been proven.
+
+**Required action:** freeze migration execution; reconstruct the complete applied migration lineage from the source branches/backups; compare actual Test schema objects, constraints, policies, functions, triggers, storage policies and grants against the reviewed branch; produce a reconciled baseline and a forward-only migration plan. Do not reset the Test database, delete migration history, mark migrations as applied, or replay the 80 files blindly. Production must remain untouched.
 
 ### P0 — Trip history did not open a trip dossier
 **Confirmed defect.** A history row was a static article; only the GPS button had an action. The page did not load the trip's linked shipment, proof, delivery-note, cost, inspection or incident record.
