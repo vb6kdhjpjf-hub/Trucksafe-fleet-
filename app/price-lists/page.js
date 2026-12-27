@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback,useEffect,useState } from "react";
+import { useCallback,useEffect,useRef,useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase,isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
@@ -29,19 +29,25 @@ export default function PriceListsPage(){
  const [saving,setSaving]=useState(false);
  const [message,setMessage]=useState("");
  const [error,setError]=useState("");
+ const authUserIdRef=useRef(null);
+ const authGenerationRef=useRef(0);
  const canManage=["owner","fleet_manager"].includes(fleet?.role);
  const selectedList=lists.find(x=>x.id===selectedListId)||lists[0]||null;
 
- const load=useCallback(async(fleetId)=>{
+ const load=useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
+  const userId=authUserIdRef.current;
+  const isCurrent=()=>authGeneration===authGenerationRef.current&&userId===authUserIdRef.current;
   const [c,i,l]=await Promise.all([
    supabase.from("customers").select("id,display_name,default_price_list_id").eq("fleet_id",fleetId).eq("status","active").order("display_name"),
    supabase.from("commercial_items").select("id,item_code,description,unit,status").eq("fleet_id",fleetId).order("description"),
    supabase.from("price_lists").select("id,name,list_kind,customer_id,currency,is_default,status,customers(display_name)").eq("fleet_id",fleetId).order("created_at",{ascending:false})
   ]);
+  if(!isCurrent())return;
   if(c.error||i.error||l.error)throw new Error(c.error?.message||i.error?.message||l.error?.message||"טעינת מחירונים נכשלה");
   const nextLists=l.data||[];
   const listIds=nextLists.map(x=>x.id);
   const e=listIds.length?await supabase.from("price_list_items").select("id,price_list_id,commercial_item_id,unit_price,vat_rate_bps,price_includes_vat,status,valid_from,valid_to,commercial_items(item_code,description,unit)").eq("fleet_id",fleetId).in("price_list_id",listIds).order("created_at",{ascending:false}):{data:[],error:null};
+  if(!isCurrent())return;
   if(e.error)throw e.error;
   setCustomers(c.data||[]);setItems(i.data||[]);setLists(nextLists);setEntries(e.data||[]);
   setSelectedListId(current=>nextLists.some(x=>x.id===current)?current:(nextLists[0]?.id||""));
@@ -49,22 +55,42 @@ export default function PriceListsPage(){
 
  useEffect(()=>{
   let alive=true;
+  const clearPrivateState=()=>{
+   authGenerationRef.current+=1;
+   setFleet(null);setCustomers([]);setItems([]);setLists([]);setEntries([]);
+   setSelectedListId("");setItemForm(emptyItem);setListForm(emptyList);setPriceForm(emptyPrice);
+   setAssignForm({customer_id:"",price_list_id:""});setSaving(false);setMessage("");setError("");
+  };
+  const initialAuthGeneration=authGenerationRef.current;
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
+   const nextUserId=session?.user?.id||null;
+   if(nextUserId&&authUserIdRef.current&&nextUserId!==authUserIdRef.current){
+    clearPrivateState();authUserIdRef.current=nextUserId;
+    if(typeof window!=="undefined")window.location.reload();
+    return;
+   }
+   if(nextUserId)authUserIdRef.current=nextUserId;
+   if(!session){
+    authUserIdRef.current=null;clearPrivateState();router.replace("/");
+   }
+  });
   (async()=>{
    try{
     if(!isSupabaseConfigured)throw new Error("חיבור Supabase אינו מוגדר");
     const {data:{session},error:authError}=await supabase.auth.getSession();
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(authError||!session){router.replace("/");return;}
+    authUserIdRef.current=session.user.id;
     const {data,error:workspaceError}=await resolveFleetWorkspace(supabase,session.user.id);
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(workspaceError)throw new Error(workspaceError.message||"לא ניתן לאמת את סביבת הצי");
-    if(!alive)return;
     setFleet(data.fleet);
     if(!roles.includes(data.fleet.role)){setError("אין הרשאה לצפות במחירוני הצי.");setLoading(false);return;}
-    await load(data.fleet.id);
-    if(alive)setLoading(false);
-   }catch(e){if(alive){setError("טעינת המחירונים נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
+    await load(data.fleet.id,initialAuthGeneration);
+    if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
+   }catch(e){if(alive&&initialAuthGeneration===authGenerationRef.current){setError("טעינת המחירונים נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
   })();
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{if(!session){setFleet(null);router.replace("/");}});
-  return ()=>{alive=false;subscription.unsubscribe();};
+  return ()=>{alive=false;authGenerationRef.current+=1;subscription.unsubscribe();};
  },[router,load]);
 
  async function refresh(){
@@ -72,13 +98,18 @@ export default function PriceListsPage(){
   try{await load(fleet.id);setMessage("הנתונים עודכנו.");}catch(e){setError("רענון נכשל: "+(e?.message||"שגיאה"));}
  }
  async function run(label,fn){
-  if(!fleet||saving)return;setSaving(true);setError("");setMessage("");
+  if(!fleet||saving||!authUserIdRef.current)return;
+  const actionGeneration=authGenerationRef.current;
+  const actionUserId=authUserIdRef.current;
+  const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
+  setSaving(true);setError("");setMessage("");
   try{
    await fn();
-   try{await load(fleet.id);setMessage(label);}
-   catch(refreshError){setError("הפעולה נשמרה בהצלחה, אך רענון הנתונים נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
-  }catch(e){setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
-  finally{setSaving(false);}
+   if(!isCurrent())return;
+   try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage(label);}
+   catch(refreshError){if(isCurrent())setError("הפעולה נשמרה בהצלחה, אך רענון הנתונים נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
+  }catch(e){if(isCurrent())setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
+  finally{if(isCurrent())setSaving(false);}
  }
  async function createItem(e){
   e.preventDefault();if(!canManage)return;

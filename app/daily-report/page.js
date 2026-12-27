@@ -8,6 +8,8 @@ import { getIsraelCalendarDayRange } from "../../lib/israel-date.mjs";
 import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, RefreshCw, FileDown, Truck, AlertTriangle, Wrench, Clock3 } from "lucide-react";
 
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+
 function localDayRange() {
   const range = getIsraelCalendarDayRange();
   return { start: range.start, end: range.end, label: new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem" }).format(new Date(range.start)) };
@@ -30,15 +32,17 @@ export default function DailyReportPage() {
     const requestGeneration = ++reportRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current;
     const range = localDayRange(); setDay(range.label); setError("");
-    const [t, i, m] = await Promise.all([
+    try{
+    const [t, i, m] = await withTimeout(Promise.all([
       supabase.from("trips").select("id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", fleetId).gte("started_at", range.start).lt("started_at", range.end).order("started_at", { ascending: false }),
       supabase.from("incidents").select("id,severity,incident_type,description,status,reported_at").eq("fleet_id", fleetId).gte("reported_at", range.start).lt("reported_at", range.end).order("reported_at", { ascending: false }),
       supabase.from("maintenance_records").select("id,maintenance_type,description,cost,status,completed_at,scheduled_at").eq("fleet_id", fleetId).gte("created_at", range.start).lt("created_at", range.end).order("created_at", { ascending: false })
-    ]);
-    if (!isCurrent()) return;
+    ]),15000,"טעינת הדוח היומי ארכה יותר מדי.");
+    if (!isCurrent()) return false;
     const errors = [t.error, i.error, m.error].filter(Boolean);
     if (errors.length) setError("חלק מהנתונים לא נטענו: " + errors.map(x => x.message).join(" · "));
-    setTrips(t.data || []); setIncidents(i.data || []); setMaintenance(m.data || []);
+    setTrips(t.data || []); setIncidents(i.data || []); setMaintenance(m.data || []);return errors.length===0;
+    }catch(error){if(isCurrent())setError("טעינת הדוח היומי נכשלה: "+(error?.message||"שגיאה"));return false;}
   }, []);
 
   useEffect(() => {
@@ -62,11 +66,11 @@ export default function DailyReportPage() {
         authUserIdRef.current = null; clearPrivateState(); router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({ data, error: authError }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error: authError }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (authError || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");

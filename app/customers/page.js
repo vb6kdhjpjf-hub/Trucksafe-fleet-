@@ -10,6 +10,7 @@ const emptyCustomer = () => ({display_name:"",customer_code:"",legal_name:"",con
 const emptySite = () => ({site_name:"",address:"",city:"",postal_code:"",contact_name:"",contact_phone:"",delivery_instructions:""});
 const managerRoles = ["owner","fleet_manager","dispatcher"];
 const viewRoles = ["owner","fleet_manager","dispatcher"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function CustomersPage(){
   const router = useRouter();
@@ -25,19 +26,24 @@ export default function CustomersPage(){
   const [saving,setSaving] = useState(false);
   const [message,setMessage] = useState("");
   const authUserIdRef = useRef(null);
+  const authGenerationRef = useRef(0), loadGenerationRef = useRef(0), savingRef = useRef(false);
+  const customerRequestRef = useRef(null), siteRequestRef = useRef(null);
   const canManage = managerRoles.includes(fleet?.role);
   const canView = viewRoles.includes(fleet?.role);
   const selectedCustomer = customers.find(customer=>customer.id===selectedCustomerId) || null;
 
-  const load = useCallback(async(fleetId)=>{
-    const [customerResult,siteResult] = await Promise.all([
+  const load = useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
+    const requestGeneration=++loadGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
+    const [customerResult,siteResult] = await withTimeout(Promise.all([
       supabase.from("customers")
         .select("id,display_name,customer_code,legal_name,contact_name,phone,email,notes,status,created_at")
         .eq("fleet_id",fleetId).eq("status","active").order("display_name"),
       supabase.from("customer_sites")
         .select("id,customer_id,site_name,address,city,postal_code,contact_name,contact_phone,delivery_instructions,is_active,created_at")
         .eq("fleet_id",fleetId).eq("is_active",true).order("site_name")
-    ]);
+    ]),15000,"טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי.");
+    if(!isCurrent())return;
     if(customerResult.error || siteResult.error) throw new Error(customerResult.error?.message || siteResult.error?.message || "לא ניתן לטעון את מאגר הלקוחות");
     const nextCustomers = customerResult.data || [];
     setCustomers(nextCustomers);
@@ -47,52 +53,64 @@ export default function CustomersPage(){
 
   useEffect(()=>{
     let alive=true;
+    const clearPrivateState=()=>{
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;
+      setFleet(null);setCustomers([]);setSites([]);setCustomerForm(emptyCustomer());setSiteForm(emptySite());
+      setSelectedCustomerId("");setShowCustomerForm(false);setShowSiteForm(false);setSaving(false);savingRef.current=false;customerRequestRef.current=null;siteRequestRef.current=null;setMessage("");setLoading(true);
+    };
+    const initialAuthGeneration=authGenerationRef.current;
     (async()=>{
       try{
         if(!isSupabaseConfigured) throw new Error("חיבור Supabase לא מוגדר.");
-        const {data:{session},error:sessionError}=await supabase.auth.getSession();
+        const {data:{session},error:sessionError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(sessionError || !session){router.replace("/");return;}
         authUserIdRef.current=session.user.id;
-        const {data,error}=await resolveFleetWorkspace(supabase,session.user.id);
+        const {data,error}=await withTimeout(resolveFleetWorkspace(supabase,session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(error) throw new Error(error.message || error.code || "לא ניתן לאמת את סביבת הצי.");
-        if(!alive)return;
         setFleet(data.fleet);
         if(!viewRoles.includes(data.fleet.role)){
           setMessage("הגישה למאגר הלקוחות מוגבלת לבעלים, מנהל צי ומפעיל.");
           setLoading(false);
           return;
         }
-        await load(data.fleet.id);
-        if(alive)setLoading(false);
+        await load(data.fleet.id,initialAuthGeneration);
+        if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
       }catch(error){
-        if(alive){setMessage("טעינת מאגר הלקוחות נכשלה: "+(error?.message||"שגיאה"));setLoading(false);}
+        if(alive&&initialAuthGeneration===authGenerationRef.current){setMessage("טעינת מאגר הלקוחות נכשלה: "+(error?.message||"שגיאה"));setLoading(false);}
       }
     })();
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
       if(!session){
-        authUserIdRef.current=null;setFleet(null);setCustomers([]);setSites([]);router.replace("/");
+        authUserIdRef.current=null;clearPrivateState();router.replace("/");
         return;
       }
       if(authUserIdRef.current && session.user.id!==authUserIdRef.current){
-        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setSites([]);router.replace("/");
-      }
+        clearPrivateState();authUserIdRef.current=session.user.id;
+        if(typeof window!=="undefined")window.location.replace("/");
+      }else if(session.user.id)authUserIdRef.current=session.user.id;
     });
-    return ()=>{alive=false;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
   },[router,load]);
 
   async function refresh(){
     if(!fleet)return;
-    try{await load(fleet.id);setMessage("מאגר הלקוחות עודכן.");}
-    catch(error){setMessage("רענון נכשל: "+(error?.message||"שגיאה"));}
+    const generation=authGenerationRef.current,userId=authUserIdRef.current;
+    const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;
+    try{await load(fleet.id,generation);if(isCurrent())setMessage("מאגר הלקוחות עודכן.");}
+    catch(error){if(isCurrent())setMessage("רענון נכשל: "+(error?.message||"שגיאה"));}
   }
 
   async function createCustomer(event){
     event.preventDefault();
-    if(!fleet || !canManage || saving)return;
+    if(!fleet || !canManage || saving || savingRef.current)return;
     if(!customerForm.display_name.trim()){setMessage("יש להזין שם לקוח.");return;}
-    setSaving(true);setMessage("");
+    const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;
+    const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
+    savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {data,error}=await supabase.rpc("create_customer",{
+      const payload={
         p_fleet_id:fleet.id,
         p_display_name:customerForm.display_name.trim(),
         p_customer_code:customerForm.customer_code.trim()||null,
@@ -101,35 +119,55 @@ export default function CustomersPage(){
         p_phone:customerForm.phone.trim()||null,
         p_email:customerForm.email.trim().toLowerCase()||null,
         p_notes:customerForm.notes.trim()||null
-      });
+      };
+      const requestPayload=JSON.stringify(payload);
+      if(!customerRequestRef.current||customerRequestRef.current.payload!==requestPayload)customerRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
+      const {data,error}=await withTimeout(supabase.rpc("create_customer_idempotent",{...payload,p_request_id:customerRequestRef.current.id}),15000,"שמירת הלקוח ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if(error)throw error;
-      await load(fleet.id);
+      if(!isCurrent())return;
       if(data)setSelectedCustomerId(data);
+      customerRequestRef.current=null;
       setCustomerForm(emptyCustomer());setShowCustomerForm(false);
-      setMessage("הלקוח נשמר בהצלחה.");
-    }catch(error){setMessage("שמירת הלקוח נכשלה: "+(error?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      try{
+        await load(fleet.id,actionGeneration);
+        if(isCurrent())setMessage("הלקוח נשמר בהצלחה.");
+      }catch(refreshError){
+        if(isCurrent())setMessage("הלקוח נשמר, אך הרשימה לא התרעננה. רענן את המאגר לפני ניסיון נוסף.");
+      }
+    }catch(error){if(isCurrent())setMessage(error?.message?.includes("ארכה יותר מדי")?"לא ניתן לוודא אם הלקוח נשמר. רענן את המאגר ובדוק לפני ניסיון נוסף.":"שמירת הלקוח נכשלה: "+(error?.message||"שגיאה"));}
+    finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
 
   async function createSite(event){
     event.preventDefault();
-    if(!fleet || !canManage || !selectedCustomer || saving)return;
+    if(!fleet || !canManage || !selectedCustomer || saving || savingRef.current)return;
     if(!siteForm.site_name.trim() || !siteForm.address.trim()){setMessage("יש להזין שם אתר וכתובת אספקה.");return;}
-    setSaving(true);setMessage("");
+    const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;
+    const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
+    savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {error}=await supabase.rpc("create_customer_site",{
+      const payload={
         p_fleet_id:fleet.id,p_customer_id:selectedCustomer.id,
         p_site_name:siteForm.site_name.trim(),p_address:siteForm.address.trim(),
         p_city:siteForm.city.trim()||null,p_postal_code:siteForm.postal_code.trim()||null,
         p_contact_name:siteForm.contact_name.trim()||null,p_contact_phone:siteForm.contact_phone.trim()||null,
         p_delivery_instructions:siteForm.delivery_instructions.trim()||null
-      });
+      };
+      const requestPayload=JSON.stringify(payload);
+      if(!siteRequestRef.current||siteRequestRef.current.payload!==requestPayload)siteRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
+      const {error}=await withTimeout(supabase.rpc("create_customer_site_idempotent",{...payload,p_request_id:siteRequestRef.current.id}),15000,"שמירת אתר האספקה ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if(error)throw error;
-      await load(fleet.id);
+      if(!isCurrent())return;
+      siteRequestRef.current=null;
       setSiteForm(emptySite());setShowSiteForm(false);
-      setMessage("אתר האספקה נשמר בהצלחה.");
-    }catch(error){setMessage("שמירת אתר האספקה נכשלה: "+(error?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      try{
+        await load(fleet.id,actionGeneration);
+        if(isCurrent())setMessage("אתר האספקה נשמר בהצלחה.");
+      }catch(refreshError){
+        if(isCurrent())setMessage("אתר האספקה נשמר, אך הרשימה לא התרעננה. רענן את המאגר לפני ניסיון נוסף.");
+      }
+    }catch(error){if(isCurrent())setMessage(error?.message?.includes("ארכה יותר מדי")?"לא ניתן לוודא אם אתר האספקה נשמר. רענן את המאגר ובדוק לפני ניסיון נוסף.":"שמירת אתר האספקה נכשלה: "+(error?.message||"שגיאה"));}
+    finally{savingRef.current=false;if(isCurrent())setSaving(false);}
   }
 
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען מאגר לקוחות…</section></main>;

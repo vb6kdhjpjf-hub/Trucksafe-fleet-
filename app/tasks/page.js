@@ -8,7 +8,7 @@ import { buildPreTripChecklist } from "../../lib/pre-trip-checklist.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isFreshGpsTimestamp, isValidIsraelGpsCoordinates } from "../../lib/map-location-safety.mjs";
-import { Truck, ArrowRight, Plus, ClipboardList, MapPin, CalendarClock, Play, CheckCircle2, LogOut } from "lucide-react";
+import { Truck, ArrowRight, Plus, ClipboardList, MapPin, CalendarClock, Play, CheckCircle2, LogOut, Pencil } from "lucide-react";
 
 const emptyForm = { title: "", description: "", pickup_address: "", delivery_address: "", scheduled_at: "", assigned_driver_id: "", assigned_vehicle_id: "" };
 const labels = { pending: "ממתינה לשיבוץ", assigned: "שובצה", in_progress: "בתהליך", completed: "הושלמה", cancelled: "בוטלה" };
@@ -25,6 +25,7 @@ export default function TasksPage() {
   const [vehicles, setVehicles] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -65,7 +66,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -81,7 +82,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         router.replace("/");
       }
@@ -165,6 +166,56 @@ export default function TasksPage() {
     return `${driver?.full_name || "נהג ללא שם"} · לא זמין: תאריך התוקף אינו תקין`;
   }
 
+  async function beginEditTask(task) {
+    const generation = authGenerationRef.current;
+    const requestingUserId = authUserIdRef.current;
+    if (!isCurrentAuthSession(generation, requestingUserId) || !fleet || !canManageTasks) return;
+    if (!["pending", "assigned"].includes(task?.status)) {
+      setMessage("אפשר לערוך משימה רק לפני תחילת הנסיעה.");
+      return;
+    }
+    setBusy(true); setMessage("");
+    try {
+      const [latestTask, linkedTrip] = await Promise.all([
+        supabase.from("tasks").select("id,status").eq("id", task.id).eq("fleet_id", fleet.id).maybeSingle(),
+        supabase.from("trips").select("id,status").eq("task_id", task.id).limit(1).maybeSingle()
+      ]);
+      if (!isCurrentAuthSession(generation, requestingUserId)) return;
+      if (latestTask.error || linkedTrip.error) {
+        setMessage("לא הצלחנו לאמת את מצב המשימה והנסיעה. לא ניתן לפתוח עריכה כרגע.");
+        return;
+      }
+      if (!latestTask.data || !["pending", "assigned"].includes(latestTask.data.status) || linkedTrip.data) {
+        setMessage("לא ניתן לערוך משימה שכבר נפתחה לה נסיעה או שמצבה השתנה. רענן את הרשימה ובדוק שוב.");
+        await loadWorkspace(session.user, generation);
+        return;
+      }
+      setForm({
+        title: task.title || "",
+        description: task.description || "",
+        pickup_address: task.pickup_address || "",
+        delivery_address: task.delivery_address || "",
+        scheduled_at: task.scheduled_at ? new Date(new Date(task.scheduled_at).getTime() - new Date(task.scheduled_at).getTimezoneOffset() * 60000).toISOString().slice(0,16) : "",
+        assigned_driver_id: task.assigned_driver_id || "",
+        assigned_vehicle_id: task.assigned_vehicle_id || ""
+      });
+      setEditingTaskId(task.id);
+      setShowForm(true);
+      setMessage("עריכת המשימה פתוחה. השינויים יישמרו רק לאחר לחיצה על שמירת שינויים.");
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("לא הצלחנו לפתוח עריכת משימה: " + (error?.message || "שגיאה לא ידועה"));
+    } finally {
+      if (isCurrentAuthSession(generation, requestingUserId)) setBusy(false);
+    }
+  }
+
+  function closeTaskForm() {
+    setShowForm(false);
+    setEditingTaskId(null);
+    setForm(emptyForm);
+  }
+
   async function saveTask(e) {
     e.preventDefault();
     const generation = authGenerationRef.current;
@@ -204,12 +255,50 @@ export default function TasksPage() {
         status: form.assigned_driver_id && form.assigned_vehicle_id ? "assigned" : "pending",
         created_by: requestingUserId
       };
-      const { error } = await supabase.from("tasks").insert(payload);
-      if (!isCurrentAuthSession(generation, requestingUserId)) return;
-      if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
-      setForm(emptyForm); setShowForm(false);
-      await loadWorkspace(session.user, generation);
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+      if (editingTaskId) {
+        // Re-check immediately before writing. The database status predicate prevents
+        // an edit from overwriting a task after another operator has started its trip.
+        const [latestTask, linkedTrip] = await Promise.all([
+          supabase.from("tasks").select("id,status").eq("id", editingTaskId).eq("fleet_id", fleet.id).maybeSingle(),
+          supabase.from("trips").select("id").eq("task_id", editingTaskId).limit(1).maybeSingle()
+        ]);
+        if (!isCurrentAuthSession(generation, requestingUserId)) return;
+        if (latestTask.error || linkedTrip.error) {
+          setMessage("לא הצלחנו לאמת שהמשימה עדיין ניתנת לעריכה. לא נשמרו שינויים.");
+          return;
+        }
+        if (!latestTask.data || !["pending", "assigned"].includes(latestTask.data.status) || linkedTrip.data) {
+          setMessage("המשימה כבר החלה או השתנתה במקום אחר. לא נשמרו שינויים; רענן את הרשימה.");
+          await loadWorkspace(session.user, generation);
+          return;
+        }
+        const { data: updatedTask, error } = await supabase.from("tasks")
+          .update({
+            title: payload.title,
+            description: payload.description,
+            pickup_address: payload.pickup_address,
+            delivery_address: payload.delivery_address,
+            scheduled_at: payload.scheduled_at,
+            assigned_driver_id: payload.assigned_driver_id,
+            assigned_vehicle_id: payload.assigned_vehicle_id,
+            status: payload.status
+          })
+          .eq("id", editingTaskId).eq("fleet_id", fleet.id).in("status", ["pending", "assigned"])
+          .select("id").maybeSingle();
+        if (!isCurrentAuthSession(generation, requestingUserId)) return;
+        if (error) { setMessage("לא הצלחנו לעדכן את המשימה: " + error.message); return; }
+        if (!updatedTask) { setMessage("המשימה השתנתה או התחילה בינתיים. לא נשמרו שינויים; רענן את הרשימה."); return; }
+        setForm(emptyForm); setShowForm(false); setEditingTaskId(null);
+        await loadWorkspace(session.user, generation);
+        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("השינויים במשימה נשמרו בהצלחה.");
+      } else {
+        const { error } = await supabase.from("tasks").insert(payload);
+        if (!isCurrentAuthSession(generation, requestingUserId)) return;
+        if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
+        setForm(emptyForm); setShowForm(false);
+        await loadWorkspace(session.user, generation);
+        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+      }
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
@@ -407,9 +496,9 @@ export default function TasksPage() {
         </article>)}</div>}
       </section>
       <section className="fleet-panel">
-        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { setShowForm(!showForm); setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
+        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
         {showForm && canManageTasks && <form className="task-form" onSubmit={saveTask}>
-          <div className="driver-form-title">פרטי המשימה</div>
+          <div className="driver-form-title">{editingTaskId ? "עריכת פרטי משימה" : "פרטי המשימה"}</div>
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
           <div className="task-form-grid">
             <label>כותרת המשימה *<input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="לדוגמה: הובלת מטען ללקוח"/></label>
@@ -420,7 +509,7 @@ export default function TasksPage() {
             <label>שיוך רכב<select value={form.assigned_vehicle_id} onChange={e=>setForm({...form,assigned_vehicle_id:e.target.value})}><option value="">ללא רכב</option>{vehicles.map(v=><option key={v.id} value={v.id} disabled={v.is_demo || !["available","assigned"].includes(v.status)}>{vehicleAssignmentLabel(v)}</option>)}</select></label>
             <label className="task-wide">הערות / תיאור<textarea rows="3" value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="פרטים נוספים לנהג או למנהל הצי"/></label>
           </div>
-          <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy ? "שומר..." : "שמירת משימה"}</button><button type="button" className="secondary-btn" onClick={()=>{setShowForm(false);setForm(emptyForm);}}>ביטול</button></div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy ? "שומר..." : editingTaskId ? "שמירת שינויים" : "שמירת משימה"}</button><button type="button" className="secondary-btn" disabled={busy} onClick={closeTaskForm}>ביטול</button></div>
         </form>}
         {tasks.length === 0 ? <div className="fleet-empty"><ClipboardList size={30}/><p>עדיין אין משימות בצי.</p><span>לחץ על "משימה חדשה" כדי ליצור את המשימה הראשונה.</span></div> :
           <div className="task-list">{tasks.map(task => <article className="task-card" key={task.id}>
@@ -429,7 +518,7 @@ export default function TasksPage() {
             <div className="task-assignees"><span>נהג: {drivers.find(d=>d.id===task.assigned_driver_id)?.full_name || "לא שובץ"}</span><span>רכב: {vehicles.find(v=>v.id===task.assigned_vehicle_id)?.registration_number || "לא שובץ"}</span>{task.scheduled_at && <span><CalendarClock size={13}/> {new Date(task.scheduled_at).toLocaleString("he-IL")}</span>}</div>
             {getTaskAssignmentWarnings(task).length > 0 && <div role="alert" className="task-description" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: "#fff4e5", border: "1px solid #f2cf9b", color: "#8a4b12" }}><b>נדרשת בדיקת שיבוץ לפני פתיחת נסיעה:</b><ul style={{ margin: "6px 0 0", paddingRight: 20 }}>{getTaskAssignmentWarnings(task).map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
             {task.description && <p className="task-description">{task.description}</p>}
-            <div className="task-actions"><label>סטטוס<select disabled={busy||!canManageTasks} value={task.status} onChange={e=>updateStatus(task,e.target.value)}>{Object.entries(labels).filter(([value])=>["pending","assigned","cancelled"].includes(value)||value===task.status).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>{!["completed","cancelled"].includes(task.status) && (canManageTasks || isAssignedDriver(task.assigned_driver_id)) && <button className="primary-btn" disabled={busy} onClick={()=>startTrip(task)}><Play size={14}/> פתיחת נסיעה</button>}</div>
+            <div className="task-actions">{canManageTasks && ["pending", "assigned"].includes(task.status) && <button type="button" className="secondary-btn" disabled={busy} onClick={() => beginEditTask(task)}><Pencil size={14}/> עריכת משימה</button>}<label>סטטוס<select disabled={busy||!canManageTasks} value={task.status} onChange={e=>updateStatus(task,e.target.value)}>{Object.entries(labels).filter(([value])=>["pending","assigned","cancelled"].includes(value)||value===task.status).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>{!["completed","cancelled"].includes(task.status) && (canManageTasks || isAssignedDriver(task.assigned_driver_id)) && <button className="primary-btn" disabled={busy} onClick={()=>startTrip(task)}><Play size={14}/> פתיחת נסיעה</button>}</div>
           </article>)}</div>}
       </section>
       <p className="fleet-foot">TruckSafe Fleet V1 · המשימות והנסיעות נשמרות במסד הנתונים</p>

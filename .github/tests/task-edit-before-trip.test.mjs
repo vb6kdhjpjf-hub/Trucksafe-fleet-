@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const page = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+
+test("task editing is available only to fleet managers before a trip starts", () => {
+  assert.match(page, /\["pending", "assigned"\]\.includes\(task\?\.status\)/);
+  assert.match(page, /async function beginEditTask\(task\)/);
+  assert.match(page, /canManageTasks && \["pending", "assigned"\]\.includes\(task\.status\)/);
+  assert.match(page, /\.from\("trips"\)\.select\("id,status"\)\.eq\("task_id", task\.id\)/);
+  assert.match(page, /לא ניתן לערוך משימה שכבר נפתחה לה נסיעה/);
+});
+
+test("editing revalidates the task and linked trips immediately before saving", () => {
+  assert.match(page, /\.from\("tasks"\)\.select\("id,status"\)\.eq\("id", editingTaskId\)/);
+  assert.match(page, /\.from\("trips"\)\.select\("id"\)\.eq\("task_id", editingTaskId\)/);
+  assert.match(page, /\.in\("status", \["pending", "assigned"\]\)\s*\.select\("id"\)\.maybeSingle\(\)/);
+  assert.match(page, /if \(!updatedTask\)/);
+  assert.match(page, /לא נשמרו שינויים/);
+});
+
+test("task edits preserve creation metadata and update only editable business fields", () => {
+  const updateBlock = page.match(/\.from\("tasks"\)\s*\.update\(\{([\s\S]*?)\}\)\s*\.eq\("id", editingTaskId\)/);
+  assert.ok(updateBlock, "expected a guarded task update");
+  for (const field of ["title", "description", "pickup_address", "delivery_address", "scheduled_at", "assigned_driver_id", "assigned_vehicle_id", "status"]) {
+    assert.match(updateBlock[1], new RegExp("\\b" + field + "\\s*:"));
+  }
+  assert.doesNotMatch(updateBlock[1], /created_by|fleet_id\s*:/);
+});
+
+test("the task form clearly distinguishes creating, editing, saving, and cancelling", () => {
+  assert.match(page, /editingTaskId \? "עריכת פרטי משימה" : "פרטי המשימה"/);
+  assert.match(page, /editingTaskId \? "שמירת שינויים" : "שמירת משימה"/);
+  assert.match(page, /function closeTaskForm\(\)/);
+  assert.match(page, /onClick=\{closeTaskForm\}/);
+});

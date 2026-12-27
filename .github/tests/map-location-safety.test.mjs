@@ -181,7 +181,7 @@ test("fleet reports clear private aggregates and reject stale queries after auth
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
   assert.ok(source.includes("authGeneration === authGenerationRef.current"));
   assert.ok(source.includes("const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("setTrips([]); setMaintenance([]); setIncidents([])"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -191,7 +191,9 @@ test("daily work plans clear private forms and reject stale fleet queries after 
   const source = await readFile("app/daily-work/page.js", "utf8");
   assert.ok(source.includes("const authUserIdRef = useRef(null)"));
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
-  assert.ok(source.includes("authGeneration !== authGenerationRef.current"));
+  assert.ok(source.includes("loadRequestGenerationRef = useRef(0)"));
+  assert.ok(source.includes("requestGeneration=++loadRequestGenerationRef.current"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("setPlans([]); setStopsByPlan({})"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -209,7 +211,9 @@ test("maintenance clears private fleet records and rejects stale queries after a
   const source = await readFile("app/maintenance/page.js", "utf8");
   assert.ok(source.includes("authUserIdRef=useRef(null)"));
   assert.ok(source.includes("nextUserId!==authUserIdRef.current"));
-  assert.ok(source.includes("authGeneration!==authGenerationRef.current"));
+  assert.ok(source.includes("loadRequestGenerationRef=useRef(0)"));
+  assert.ok(source.includes("requestGeneration=++loadRequestGenerationRef.current"));
+  assert.match(source,/if\s*\(!isCurrent\(\)\)\s*return false;/);
   assert.ok(source.includes("setRecords([]);setIncidents([]);setFinancialRecords([]);setReserveRows([]);setCompliance({})"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -231,7 +235,7 @@ test("daily reports clear private aggregates and reject stale results after auth
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
   assert.ok(source.includes("authGeneration === authGenerationRef.current"));
   assert.ok(source.includes("requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("reportRequestGenerationRef.current += 1"));
   assert.ok(source.includes("setTrips([]); setIncidents([]); setMaintenance([])"));
   assert.ok(source.includes("window.location.reload()"));
@@ -244,10 +248,10 @@ test("incident loads, GPS callbacks and mutations reject stale auth or request g
   assert.ok(source.includes("incidentLoadGenerationRef.current += 1"));
   assert.ok(source.includes("gpsRequestGenerationRef.current += 1"));
   assert.ok(source.includes("requestGeneration === incidentLoadGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
-  assert.ok(source.includes("const actionAuthGeneration = authGenerationRef.current"));
-  assert.ok(source.includes("if (actionAuthGeneration !== authGenerationRef.current) return;"));
-  assert.ok(source.includes("if (actionAuthGeneration === authGenerationRef.current) setBusy(false)"));
+  assert.ok(source.includes("if (!isCurrent()) return false;"));
+  assert.ok(source.includes("const actionAuthGeneration=authGenerationRef.current"));
+  assert.ok(source.includes("const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id"));
+  assert.ok(source.includes("if(isCurrent())setBusy(false)"));
 });
 
 test("reports reject stale concurrent fleet loads after a newer report request starts", async () => {
@@ -255,7 +259,7 @@ test("reports reject stale concurrent fleet loads after a newer report request s
   assert.ok(source.includes("const reportRequestGenerationRef = useRef(0)"));
   assert.ok(source.includes("const requestGeneration = ++reportRequestGenerationRef.current"));
   assert.ok(source.includes("requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("reportRequestGenerationRef.current += 1"));
 });
 
@@ -264,7 +268,7 @@ test("daily reports reject stale concurrent loads after a newer request starts",
   assert.ok(source.includes("const reportRequestGenerationRef = useRef(0)"));
   assert.ok(source.includes("const requestGeneration = ++reportRequestGenerationRef.current"));
   assert.ok(source.includes("requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("reportRequestGenerationRef.current += 1"));
 });
 
@@ -272,8 +276,10 @@ test("road restriction records and review state clear across auth changes", asyn
   const source = await readFile("app/road-restrictions/page.js", "utf8");
   assert.ok(source.includes("const authUserIdRef = useRef(null)"));
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
-  assert.ok(source.includes("authGeneration !== authGenerationRef.current"));
-  assert.ok(source.includes("setRows([]); setForm(blank); setShowForm(false)"));
+  assert.ok(source.includes("loadGenerationRef=useRef(0)"));
+  assert.ok(source.includes("requestGeneration=++loadGenerationRef.current"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
+  assert.ok(/setRows\(\[\]\);\s*setForm\(blank\);\s*setShowForm\(false\)/.test(source));
   assert.ok(source.includes("window.location.reload()"));
 });
 
@@ -291,7 +297,8 @@ test("truck routing clears vehicle, route and provider state when auth identity 
 test("routing UI does not claim HERE is active while provider approval gate remains closed", async () => {
   const source = await readFile("app/routing/page.js", "utf8");
   assert.ok(source.includes("ספק HERE נשאר נעול עד לאישור נפרד"));
-  assert.ok(source.includes("ספק ניתוב: לא הופעל"));
+  assert.ok(source.includes('ספק ניתוב: {providerReady ? "PTV מוגדר" : "לא מוגדר"}'));
+  assert.ok(source.includes("הגדרת ספק אינה אישור בטיחות למסלול"));
   assert.ok(!source.includes("המערכת משתמשת בנתוני ניתוב למשאיות של HERE"));
   assert.ok(source.includes("if (!cancelled) setMapMessage"));
 });
@@ -314,7 +321,7 @@ test("main dashboard clears private fleet state and rejects stale fleet and GPS 
   assert.ok(source.includes("const authGenerationRef=useRef(0)"));
   assert.ok(source.includes("nextUserId!==authUserIdRef.current"));
   assert.ok(source.includes("requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current"));
-  assert.ok(source.includes("authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId"));
+  assert.ok(source.includes("requestId===liveLocationRequestRef.current&&authGeneration===authGenerationRef.current&&fleet?.id===currentFleetId"));
   assert.ok(source.includes("setIncidentAlerts([])"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -326,7 +333,18 @@ test("trip history rejects stale concurrent list loads and GPS point responses",
   assert.ok(source.includes("const gpsRequestGenerationRef = useRef(new Map())"));
   assert.ok(source.includes("requestGeneration === historyRequestGenerationRef.current"));
   assert.ok(source.includes("gpsRequestGenerationRef.current.get(trip.id) === requestGeneration"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
   assert.ok(source.includes("historyRequestGenerationRef.current += 1"));
   assert.ok(source.includes("gpsRequestGenerationRef.current.clear()"));
+});
+
+test("fleet map uses one fleet-scoped latest-location RPC and bounded route history loads", async () => {
+  const source = await readFile("app/map/page.js", "utf8");
+  assert.ok(source.includes('rpc("get_latest_trip_locations",{p_fleet_id:id})'));
+  assert.ok(source.includes("loc.driver_name"));
+  assert.ok(source.includes("loc.vehicle_registration"));
+  assert.ok(source.includes("טעינת מיקומי הנהגים ארכה יותר מדי"));
+  assert.ok(source.includes("טעינת מסלולי הנסיעה למפה ארכה יותר מדי"));
+  assert.ok(!source.includes('from("drivers").select("full_name")'));
+  assert.ok(!source.includes('from("vehicles").select("registration_number")'));
 });

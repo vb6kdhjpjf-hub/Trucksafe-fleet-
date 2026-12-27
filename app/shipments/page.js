@@ -18,6 +18,7 @@ const emptyLine = () => ({ description:"", item_code:"", unit:"pallet", planned_
 const emptyStop = (count=1) => ({ address:"", allocations:Array.from({length:count},()=> "") });
 const emptyForm = () => ({ customer_id:"", customer_reference:"", delivery_reference:"", scheduled_at:"", assigned_driver_id:"", assigned_vehicle_id:"", notes:"", lines:[emptyLine()], stops:[emptyStop()] });
 const eventKey = () => crypto.randomUUID();
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 function SignaturePad({ canvasRef, onClear, onChange, disabled=false }) {
   const drawing = useRef(false);
@@ -278,11 +279,11 @@ export default function ShipmentsPage(){
   const notify=(text,kind="info")=>{setMessage(text);setMessageKind(kind);};
   const loadData=useCallback(async(currentUser,authGeneration=authGenerationRef.current)=>{
     const isCurrent=()=>authGeneration===authGenerationRef.current;
-    const {data,error}=await resolveFleetWorkspace(supabase,currentUser.id);
-    if(!isCurrent())return;
-    if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return;}
+    const {data,error}=await withTimeout(resolveFleetWorkspace(supabase,currentUser.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
+    if(!isCurrent())return false;
+    if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return false;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
-    const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await Promise.all([
+    const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents]=await withTimeout(Promise.all([
       supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
@@ -298,9 +299,9 @@ export default function ShipmentsPage(){
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
         ?supabase.from("shipment_vehicle_assignment_events").select("id,shipment_id,previous_registration_number,new_registration_number,reason,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(200)
         :Promise.resolve({data:[],error:null})
-    ]);
-    if(!isCurrent())return;
-    for(const r of [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return;}
+    ]),15000,"טעינת נתוני המשלוחים ארכה יותר מדי.");
+    if(!isCurrent())return false;
+    for(const r of [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments])if(r.error){notify("שגיאה בטעינת נתוני משלוחים: "+r.error.message,"error");return false;}
     const reassignmentSchemaAvailable=!assignmentEvents.error;
     if(assignmentEvents.error&&!["PGRST205","42P01"].includes(assignmentEvents.error.code)){
       notify("לא ניתן לטעון את היסטוריית החלפות הרכב: "+assignmentEvents.error.message,"error");
@@ -325,6 +326,7 @@ export default function ShipmentsPage(){
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
+    return true;
   },[router]);
   useEffect(()=>{
     if(!isSupabaseConfigured){notify("החיבור למסד הנתונים אינו מוגדר.","error");setLoading(false);return;}
@@ -348,7 +350,7 @@ export default function ShipmentsPage(){
       if(nextUserId)authUserIdRef.current=nextUserId;
       if(!nextSession){authUserIdRef.current=null;clearPrivateState();router.replace("/");}
     });
-    supabase.auth.getSession().then(async({data,error})=>{
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async({data,error})=>{
       if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
       if(error||!data.session){clearPrivateState();router.replace("/");return;}
       authUserIdRef.current=data.session.user.id;
@@ -408,12 +410,12 @@ export default function ShipmentsPage(){
       }else if(!attempt.storageKey){
         attempt.storageKey=storageKey;
       }
-      const {data,error}=await supabase.rpc("create_shipment_for_customer",{...rpcArgs,p_idempotency_key:attempt.key});
+      const {data,error}=await withTimeout(supabase.rpc("create_shipment_for_customer",{...rpcArgs,p_idempotency_key:attempt.key}),20000,"יצירת המשלוח ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if(actionAuthGeneration!==authGenerationRef.current)return;
       if(error)throw error;
       clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
       createShipmentAttemptRef.current=null;
-      setForm(emptyForm());setShowForm(false);notify("המשלוח נוצר ונשמר בהצלחה.","success");await loadData(user,actionAuthGeneration);
+      setForm(emptyForm());setShowForm(false);notify("המשלוח נוצר ונשמר בהצלחה.","success");const refreshed=await loadData(user,actionAuthGeneration);if(!refreshed&&actionAuthGeneration===authGenerationRef.current)notify("המשלוח נשמר, אך הרשימה לא התרעננה. רענן את המסך לפני ניסיון נוסף.","error");
     }catch(error){if(actionAuthGeneration===authGenerationRef.current)notify("לא ניתן ליצור משלוח: "+error.message+" אפשר לנסות שוב; ניסיון זה יזוהה ולא ייצור משלוח כפול.","error");}
     finally{if(actionAuthGeneration===authGenerationRef.current){createShipmentInFlightRef.current=false;setBusy(false);}}
   }

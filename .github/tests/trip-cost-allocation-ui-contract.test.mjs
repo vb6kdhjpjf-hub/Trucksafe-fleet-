@@ -33,3 +33,20 @@ test("finance navigation exposes trip cost allocation only to finance managers",
  assert.match(page,/href="\/trip-costs"/);
  assert.match(page,/\["owner","fleet_manager"\]\.includes\(fleet\.role\)/);
 });
+
+test("trip costs include task-based trips and prevent stale tenant data after account changes",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.doesNotMatch(page,/\.not\("daily_work_plan_id","is",null\)/);
+ assert.match(page,/\.in\("status",\["active","completed"\]\)/);
+ assert.match(page,/authGenerationRef=useRef\(0\)/);
+ assert.match(page,/loadGenerationRef=useRef\(0\)/);
+ assert.match(page,/onAuthStateChange/);
+ assert.match(page,/clearPrivateState/);
+ assert.match(page,/if\(!isCurrent\(\)\)return/);
+});
+
+test("customer cost allocation is disabled for task trips without linked shipments",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/trip\?\.shipments\?\.length>0/);
+ assert.match(page,/אין משלוחים משויכים לנסיעה — לא ניתן לחלק ללקוחות/);
+});
