@@ -75,8 +75,13 @@ begin
   if not found then
     raise exception 'המשימה שנבחרה אינה קיימת בצי';
   end if;
-  if v_task.status not in ('pending','assigned','in_progress') then
-    raise exception 'לא ניתן לקשר משלוח למשימה שבוטלה או הושלמה';
+  if v_task.status not in ('assigned','in_progress') then
+    raise exception 'יש לשייך נהג ורכב למשימה לפני יצירת משלוח מקושר';
+  end if;
+  if v_task.assigned_driver_id is null or v_task.assigned_vehicle_id is null
+     or p_assigned_driver_id is distinct from v_task.assigned_driver_id
+     or p_assigned_vehicle_id is distinct from v_task.assigned_vehicle_id then
+    raise exception 'משלוח מקושר חייב להשתמש בנהג וברכב ששויכו למשימה';
   end if;
   if v_task.task_type not in ('cargo_delivery','multi_stop_delivery','pickup') then
     raise exception 'סוג המשימה שנבחר אינו תומך בקישור משלוח';
@@ -237,8 +242,8 @@ begin
             or st.status not in ('completed','partially_completed','delivery_exception')
             or dp.id is null
             or dn.id is null
-            or (s.assigned_driver_id is not null and s.assigned_driver_id is distinct from v_trip.driver_id)
-            or (s.assigned_vehicle_id is not null and s.assigned_vehicle_id is distinct from v_trip.vehicle_id)
+            or s.assigned_driver_id is distinct from v_trip.driver_id
+            or s.assigned_vehicle_id is distinct from v_trip.vehicle_id
           )
       ) then
         raise exception 'לא ניתן לסיים: חסרים אישורי איסוף/מסירה, תעודות משלוח או התאמת שיבוץ באחת התחנות';
