@@ -64,6 +64,8 @@ export default function TrailersPage(){
  function startEdit(item){setEditing(item);setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,item[k]==null?"":String(item[k])] )));setShowForm(true);setMessage("");}
  async function save(e){
   e.preventDefault();if(!fleet||!canManage||busy)return;
+  const authGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current;
+  const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
   if(!form.registration_number.trim()){setMessage("יש להזין מספר רישוי לנגרר.");return;}
   const numeric=["year","gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm","axle_count"];
   for(const key of numeric){if(form[key]!==""&&(!Number.isFinite(Number(form[key]))||Number(form[key])<0)){setMessage("יש להזין ערכים מספריים תקינים ולא שליליים.");return;}}
@@ -89,9 +91,11 @@ export default function TrailersPage(){
     ?await supabase.from("trailers").update(payload).eq("id",editing.id).eq("fleet_id",fleet.id)
     :await supabase.from("trailers").insert({...payload,fleet_id:fleet.id});
    if(result.error)throw result.error;
-   setShowForm(false);setEditing(null);setForm(blank);await load(fleet.id);setMessage(editing?"פרטי הנגרר עודכנו.":"הנגרר נוסף לצי.");
-  }catch(error){setMessage("שמירת הנגרר נכשלה: "+(error?.message||"שגיאה"));}
-  finally{setBusy(false);}
+   if(!isCurrent())return;
+   setShowForm(false);setEditing(null);setForm(blank);await load(fleet.id,authGeneration);
+   if(isCurrent())setMessage(editing?"פרטי הנגרר עודכנו.":"הנגרר נוסף לצי.");
+  }catch(error){if(isCurrent())setMessage("שמירת הנגרר נכשלה: "+(error?.message||"שגיאה"));}
+  finally{if(isCurrent())setBusy(false);}
  }
  const vehicleName=id=>{const v=vehicles.find(x=>x.id===id);return v?[v.registration_number,v.make,v.model].filter(Boolean).join(" · "):"לא משויך";};
  const date=value=>value?new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(value+"T12:00:00.000Z")):"לא הוזן";
