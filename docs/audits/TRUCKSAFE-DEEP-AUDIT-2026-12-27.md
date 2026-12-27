@@ -30,6 +30,9 @@ Evidence gathered so far:
 ### P2 — Differentiating fleet services discussed for TruckSafe are not integrated yet
 The current build does not show verified live police/traffic incident feeds, truck-stop/rest-area/restaurant/fuel POIs along a truck-safe route, fuel-card imports or fuel-station discount/benefit partnerships. It also has no dedicated bus/coach operating profile or driver qualification-certificate print workflow. These are product roadmap items, not existing capabilities; each needs a data/provider contract, source freshness and commercial/legal review before it is advertised.
 
+### P1 — Customer and customer-site creation lack server-side idempotency
+The current `create_customer` and `create_customer_site` RPC signatures accept no idempotency key and have no request-binding table. The UI prevents rapid double-clicks and now guards stale tenant state, but an ambiguous network retry can still create a duplicate customer or site when no unique customer code is supplied. Add durable server-side request bindings and stable retry keys before treating customer onboarding as duplicate-safe.
+
 ### P1 — Several high-volume screens still silently cap records
 The report page loads at most 500 trips, 500 maintenance records and 500 incidents over a 365-day window, and calculates trip distance with a separate GPS query capped at 3,000 points per trip. The shipments page loads only 100 shipments and 100 delivery notes. The fuel page loads 250 entries. The trip-cost page loads 250 trips, 500 cost entries and 2,000 allocations. These limits can silently produce incomplete totals and missing operational history for a 200+ vehicle carrier.
 
