@@ -11,6 +11,15 @@ const BUCKET = "fleet-compliance-documents";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 
+async function fingerprintComplianceFile(file){
+  const buffer=await file.arrayBuffer();
+  if(globalThis.crypto?.subtle){
+    const digest=await globalThis.crypto.subtle.digest("SHA-256",buffer);
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  }
+  return [file.name,file.size,file.type,file.lastModified||0].join(":");
+}
+
 function withTimeout(promise, ms, message) {
   let timer;
   return Promise.race([
@@ -253,20 +262,79 @@ export default function DocumentsPage() {
     const requiresExpiry=["vehicle_test","vehicle_insurance","driver_license","driver_permit","driver_medical_certificate","trailer_registration","trailer_test","trailer_insurance"].includes(documentType);
     if(requiresExpiry&&!expiresAt){setMessage("למסמך זה חובה להזין תאריך תוקף.");return;}
     if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
-    const documentId=globalThis.crypto.randomUUID();
-    const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
     const uploadLockToken={};uploadInFlightRef.current=uploadLockToken;setBusy(true);setMessage("");
-    let databaseInsertAttempted=false,preserveUploadLock=false;
+    let storageUploadAttempted=false,databaseInsertAttempted=false,preserveUploadLock=false;
+    let storageKey=null,path=null;
     try{
-      const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
-      if(uploadError){
-        const {error:cleanupError}=await supabase.storage.from(BUCKET).remove([path]);
-        if(cleanupError)throw new Error("העלאת הקובץ נכשלה ולא ניתן לוודא שנמחק הקובץ הזמני. יש לפנות למנהל המערכת לפני ניסיון נוסף.");
-        throw uploadError;
+      const fileHash=await fingerprintComplianceFile(file);
+      if(!isCurrent())return;
+      const requestFingerprint=JSON.stringify({
+        fleetId,requestingUserId,entityType,entityId,documentType,title:title.trim(),
+        documentNumber:documentNumber.trim()||null,issuedAt:issuedAt||null,expiresAt:expiresAt||null,fileHash
+      });
+      storageKey="trucksafe:compliance-document-upload:"+fleetId+":"+requestingUserId;
+      let storedAttempt=null;
+      try{
+        if(typeof window!=="undefined"){
+          const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");
+          if(parsed&&typeof parsed.id==="string"&&typeof parsed.path==="string"&&typeof parsed.fingerprint==="string")storedAttempt=parsed;
+        }
+      }catch{}
+      if(storedAttempt&&storedAttempt.fingerprint!==requestFingerprint){
+        const ageMs=Date.now()-Number(storedAttempt.createdAt||0);
+        if(ageMs<120000){
+          preserveUploadLock=true;
+          if(isCurrent())setMessage("העלאה קודמת עדיין עשויה להישמר. רענן ובדוק אם המסמך מופיע לפני שינוי פרטים או ניסיון נוסף.");
+          return;
+        }
+        const {data:previous,error:previousLookupError}=await withTimeout(
+          supabase.from("fleet_compliance_documents").select("id,file_path").eq("id",storedAttempt.id).eq("fleet_id",fleetId).maybeSingle(),
+          10000,
+          "בדיקת העלאת המסמך הקודמת ארכה יותר מדי."
+        );
+        if(!isCurrent())return;
+        if(previousLookupError){
+          preserveUploadLock=true;
+          setMessage("לא ניתן לבדוק אם ההעלאה הקודמת נשמרה. רענן ובדוק לפני ניסיון נוסף.");
+          return;
+        }
+        if(previous?.file_path===storedAttempt.path){
+          try{window.sessionStorage.removeItem(storageKey);}catch{}
+          const refreshed=await load(fleetId,fleet.role,authGeneration);
+          if(isCurrent())setMessage(refreshed?"המסמך מהניסיון הקודם כבר נשמר. אפשר להתחיל העלאה חדשה.":"המסמך מהניסיון הקודם נשמר, אך הרשימה לא התרעננה.");
+          return;
+        }
+        try{window.sessionStorage.removeItem(storageKey);}catch{}
+        storedAttempt=null;
       }
-      if(!isCurrent()){await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});return;}
+      const matchingAttempt=storedAttempt?.fingerprint===requestFingerprint?storedAttempt:null;
+      const documentId=matchingAttempt?.id||globalThis.crypto.randomUUID();
+      path=matchingAttempt?.path||[fleetId,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
+      const attempt={id:documentId,path,fingerprint:requestFingerprint,createdAt:matchingAttempt?.createdAt||Date.now()};
+      try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(attempt));}catch{}
+      storageUploadAttempted=true;
+      const {error:uploadError}=await withTimeout(
+        supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false}),
+        30000,
+        "העלאת הקובץ ארכה יותר מדי. רענן ובדוק לפני ניסיון נוסף."
+      );
+      if(uploadError){
+        const duplicateUpload=uploadError.statusCode==="409"||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||"");
+        if(!duplicateUpload){
+          const status=Number(uploadError.statusCode);
+          const definitiveStorageRejection=Number.isFinite(status)&&status>=400&&status<500;
+          if(!definitiveStorageRejection){
+            preserveUploadLock=true;
+            if(isCurrent())setMessage("תוצאת העלאת הקובץ אינה ודאית. הקובץ עשוי להישמר; רענן ובדוק לפני ניסיון נוסף.");
+            return;
+          }
+          try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+          throw uploadError;
+        }
+      }
+      if(!isCurrent())return;
       const payload={
-        id:documentId,fleet_id:fleet.id,entity_type:entityType,
+        id:documentId,fleet_id:fleetId,entity_type:entityType,
         vehicle_id:entityType==="vehicle"||entityType==="equipment"?entityId:null,
         driver_id:entityType==="driver"?entityId:null,
         trailer_id:entityType==="trailer"?entityId:null,
@@ -277,34 +345,43 @@ export default function DocumentsPage() {
         uploaded_by:requestingUserId
       };
       databaseInsertAttempted=true;
-      const {error:insertError}=await supabase.from("fleet_compliance_documents").insert(payload);
+      const {error:insertError}=await withTimeout(
+        supabase.from("fleet_compliance_documents").insert(payload),
+        20000,
+        "שמירת פרטי המסמך ארכה יותר מדי. רענן ובדוק לפני ניסיון נוסף."
+      );
+      if(!isCurrent())return;
       if(insertError){
-        // A network error can arrive after PostgreSQL committed the insert.
-        // Confirm the idempotency UUID before attempting to delete the object.
-        const {data:existing,error:lookupError}=await supabase.from("fleet_compliance_documents")
-          .select("id,file_path").eq("id",documentId).eq("fleet_id",fleetId).maybeSingle();
+        const {data:existing,error:lookupError}=await withTimeout(
+          supabase.from("fleet_compliance_documents").select("id,file_path").eq("id",documentId).eq("fleet_id",fleetId).maybeSingle(),
+          10000,
+          "אימות שמירת המסמך ארך יותר מדי."
+        );
+        if(!isCurrent())return;
         if(lookupError){
           preserveUploadLock=true;
-          if(isCurrent())setMessage("לא ניתן לוודא אם המסמך נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף. אל תעלה אותו שוב עדיין.");
+          setMessage("לא ניתן לוודא אם המסמך נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
           return;
         }
         if(existing?.file_path!==path){
           const definitiveDatabaseRejection=typeof insertError.code==="string"&&/^(22|23|42|42501)/.test(insertError.code);
           if(!existing&&!definitiveDatabaseRejection){
             preserveUploadLock=true;
-            if(isCurrent())setMessage("תוצאת שמירת המסמך אינה ודאית. הקובץ נשמר מטעמי בטיחות כדי למנוע מסמך ללא קובץ; רענן ובדוק לפני ניסיון נוסף. אל תעלה אותו שוב עדיין.");
+            setMessage("תוצאת שמירת המסמך אינה ודאית. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
             return;
           }
           const {error:cleanupError}=await supabase.storage.from(BUCKET).remove([path]);
           if(cleanupError){
             preserveUploadLock=true;
-            if(isCurrent())setMessage("שמירת פרטי המסמך נכשלה וגם ניקוי הקובץ הזמני לא הושלם. הקובץ נשמר מטעמי בטיחות; יש לפנות למנהל המערכת לפני ניסיון נוסף.");
+            setMessage("לא ניתן לנקות את הקובץ לאחר דחיית השמירה. הוא נשמר מטעמי בטיחות; יש לפנות למנהל המערכת.");
             return;
           }
+          try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
           throw insertError;
         }
       }
       if(!isCurrent())return;
+      try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
       setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
       try {
         await load(fleetId,fleet.role,authGeneration);
@@ -314,9 +391,12 @@ export default function DocumentsPage() {
       }
     }catch(error){
       if(isCurrent()){
-        if(databaseInsertAttempted){
+        const status=Number(error?.statusCode);
+        const definitiveStorageRejection=storageUploadAttempted&&!databaseInsertAttempted&&Number.isFinite(status)&&status>=400&&status<500;
+        const definitiveDatabaseRejection=databaseInsertAttempted&&typeof error?.code==="string"&&/^(22|23|42|42501)/.test(error.code);
+        if((databaseInsertAttempted&&!definitiveDatabaseRejection)||(storageUploadAttempted&&!databaseInsertAttempted&&!definitiveStorageRejection)){
           preserveUploadLock=true;
-          setMessage("לא ניתן לאמת את תוצאת שמירת המסמך. הקובץ נשמר מטעמי בטיחות; רענן ובדוק אם המסמך מופיע לפני ניסיון נוסף.");
+          setMessage("לא ניתן לאמת את תוצאת ההעלאה או השמירה. ניסיון ההעלאה נשמר כדי למנוע כפילות; רענן ובדוק אם המסמך מופיע לפני ניסיון נוסף.");
         }else setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));
       }
     }
