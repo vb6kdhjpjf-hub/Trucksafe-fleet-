@@ -323,7 +323,6 @@ export default function DocumentsPage() {
 
   async function reviewDocument(doc,status){
     if(!fleet||!canManage||busy||documentActionInFlightRef.current)return;
-    const actionLockToken={};documentActionInFlightRef.current=actionLockToken;
     const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     const note=reviewNote.trim();
@@ -331,6 +330,7 @@ export default function DocumentsPage() {
     if(note.length>1000){setMessage("הערת הבדיקה יכולה להכיל עד 1,000 תווים.");return;}
     if(status==="verified"&&doc.expires_at&&doc.expires_at<getIsraelCalendarDate()){setMessage("לא ניתן לאשר מסמך שפג תוקפו. יש להעלות מסמך עדכני.");return;}
     if(status==="rejected"&&note.length<5){setMessage("כדי לדחות מסמך יש להזין סיבת דחייה.");return;}
+    const actionLockToken={};documentActionInFlightRef.current=actionLockToken;
     setBusy(true);setMessage("");
     try{
       const payload=status==="verified"
