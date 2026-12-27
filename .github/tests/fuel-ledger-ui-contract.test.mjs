@@ -78,3 +78,10 @@ test("fuel pagination pins a created-at snapshot so new rows cannot shift later 
  assert.match(s,/fuelSnapshotAtRef\.current=snapshotAt/);
  assert.match(s,/\.lte\("created_at",fuelSnapshotAtRef\.current\)/);
 });
+
+test("fuel load-more responses are discarded when a refresh starts a newer page generation",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/pageGeneration=loadGenerationRef\.current/);
+ assert.match(s,/pageGeneration===loadGenerationRef\.current/);
+ assert.match(s,/loadMoreInFlightRef\.current=null;setLoadingMoreFuel\(false\)/);
+});
