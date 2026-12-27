@@ -277,8 +277,8 @@ export default function DailyWorkPage() {
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
       setSelectedShipmentStopByDailyStop(old => ({ ...old, [dailyStop.id]: "" }));
-      await loadData(session.user, generation);
-      if (generation === authGenerationRef.current) notify("תחנת הלקוח צורפה לקו החלוקה. אישור המסירה נשאר נפרד למשלוח וללקוח.", "success");
+      let refreshed=false;try{refreshed=await loadData(session.user,generation);}catch(refreshError){}
+      if (generation === authGenerationRef.current) notify(refreshed?"תחנת הלקוח צורפה לקו החלוקה. אישור המסירה נשאר נפרד למשלוח וללקוח.":"תחנת הלקוח צורפה, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן לצרף את תחנת המשלוח: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
@@ -301,8 +301,8 @@ export default function DailyWorkPage() {
       }),15000,"הסרת תחנת המשלוח ארכה יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
-      await loadData(session.user, generation);
-      if (generation === authGenerationRef.current) notify("תחנת הלקוח הוסרה מהקו והפעולה נשמרה ביומן הביקורת.", "success");
+      let refreshed=false;try{refreshed=await loadData(session.user,generation);}catch(refreshError){}
+      if (generation === authGenerationRef.current) notify(refreshed?"תחנת הלקוח הוסרה מהקו והפעולה נשמרה ביומן הביקורת.":"תחנת הלקוח הוסרה, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן להסיר את תחנת הלקוח: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
@@ -338,8 +338,9 @@ export default function DailyWorkPage() {
       if (error) throw error;
       setPreTripPlan(null);
       setPreTripDefectDetails("");
-      await loadData(session.user, generation);
+      let refreshed=false;try{refreshed=await loadData(session.user,generation);}catch(refreshError){}
       if (generation !== authGenerationRef.current) return;
+      if(!refreshed){notify(tripId?"נסיעת החלוקה נפתחה ונשמרה, אך הרשימה לא התרעננה. רענן את המסך.":"בדיקת היציאה נשמרה, אך הרשימה לא התרעננה. בדוק את סטטוס הקו לפני פעולה נוספת.","error");return;}
       if (!tripId) {
         notify(result.hasDefects
           ? "נמצאו ליקויים. הבדיקה נשמרה ונפתח אירוע בטיחות, אך נסיעת החלוקה לא נפתחה. יש לטפל בליקוי ולקבל אישור לפני יציאה."
@@ -373,8 +374,8 @@ export default function DailyWorkPage() {
       }),15000,"דילוג על התחנה ארך יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
-      await loadData(session.user, generation);
-      if (generation === authGenerationRef.current) notify("התחנה סומנה כדילוג והסיבה נשמרה ביומן הביקורת.", "success");
+      let refreshed=false;try{refreshed=await loadData(session.user,generation);}catch(refreshError){}
+      if (generation === authGenerationRef.current) notify(refreshed?"התחנה סומנה כדילוג והסיבה נשמרה ביומן הביקורת.":"התחנה סומנה כדילוג, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן לדלג על התחנה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
@@ -393,8 +394,8 @@ export default function DailyWorkPage() {
       }),15000,"הפעלת קו החלוקה ארכה יותר מדי.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
       if (error) { notify("לא ניתן להפעיל את התוכנית. ייתכן שכבר קיים שיבוץ פעיל לאותו נהג או רכב: " + error.message, "error"); return; }
-      await loadData(session.user, actionAuthGeneration);
-      if (actionAuthGeneration === authGenerationRef.current) notify("קו החלוקה הופעל. הנהג יכול לבצע בדיקת בטיחות לפני יציאה, לפתוח נסיעה ולהתחיל מעקב GPS.", "success");
+      let refreshed=false;try{refreshed=await loadData(session.user,actionAuthGeneration);}catch(refreshError){}
+      if (actionAuthGeneration === authGenerationRef.current) notify(refreshed?"קו החלוקה הופעל. הנהג יכול לבצע בדיקת בטיחות לפני יציאה, לפתוח נסיעה ולהתחיל מעקב GPS.":"קו החלוקה הופעל, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (actionAuthGeneration === authGenerationRef.current) notify("הפעלת התוכנית נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". אפשר לנסות שוב.", "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
@@ -430,8 +431,8 @@ export default function DailyWorkPage() {
       }),15000,"שמירת נתוני השקילה ארכה יותר מדי. בדוק את הסטטוס לפני ניסיון נוסף.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
       if (error) { notify("התחנה לא עודכנה. בדוק שהשקילה עדכנית ושהמשקלים עומדים במגבלות: " + error.message, "error"); return; }
-      await loadData(session.user, actionAuthGeneration);
-      if (actionAuthGeneration === authGenerationRef.current) notify("התחנה הושלמה והמשקלים עודכנו ביומן המאובטח.", "success");
+      let refreshed=false;try{refreshed=await loadData(session.user,actionAuthGeneration);}catch(refreshError){}
+      if (actionAuthGeneration === authGenerationRef.current) notify(refreshed?"התחנה הושלמה והמשקלים עודכנו ביומן המאובטח.":"התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (actionAuthGeneration === authGenerationRef.current) notify("עדכון התחנה נכשל: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
