@@ -52,7 +52,7 @@ export default function SpecialEquipmentPage(){
    supabase.from("vehicle_special_equipment").select("*").eq("fleet_id",workspace.fleet.id).order("updated_at",{ascending:false})
   ]);
   if(!isCurrent())return;
-  if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return;}
+  if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return false;}
   setVehicles(v.data||[]);
   const rowsWithChartLinks=await withTimeout(Promise.all((e.data||[]).map(async row=>{
    const [chartResult,manualResult]=await Promise.all([
@@ -159,10 +159,10 @@ export default function SpecialEquipmentPage(){
    if(!isCurrent())return;
    if(error){setMessage("בדיקת הציוד נכשלה: "+error.message);return;}
    try{
-    await load(authGeneration);
+    const refreshed=await load(authGeneration);
     if(!isCurrent())return;
     setNotes(current=>({...current,[row.id]:""}));
-    setMessage(decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
+    setMessage(refreshed===false?"תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה. רענן את המסך.":decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
    }catch(refreshError){
     if(isCurrent())setMessage("תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה. רענן את המסך.");
    }
