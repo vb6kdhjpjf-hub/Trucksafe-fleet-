@@ -92,7 +92,7 @@ test("automatic trip cost allocation rejects incomplete cargo snapshots and part
 });
 
 test("automatic trip cost allocation fails closed when a GPS segment crosses a customer stop boundary",async()=>{
- const migration=await read("supabase/migrations/20261227220000_block_gps_segments_crossing_stop_boundaries.sql");
+ const migration=await read("supabase/migrations/20261227195400_block_gps_segments_crossing_stop_boundaries.sql");
  assert.match(migration,/lag\(recorded_at\) over\(order by recorded_at\)/);
  assert.match(migration,/p\.previous_at<d\.completed_at and p\.recorded_at>d\.completed_at/);
  assert.match(migration,/GPS segment crosses a customer-stop boundary/);
@@ -101,4 +101,13 @@ test("automatic trip cost allocation fails closed when a GPS segment crosses a c
  assert.match(ui,/allocationErrorMessage/);
  assert.match(ui,/נקודת GPS חצתה את זמן סיום אחת מתחנות הלקוח/);
  assert.match(ui,/מקטע GPS חוצה את זמן סיום התחנה/);
+});
+
+test("trip cost cent allocation uses largest remainders and cannot exceed or under-allocate the recorded amount",async()=>{
+ const migration=await read("supabase/migrations/20261227195500_reconcile_trip_cost_allocation_cents.sql");
+ assert.match(migration,/floor\(v_cost\.amount\*100\*ck\.allocated_km\/nullif\(t\.total_km,0\)\)/);
+ assert.match(migration,/remaining_cents/);
+ assert.match(migration,/row_number\(\) over\(order by fractional_cents desc,allocated_km desc,customer_id\)/);
+ assert.match(migration,/allocated_amount>0/);
+ assert.match(migration,/Could not locate the original trip-cost rounding block/);
 });
