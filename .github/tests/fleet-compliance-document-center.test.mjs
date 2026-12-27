@@ -185,6 +185,23 @@ test("driver permit and medical certificate expiries are included when such docu
  assert.match(docs,/doc\.expires_at<getIsraelCalendarDate\(\)/);
 });
 
+test("document review and archive actions verify committed state and never trust zero-row updates",()=>{
+ const reviewStart=docs.indexOf("async function reviewDocument(doc,status)");
+ const archiveStart=docs.indexOf("async function archiveDocument(doc)",reviewStart);
+ const end=docs.indexOf("if(loading)",archiveStart);
+ const review=docs.slice(reviewStart,archiveStart);
+ const archive=docs.slice(archiveStart,end);
+ assert.match(review,/\.select\("id"\)\.maybeSingle\(\)/);
+ assert.match(review,/existing\.verification_status===status/);
+ assert.match(review,/existing\.verified_by===requestingUserId/);
+ assert.match(review,/existing\.rejection_reason===note/);
+ assert.match(review,/לא ניתן לוודא אם בדיקת המסמך נשמרה/);
+ assert.match(archive,/\.select\("id"\)\.maybeSingle\(\)/);
+ assert.match(archive,/select\("id,archived_at"\)/);
+ assert.match(archive,/!existing\?\.archived_at/);
+ assert.match(archive,/לא ניתן לוודא אם המסמך הועבר לארכיון/);
+});
+
 test("signed document tabs open synchronously before requesting a URL for iOS Safari",()=>{
  const start=docs.indexOf("async function openDocument(doc)");
  const end=docs.indexOf("async function reviewDocument",start);
