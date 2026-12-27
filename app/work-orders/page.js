@@ -53,18 +53,22 @@ export default function WorkOrdersPage(){
   const [error,setError]=useState("");
   const authUserIdRef=useRef(null);
   const createAttemptRef=useRef(null);
+  const authGenerationRef=useRef(0),loadGenerationRef=useRef(0);
   const canManage=managerRoles.includes(fleet?.role);
   const selected=orders.find(order=>order.id===selectedId)||orders[0]||null;
   const selectedLines=lines.filter(line=>line.work_order_id===selected?.id);
   const selectedAllocations=allocations.filter(a=>a.work_order_id===selected?.id);
   const availableShipments=shipments.filter(s=>s.customer_id===selected?.customer_id&&["planned","assigned"].includes(s.status));
 
-  const load=useCallback(async(fleetId)=>{
+  const load=useCallback(async(fleetId,authGeneration=authGenerationRef.current)=>{
+    const requestGeneration=++loadGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
     const [customerResult,orderResult,shipmentResult]=await Promise.all([
       supabase.from("customers").select("id,display_name,customer_code").eq("fleet_id",fleetId).eq("status","active").order("display_name"),
       supabase.from("work_orders").select("id,customer_id,order_reference,status,requested_window_start,requested_window_end,notes,created_at,customers(display_name)").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
       supabase.from("shipments").select("id,customer_id,customer_name,customer_reference,delivery_reference,status,scheduled_at").eq("fleet_id",fleetId).order("scheduled_at",{ascending:true}).limit(1000)
     ]);
+    if(!isCurrent())return;
     if(customerResult.error||orderResult.error||shipmentResult.error)throw new Error(customerResult.error?.message||orderResult.error?.message||shipmentResult.error?.message||"טעינת הנתונים נכשלה");
     const nextOrders=orderResult.data||[];
     const nextShipments=shipmentResult.data||[];
@@ -75,6 +79,7 @@ export default function WorkOrdersPage(){
       orderIds.length?supabase.from("work_order_line_allocations").select("id,work_order_id,work_order_line_id,shipment_id,shipment_line_id,allocated_quantity,status,review_reason,release_reason,created_at").eq("fleet_id",fleetId).in("work_order_id",orderIds).order("created_at",{ascending:false}):{data:[],error:null},
       shipmentIds.length?supabase.from("shipment_lines").select("id,shipment_id,item_code,description,unit,planned_quantity").eq("fleet_id",fleetId).in("shipment_id",shipmentIds):{data:[],error:null}
     ]);
+    if(!isCurrent())return;
     if(lineResult.error||allocationResult.error||shipmentLineResult.error)throw new Error(lineResult.error?.message||allocationResult.error?.message||shipmentLineResult.error?.message||"טעינת שורות והקצאות נכשלה");
     setCustomers(customerResult.data||[]);
     setOrders(nextOrders);
@@ -87,41 +92,47 @@ export default function WorkOrdersPage(){
 
   useEffect(()=>{
     let alive=true;
+    const clearPrivateState=()=>{
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;
+      setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
+      setForm(emptyForm());setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
+      setSaving(false);setMessage("");setError("");setLoading(true);
+    };
+    const initialAuthGeneration=authGenerationRef.current;
     (async()=>{
       try{
         if(!isSupabaseConfigured)throw new Error("חיבור Supabase אינו מוגדר.");
         const {data:{session},error:sessionError}=await supabase.auth.getSession();
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(sessionError||!session){router.replace("/");return;}
         authUserIdRef.current=session.user.id;
         const {data,error:workspaceError}=await resolveFleetWorkspace(supabase,session.user.id);
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(workspaceError)throw new Error(workspaceError.message||workspaceError.code||"לא ניתן לאמת את סביבת הצי");
-        if(!alive)return;
         setFleet(data.fleet);
         if(!managerRoles.includes(data.fleet.role)){
           setError("הגישה להזמנות עבודה מוגבלת לבעלים, מנהל צי ומפעיל.");
           setLoading(false);return;
         }
-        await load(data.fleet.id);
-        if(alive)setLoading(false);
-      }catch(e){if(alive){setError("טעינת הזמנות העבודה נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
+        await load(data.fleet.id,initialAuthGeneration);
+        if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
+      }catch(e){if(alive&&initialAuthGeneration===authGenerationRef.current){setError("טעינת הזמנות העבודה נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
     })();
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
-      if(!session){authUserIdRef.current=null;setFleet(null);setOrders([]);setLines([]);setAllocations([]);router.replace("/");return;}
+      if(!session){authUserIdRef.current=null;clearPrivateState();router.replace("/");return;}
       if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
-        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
-        setForm(emptyForm());setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
-        setSaving(false);setMessage("");setError("");
+        clearPrivateState();authUserIdRef.current=session.user.id;
         if(typeof window!=="undefined")window.location.replace("/");
-      }
+      }else if(session.user.id)authUserIdRef.current=session.user.id;
     });
-    return ()=>{alive=false;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
   },[router,load]);
 
   async function refresh(){
-    if(!fleet)return;
+    if(!fleet)return;const generation=authGenerationRef.current,userId=authUserIdRef.current;const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;
     setError("");setMessage("");
-    try{await load(fleet.id);setMessage("הנתונים עודכנו.");}
-    catch(e){setError("רענון נכשל: "+(e?.message||"שגיאה"));}
+    try{await load(fleet.id,generation);if(isCurrent())setMessage("הנתונים עודכנו.");}
+    catch(e){if(isCurrent())setError("רענון נכשל: "+(e?.message||"שגיאה"));}
   }
 
   function updateLine(index,field,value){
