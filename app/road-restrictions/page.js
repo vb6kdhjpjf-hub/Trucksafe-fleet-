@@ -129,6 +129,7 @@ export default function RoadRestrictionsPage() {
       setMessage("תאריך התפוגה אינו תקין."); return;
     }
     restrictionSaveInFlightRef.current=true;setBusy(true);setMessage("");
+    let requestStarted=false,preserveLock=false;
     try {
       const numeric = value => value === "" ? null : Number(value);
       const payload = {
@@ -176,6 +177,8 @@ export default function RoadRestrictionsPage() {
         try{if(typeof window!=="undefined"){const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");if(parsed&&typeof parsed.id==="string"&&typeof parsed.fingerprint==="string")storedAttempt=parsed;}}catch{}
         const previousAttempt=pending?.storageKey===storageKey?pending:storedAttempt;
         if(previousAttempt&&previousAttempt.fingerprint!==requestFingerprint){
+          const ageMs=Date.now()-Number(previousAttempt.createdAt||0);
+          if(ageMs<30000){setMessage("ניסיון שמירה קודם עדיין עשוי להסתיים. המתן מעט ורענן לפני שינוי פרטי המגבלה.");return;}
           const {data:previousRow,error:previousError}=await withTimeout(supabase.from("road_restrictions").select("id,created_by").eq("fleet_id",fleetId).eq("id",previousAttempt.id).maybeSingle(),10000,"בדיקת שמירת המגבלה הקודמת ארכה יותר מדי.");
           if(!isCurrent())return;
           if(previousError)throw previousError;
@@ -187,10 +190,11 @@ export default function RoadRestrictionsPage() {
           }
         }
         const stored=storedAttempt?.fingerprint===requestFingerprint?storedAttempt:null;
-        pending={fingerprint:requestFingerprint,id:stored?.id||globalThis.crypto.randomUUID(),storageKey};
+        pending={fingerprint:requestFingerprint,id:stored?.id||globalThis.crypto.randomUUID(),storageKey,createdAt:stored?.createdAt||Date.now()};
         restrictionCreateRequestRef.current=pending;
         try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(pending));}catch{}
       }
+      requestStarted=true;
       const {error}=await withTimeout(supabase.from("road_restrictions").insert({...payload,id:pending.id}),15000,"שמירת מגבלת הדרך ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים.");
       if(!isCurrent())return;
       if(error){
@@ -206,9 +210,9 @@ export default function RoadRestrictionsPage() {
       const refreshed=await load(fleetId,authGeneration);
       if(isCurrent())setMessage(refreshed?"מגבלת הדרך נשמרה.":"מגבלת הדרך נשמרה, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
     }catch(error){
-      if(isCurrent())setMessage("שמירת מגבלת הדרך לא קיבלה אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; נסה שוב עם אותם פרטים.");
+      if(isCurrent()){preserveLock=requestStarted;setMessage("שמירת מגבלת הדרך לא קיבלה אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; רענן לפני ניסיון חוזר.");}
     }finally{
-      restrictionSaveInFlightRef.current=false;
+      if(!preserveLock)restrictionSaveInFlightRef.current=false;
       if(isCurrent())setBusy(false);
     }
   }
