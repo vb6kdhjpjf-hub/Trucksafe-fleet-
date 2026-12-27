@@ -90,3 +90,16 @@ test("driver next-stop action opens the exact existing load-ledger stop workflow
   assert.ok(dailyWorkPage.includes('onClick={() => completeStop(plan, stop)}'));
   assert.ok(dailyWorkPage.includes('record_daily_load_operation'));
 });
+
+
+test("dispatcher can explicitly multi-select eligible customer shipment stops for one physical route stop", () => {
+  assert.ok(dailyWorkPage.includes("selectedShipmentStopIdsByDailyStop"));
+  assert.ok(dailyWorkPage.includes("function attachSelectedShipmentStops(plan, dailyStop)"));
+  assert.ok(dailyWorkPage.includes("const selected = candidates.filter(candidate => selectedIds.includes(candidate.id))"));
+  assert.ok(dailyWorkPage.includes("p_assignments: selected.map(candidate => ({"));
+  assert.ok(dailyWorkPage.includes("selected.length > 60"));
+  assert.ok(dailyWorkPage.includes("שיוך הבחירות ("));
+  assert.ok(dailyWorkPage.includes('type="checkbox"'));
+  assert.ok(dailyWorkPage.includes("selectedIds.includes(candidate.id)"));
+  assert.ok(dailyWorkPage.includes("allMatchingShipmentStops"));
+});
