@@ -5,6 +5,7 @@ import test from "node:test";
 const customerPage = readFileSync(new URL("../../app/customers/page.js", import.meta.url), "utf8");
 const shipmentPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 const dashboard = readFileSync(new URL("../../app/page.js", import.meta.url), "utf8");
+const customerIdempotencyMigration = readFileSync(new URL("../../supabase/migrations/20261227120000_customer_write_idempotency.sql", import.meta.url), "utf8");
 
 test("customer workspace authenticates fleet membership and limits commercial master visibility by role", () => {
   assert.match(customerPage,/resolveFleetWorkspace\(supabase,session\.user\.id\)/);
@@ -12,9 +13,9 @@ test("customer workspace authenticates fleet membership and limits commercial ma
   assert.match(customerPage,/const managerRoles = \["owner","fleet_manager","dispatcher"\]/);
   assert.match(customerPage,/supabase\.from\("customers"\)[\s\S]*?eq\("fleet_id",fleetId\)[\s\S]*?eq\("status","active"\)/);
   assert.match(customerPage,/supabase\.from\("customer_sites"\)[\s\S]*?eq\("fleet_id",fleetId\)[\s\S]*?eq\("is_active",true\)/);
-  assert.match(customerPage,/supabase\.rpc\("create_customer"/);
+  assert.match(customerPage,/supabase\.rpc\("create_customer_idempotent"/);
   assert.match(customerPage,/p_customer_code:customerForm\.customer_code/);
-  assert.match(customerPage,/supabase\.rpc\("create_customer_site"/);
+  assert.match(customerPage,/supabase\.rpc\("create_customer_site_idempotent"/);
   assert.doesNotMatch(customerPage,/from\("customers"\)\.(?:insert|update|delete)/);
   assert.doesNotMatch(customerPage,/from\("customer_sites"\)\.(?:insert|update|delete)/);
 });
@@ -75,4 +76,15 @@ test("shipment workspace and core lists use bounded waits",()=>{
   assert.match(shipmentPage,/supabase\.auth\.getSession\(\),10000/);
   assert.match(shipmentPage,/יצירת המשלוח ארכה יותר מדי/);
   assert.match(shipmentPage,/המשלוח נשמר, אך הרשימה לא התרעננה/);
+});
+
+test("customer idempotency migration prevents bypass through legacy direct RPCs",()=>{
+  assert.match(customerIdempotencyMigration,/create table if not exists private\.customer_write_idempotency/);
+  assert.match(customerIdempotencyMigration,/create or replace function public\.create_customer_idempotent/);
+  assert.match(customerIdempotencyMigration,/create or replace function public\.create_customer_site_idempotent/);
+  assert.match(customerIdempotencyMigration,/v_existing\.actor_id is distinct from v_actor or v_existing\.payload_hash is distinct from v_hash/);
+  assert.match(customerIdempotencyMigration,/revoke all on function public\.create_customer\(uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+  assert.match(customerIdempotencyMigration,/revoke all on function public\.create_customer_site\(uuid,uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+  assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_idempotent/);
+  assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_site_idempotent/);
 });
