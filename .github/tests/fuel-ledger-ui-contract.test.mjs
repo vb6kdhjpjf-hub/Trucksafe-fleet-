@@ -60,3 +60,13 @@ test("fuel ledger retains append-only semantics while verifying duplicate IDs by
  assert.doesNotMatch(s,/supabase\.from\("fuel_entries"\)\.update\(/);
  assert.doesNotMatch(s,/supabase\.from\("fuel_entries"\)\.delete\(/);
 });
+
+test("fuel ledger exposes the full history through bounded 250-row pagination",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/\.range\(0,249\)/);
+ assert.match(s,/async function loadMoreFuel\(\)/);
+ assert.match(s,/\.range\(offset,offset\+249\)/);
+ assert.match(s,/fuelOffsetRef\.current=offset\+nextRows\.length/);
+ assert.match(s,/טען 250 תדלוקים נוספים/);
+ assert.match(s,/limit\(500\)/);
+});
