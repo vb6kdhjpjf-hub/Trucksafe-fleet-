@@ -12,6 +12,14 @@ test("trip history exposes a working full-dossier action separate from GPS expan
   assert.match(history, /expanded\[trip\.id\]/);
 });
 
+test("trip history batches driver and vehicle lookups instead of issuing per-row queries", () => {
+  assert.match(history, /driverIds\.length \? supabase\.from\("drivers"\)/);
+  assert.match(history, /vehicleIds\.length \? supabase\.from\("vehicles"\)/);
+  assert.match(history, /driversById\.get\(trip\.driver_id\)/);
+  assert.match(history, /vehiclesById\.get\(trip\.vehicle_id\)/);
+  assert.doesNotMatch(history, /Promise\.all\(\(data \|\| \[\]\)\.map\(async trip/);
+});
+
 test("trip dossier follows the real daily-run to customer shipment relationship", () => {
   assert.match(history, /from\("daily_work_plans"\)/);
   assert.match(history, /from\("daily_work_stops"\)/);
