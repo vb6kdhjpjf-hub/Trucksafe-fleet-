@@ -6,6 +6,14 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight, History, MapPin, RefreshCw } from "lucide-react";
 
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 function summarizeGps(points) {
   if (!Array.isArray(points) || points.length === 0) return null;
   const valid = points.map(point => ({
@@ -68,22 +76,22 @@ export default function TripHistoryPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const historyRequestGenerationRef = useRef(0);
-  const gpsRequestGenerationRef = useRef(new Map());
+  const gpsRequestGenerationRef = useRef(new Map());\n  const detailsInFlightRef = useRef(new Set());
 
   async function loadHistory(id, authGeneration = authGenerationRef.current) {
     if (!id) return;
     const requestGeneration = ++historyRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === historyRequestGenerationRef.current;
     try {
-      const { data, error: tripError } = await supabase.from("trips")
+      const { data, error: tripError } = await withTimeout(supabase.from("trips")
         .select("id,status,origin_address,destination_address,started_at,ended_at,driver_id,vehicle_id,task_id,daily_work_plan_id,start_lat,start_lng,end_lat,end_lng")
-        .eq("fleet_id", id).order("started_at", { ascending: false }).limit(100);
+        .eq("fleet_id", id).order("started_at", { ascending: false }).order("id").limit(100), 15000, "טעינת היסטוריית הנסיעות ארכה יותר מדי.");
       if (!isCurrent()) return;
       if (tripError) { setError("לא ניתן לטעון היסטוריית נסיעות: " + tripError.message); return; }
       const tripRows = data || [];
       const driverIds = [...new Set(tripRows.map(trip => trip.driver_id).filter(Boolean))];
       const vehicleIds = [...new Set(tripRows.map(trip => trip.vehicle_id).filter(Boolean))];
-      const [driversResult, vehiclesResult] = await Promise.all([
+      const [driversResult, vehiclesResult] = await withTimeout(Promise.all([
         driverIds.length ? supabase.from("drivers").select("id,full_name").eq("fleet_id", id).in("id", driverIds) : Promise.resolve({ data: [], error: null }),
         vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").eq("fleet_id", id).in("id", vehicleIds) : Promise.resolve({ data: [], error: null })
       ]);
@@ -128,11 +136,11 @@ export default function TripHistoryPage() {
         router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+    withTimeout(supabase.auth.getSession(), 10000, "בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error: sessionError }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (sessionError || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id), 12000, "טעינת סביבת החברה ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
@@ -149,14 +157,14 @@ export default function TripHistoryPage() {
   }, [router]);
 
   async function loadTripDetails(trip) {
-    if (Object.prototype.hasOwnProperty.call(detailsByTrip, trip.id)) return;
+    if (Object.prototype.hasOwnProperty.call(detailsByTrip, trip.id) || detailsInFlightRef.current.has(trip.id)) return;\n    detailsInFlightRef.current.add(trip.id);
     const authGeneration = authGenerationRef.current;
     const userId = authUserIdRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && userId === authUserIdRef.current;
     setDetailsLoading(old => ({ ...old, [trip.id]: true }));
     setDetailsError(old => ({ ...old, [trip.id]: "" }));
     const read = async query => {
-      const { data, error } = await query;
+      const { data, error } = await withTimeout(query, 12000, "טעינת פרטי הנסיעה ארכה יותר מדי. בדוק את החיבור ונסה שוב.");
       if (error) throw error;
       return data || [];
     };
@@ -175,7 +183,7 @@ export default function TripHistoryPage() {
       ]);
       if (!isCurrent()) return;
       const plan = planRows[0] || null;
-      let stops = [], assignments = [], shipments = [], shipmentStops = [], shipmentLines = [], stopLines = [], proofs = [], notes = [], customers = [];
+      let stops = [], assignments = [], shipments = [], shipmentStops = [], shipmentLines = [], stopLines = [], proofs = [], notes = [], customers = [], dailyLoadEvents = [];
       if (plan) {
         stops = await read(supabase.from("daily_work_stops")
           .select("id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at")
@@ -214,7 +222,7 @@ export default function TripHistoryPage() {
       const customerIds = [...new Set([...shipments.map(row => row.customer_id), ...allocationRows.map(row => row.customer_id)].filter(Boolean))];
       if (customerIds.length) customers = await read(supabase.from("customers").select("id,display_name,legal_name,customer_code").eq("fleet_id", fleetId).in("id", customerIds));
       if (!isCurrent()) return;
-      const [costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments] = await Promise.all([
+      const [costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, dailyLoadEventsResult] = await withTimeout(Promise.all([
         costRows.length
           ? read(supabase.from("trip_cost_audit_events").select("id,cost_entry_id,event_type,details,created_at").eq("fleet_id", fleetId).in("cost_entry_id", costRows.map(row => row.id)).order("created_at"))
           : Promise.resolve([]),
@@ -229,10 +237,14 @@ export default function TripHistoryPage() {
           : Promise.resolve([]),
         notes.length
           ? read(supabase.from("delivery_note_adjustments").select("id,delivery_note_id,adjustment_type,reason,payload,created_at").eq("fleet_id", fleetId).in("delivery_note_id", notes.map(row => row.id)).order("created_at"))
+          : Promise.resolve([]),
+        plan
+          ? read(supabase.from("daily_load_events").select("id,stop_id,operation_kind,quantity_kg,previous_gross_weight_kg,resulting_gross_weight_kg,resulting_heaviest_axle_kg,measured_at,measurement_source,measurement_reference,revision,performed_by").eq("fleet_id", fleetId).eq("plan_id", plan.id).order("revision").order("measured_at"))
           : Promise.resolve([])
-      ]);
+      ]), 15000, "טעינת יומן השקילות והביקורת ארכה יותר מדי.");
+      dailyLoadEvents = dailyLoadEventsResult;
       if (!isCurrent()) return;
-      const proofsWithMedia = await Promise.all(proofs.map(async proof => {
+      const proofsWithMedia = await withTimeout(Promise.all(proofs.map(async proof => {
         const storage = supabase.storage.from("delivery-proof-private");
         const signaturePromise = proof.signature_object_path
           ? storage.createSignedUrl(proof.signature_object_path, 300)
@@ -279,9 +291,9 @@ export default function TripHistoryPage() {
     setPointsLoading(old => ({ ...old, [trip.id]: true }));
     const isCurrent = () => authGeneration === authGenerationRef.current && gpsRequestGenerationRef.current.get(trip.id) === requestGeneration;
     try {
-      const { data, error: pointsError } = await supabase.from("trip_locations")
+      const { data, error: pointsError } = await withTimeout(supabase.from("trip_locations")
         .select("latitude,longitude,speed_kmh,recorded_at").eq("fleet_id", fleetId).eq("trip_id", trip.id)
-        .order("recorded_at", { ascending: true }).limit(3000);
+        .order("recorded_at", { ascending: true }).order("id").limit(3000), 15000, "טעינת נקודות ה־GPS ארכה יותר מדי.");
       if (!isCurrent()) return;
       if (pointsError) setError("לא ניתן לטעון נקודות GPS לנסיעה: " + pointsError.message);
       else setPointsByTrip(old => ({ ...old, [trip.id]: data || [] }));
@@ -336,6 +348,7 @@ export default function TripHistoryPage() {
               {gpsSummary&&<div style={detailCard}><h3 style={{marginTop:0}}>סיכום GPS — מרחק משוער</h3><div>נקודות שנשמרו: {gpsSummary.pointCount} · נקודות תקינות: {gpsSummary.validPointCount}</div><div>מרחק משוער: {gpsSummary.distanceKm.toFixed(2)} ק״מ · משך בין נקודה ראשונה לאחרונה: {Math.floor(gpsSummary.durationMinutes/60)} שעות ו־{Math.round(gpsSummary.durationMinutes%60)} דקות</div><small>המרחק מחושב מנקודות GPS בלבד ואינו מד אוץ או מרחק מסלול מאושר.{gpsSummary.gaps>0 ? " נמצאו "+gpsSummary.gaps+" פערי מעקב מעל 15 דקות, ולכן המרחק עשוי להיות חלקי." : ""}{gpsSummary.outlierSegments>0 ? " הושמטו "+gpsSummary.outlierSegments+" מקטעים שמהירותם המחושבת מעל 160 קמ״ש בגלל חשד לקפיצת GPS." : ""}{gpsSummary.truncated ? " הוצגו 3,000 נקודות לכל היותר; ייתכנו נקודות נוספות." : ""}</small></div>}
               {d.task&&<><h3>משימה מקורית</h3><p><b>{d.task.reference_code||d.task.title}</b> · {d.task.description||"—"}</p><p>{d.task.pickup_address||"—"} ← {d.task.delivery_address||"—"} · {d.task.status} · מועד מתוכנן: {date(d.task.scheduled_at)}</p></>}
               {d.plan&&<><h3>תוכנית חלוקה ומשקל</h3><p>תאריך: {d.plan.work_date} · סטטוס: {d.plan.status} · משקל נוכחי: {d.plan.current_gross_weight_kg??"—"} ק״ג · מגבלת משקל כולל: {d.plan.registered_gross_limit_kg??"—"} ק״ג · מגבלת סרן: {d.plan.registered_axle_limit_kg??"—"} ק״ג</p><p>משקל טרה: {d.plan.tare_weight_kg??"—"} ק״ג · עומס סרן מרבי נמדד: {d.plan.current_heaviest_axle_kg??"—"} ק״ג</p><p>אסמכתת שקילה: {d.plan.measurement_reference||"—"} · מקור: {d.plan.measurement_source||"—"} · נמדד: {date(d.plan.measurement_at)}</p></>}
+              {d.dailyLoadEvents.length>0&&<><h3>יומן שקילות ושינויי מטען</h3>{d.dailyLoadEvents.map(event=><div key={event.id} style={detailCard}><b>{event.operation_kind==="load"?"העמסה":"פריקה"} · {event.quantity_kg} ק״ג · גרסה {event.revision}</b><div>משקל כולל קודם: {event.previous_gross_weight_kg} ק״ג · לאחר הפעולה: {event.resulting_gross_weight_kg} ק״ג · עומס סרן מרבי: {event.resulting_heaviest_axle_kg} ק״ג</div><small>{date(event.measured_at)} · {event.measurement_source} · אסמכתה: {event.measurement_reference}</small></div>)}</>}
               {d.stops.length>0&&<><h3>תחנות מסלול העבודה</h3>{d.stops.map(stop=><div key={stop.id} style={detailCard}><b>תחנה {stop.sequence_no} · {stop.operation_kind==="unload"?"פריקה":"איסוף"}</b><div>{stop.address}</div><small>סטטוס: {stop.status} · מתוכנן: {stop.planned_quantity_kg??"—"} ק״ג · בפועל: {stop.actual_quantity_kg??"—"} ק״ג · הושלם: {date(stop.completed_at)}</small>{stop.skipped_reason&&<p>סיבת דילוג: {stop.skipped_reason} · מועד דילוג: {date(stop.skipped_at)}</p>}</div>)}</>}
               {d.shipments.length>0&&<><h3>משלוחים ולקוחות ששויכו לנסיעה</h3>{d.shipments.map(shipment=>{const customer=customerById.get(shipment.customer_id);const linked=d.assignments.filter(a=>a.shipment_id===shipment.id);return <div key={shipment.id} style={detailCard}><b>{customer?.display_name||shipment.customer_name||"לקוח לא צוין"}</b><div>משלוח: {shipment.delivery_reference||shipment.customer_reference||"—"} · סטטוס: {shipment.status}</div>{shipment.notes&&<p>{shipment.notes}</p>}{linked.map(link=>{const stop=stopById.get(link.shipment_stop_id);const rows=d.stopLines.filter(x=>x.stop_id===link.shipment_stop_id);return <div key={link.shipment_stop_id} style={{marginTop:8,paddingTop:8,borderTop:"1px solid #edf0f5"}}><b>תחנת משלוח {stop?.sequence_no??"—"} · {stop?.address||"כתובת לא צוינה"}</b><div>סטטוס: {stop?.status||"—"} · {stop?.exception_reason||""}</div>{rows.map(row=>{const line=lineById.get(row.shipment_line_id);return <div key={row.id} style={{fontSize:13,marginTop:4}}>{line?.description||line?.item_code||"פריט"} · מתוכנן {row.planned_quantity??"—"} · נמסר {row.delivered_quantity??"—"} · אושר {row.accepted_quantity??"לא תועד"} · פגום {row.damaged_quantity??"—"} · נדחה {row.rejected_quantity??"—"} · הוחזר {row.returned_quantity??"—"}</div>})}</div>})}</div>})}</>}
               {d.shipments.length===0&&d.plan&&<p>לא נמצאו משלוחים מקושרים לתוכנית זו.</p>}
