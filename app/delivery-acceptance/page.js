@@ -14,6 +14,8 @@ const quantityFields = [
   ["returned_quantity", "הוחזר"]
 ];
 
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+
 const blankResult = () => ({
   delivered_quantity: "",
   accepted_quantity: "",
@@ -50,7 +52,7 @@ export default function DeliveryAcceptancePage() {
         notify("המערכת עדיין לא הוגדרה לחיבור למסד הנתונים.", "error");
         return;
       }
-      const { data: authData, error: authError } = await supabase.auth.getSession();
+      const { data: authData, error: authError } = await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
       if(!isCurrent())return;
       if (authError) throw authError;
       const currentSession = authData?.session;
@@ -60,7 +62,7 @@ export default function DeliveryAcceptancePage() {
       }
       authUserIdRef.current=currentSession.user.id;
       setSession(currentSession);
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, currentSession.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, currentSession.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
       if(!isCurrent())return;
       if (workspaceError) throw workspaceError;
       const currentFleet = workspace?.fleet;
@@ -74,13 +76,13 @@ export default function DeliveryAcceptancePage() {
       const manager = ["owner", "fleet_manager", "dispatcher"].includes(currentFleet.role);
       let driverId = null;
       if (!manager) {
-        const { data: driver, error: driverError } = await supabase
+        const { data: driver, error: driverError } = await withTimeout(supabase
           .from("drivers")
           .select("id")
           .eq("fleet_id", currentFleet.id)
           .eq("user_id", currentSession.user.id)
           .eq("status", "active")
-          .maybeSingle();
+          .maybeSingle(),12000,"בדיקת שיוך הנהג ארכה יותר מדי.");
         if(!isCurrent())return;
         if (driverError) throw driverError;
         driverId = driver?.id || null;
@@ -97,7 +99,7 @@ export default function DeliveryAcceptancePage() {
         .eq("fleet_id", currentFleet.id)
         .in("status", ["planned", "assigned", "in_transit", "partially_delivered", "delivery_exception"]);
       if (driverId) shipmentQuery = shipmentQuery.eq("assigned_driver_id", driverId);
-      const { data: shipmentRows, error: shipmentError } = await shipmentQuery;
+      const { data: shipmentRows, error: shipmentError } = await withTimeout(shipmentQuery,15000,"טעינת המשלוחים ארכה יותר מדי.");
       if(!isCurrent())return;
       if (shipmentError) throw shipmentError;
       const shipmentIds = (shipmentRows || []).map(row => row.id);
@@ -107,7 +109,7 @@ export default function DeliveryAcceptancePage() {
         return;
       }
 
-      const [{ data: stopRows, error: stopError }, { data: cargoRows, error: cargoError }] = await Promise.all([
+      const [{ data: stopRows, error: stopError }, { data: cargoRows, error: cargoError }] = await withTimeout(Promise.all([
         supabase.from("shipment_stops")
           .select("id,fleet_id,shipment_id,sequence_no,address,status,exception_reason")
           .eq("fleet_id", currentFleet.id)
@@ -119,7 +121,7 @@ export default function DeliveryAcceptancePage() {
           .eq("fleet_id", currentFleet.id)
           .in("shipment_id", shipmentIds)
           .order("line_no")
-      ]);
+      ]),15000,"טעינת פרטי התחנות והמטען ארכה יותר מדי.");
       if(!isCurrent())return;
       if (stopError) throw stopError;
       if (cargoError) throw cargoError;
@@ -127,10 +129,10 @@ export default function DeliveryAcceptancePage() {
       const stopIds = (stopRows || []).map(row => row.id);
       let stopLineRows = [];
       if (stopIds.length) {
-        const { data, error } = await supabase.from("shipment_stop_lines")
+        const { data, error } = await withTimeout(supabase.from("shipment_stop_lines")
           .select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity")
           .eq("fleet_id", currentFleet.id)
-          .in("stop_id", stopIds);
+          .in("stop_id", stopIds),12000,"טעינת כמויות התחנות ארכה יותר מדי.");
         if(!isCurrent())return;
         if (error) throw error;
         stopLineRows = data || [];
