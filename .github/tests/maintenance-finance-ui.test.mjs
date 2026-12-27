@@ -14,8 +14,8 @@ test("maintenance UI never fetches or displays legacy cost on driver-visible mai
 
 test("maintenance financial records and reserve data are fetched only for fleet owners and managers",async()=>{
  const page=await read("app/maintenance/page.js");
- assert.match(page,/manager \? supabase\.from\("vehicle_maintenance_financials"\)/);
- assert.match(page,/manager \? supabase\.from\("vehicle_maintenance_reserve_view"\)/);
+ assert.match(page,/manager \? loadAllRows\(\(\)=>supabase\.from\("vehicle_maintenance_financials"\)/);
+ assert.match(page,/manager \? loadAllRows\(\(\)=>supabase\.from\("vehicle_maintenance_reserve_view"\)/);
  assert.match(page,/\["owner","fleet_manager"\]\.includes\(current\.role\)/);
  assert.match(page,/record_vehicle_maintenance_financial/);
  assert.match(page,/void_vehicle_maintenance_financial/);
