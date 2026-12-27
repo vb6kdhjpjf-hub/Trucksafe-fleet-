@@ -176,6 +176,11 @@ The compliance schema has an append-only audit table and trigger for upload, rev
 
 **Remaining:** archived documents are hidden from the active list with no archive browser or restore action; audit pagination/filtering is not implemented; file MIME is still client metadata rather than server-side magic-byte verification; document list/audit queries are not yet paginated for very large fleets. Validate the updated flow on iPhone and verify cleanup behavior against the private storage policy before release.
 
+### P0 — Enterprise migration is still a preview-only CSV checker, not a working migration system
+The current `/imports` page supports only driver and vehicle CSV parsing, column mapping, local validation, duplicate preflight and rejected-row export. It explicitly performs no server upload, no persistence and no commit. The existing `enterprise_import_*` tables are marked test-only and read-only; the repository's own implementation/API/commit documents explicitly state that no upload endpoint, storage bucket, worker, or mutation RPC exists. There is no completed migration of customers, shipments, trips, delivery documents, fuel, expenses, maintenance, invoices or payments, and no ERP/API connector, delta sync, durable chunk worker, reconciliation report or cutover/rollback path.
+
+**This is a launch blocker for the promised 200–2,000+ vehicle enterprise onboarding proposition.** The design documents are a useful foundation, but the product must not be marketed as supporting one-click enterprise migration until the secure upload, validation, idempotent staged commit, cross-tenant tests, reconciliation, delta sync and rollback workflow is implemented and tested.
+
 ### P0 — Open feature PRs are stacked on moving bases and are not yet one tested release candidate
 PR #58 (task editing and dashboard loading) is based directly on `release/review-candidate-2026-12`. PRs #59–#66 form a dependency stack whose base chain begins at the task-edit branch; PR #66's Preview currently builds commit `a83c843`, which does not contain the latest task-branch hardening commits. PR #70 (trip dossier) is a separate PR directly against the release candidate. Therefore the individual green CI/Preview results do not yet prove that the combined feature set builds or works together.
 
