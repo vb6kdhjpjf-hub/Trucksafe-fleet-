@@ -88,3 +88,12 @@ test("customer idempotency migration prevents bypass through legacy direct RPCs"
   assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_idempotent/);
   assert.match(customerIdempotencyMigration,/grant execute on function public\.create_customer_site_idempotent/);
 });
+
+test("enterprise customer and delivery-site catalogues paginate fully and fail closed at the safety cap",()=>{
+  assert.match(customerPage,/async function loadAllRows\(buildQuery,\{pageSize=500,maxRows=10000/);
+  assert.match(customerPage,/\.range\(offset,offset\+pageSize-1\)/);
+  assert.match(customerPage,/if\(page\.length<pageSize\)return rows/);
+  assert.match(customerPage,/המאגר חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית/);
+  assert.match(customerPage,/\.order\("display_name"\)\.order\("id"\)/);
+  assert.match(customerPage,/\.order\("site_name"\)\.order\("id"\)/);
+});
