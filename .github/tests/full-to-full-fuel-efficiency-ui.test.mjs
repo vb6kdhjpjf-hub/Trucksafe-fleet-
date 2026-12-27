@@ -31,6 +31,8 @@ test("fuel efficiency history uses bounded deterministic pagination instead of a
  assert.match(s,/loadAllRows\(\(\)=>supabase\.from\("drivers"\)/);
  assert.match(s,/loadAllRows\(\(\)=>supabase\.from\("vehicle_fuel_efficiency"\)/);
  assert.match(s,/order\("period_end_at",\{ascending:false\}\)\.order\("closing_full_fill_id"\)/);
+ assert.match(s,/order\("occurred_at",\{ascending:false\}\)\.order\("id"\)\.range\(0,249\)/);
+ assert.match(s,/order\("occurred_at",\{ascending:false\}\)\.order\("id"\)\.range\(offset,offset\+249\)/);
  assert.match(s,/fuelEfficiency\.slice\(0,500\)\.map\(period/);
  assert.doesNotMatch(s,/vehicle_fuel_efficiency"\).*\.limit\(500\)/);
  assert.match(s,/\]\),60000,"טעינת ספר הדלק ארכה יותר מדי/);
