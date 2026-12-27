@@ -26,4 +26,9 @@ test("work order and shipment child queries are fleet-scoped and deterministical
   assert.match(source, /from\("shipment_lines"\).*\.eq\("fleet_id",fleetId\).*\.order\("shipment_id"\)\.order\("id"\)/);
   assert.doesNotMatch(source, /\.limit\(1000\)/);
   assert.doesNotMatch(source, /\.in\("work_order_id",orderIds\)/);
+  assert.match(source, /const \\[visibleOrderCount,setVisibleOrderCount\\]=useState\\(100\\)/);
+  assert.match(source, /const visibleOrders=orders\\.slice\\(0,visibleOrderCount\\)/);
+  assert.match(source, /visibleOrders\\.map\\(order/);
+  assert.match(source, /setVisibleOrderCount\\(count=>Math\\.min\\(count\\+100,orders\\.length\\)\\)/);
+  assert.doesNotMatch(source, /orders\\.map\\(order/);
 });
