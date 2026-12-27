@@ -598,7 +598,7 @@ export default function DailyWorkPage() {
               const hasProgressedShipmentDelivery = linkedAssignments.some(link => ["in_progress","completed","partially_completed"].includes(shipmentStops.find(item => item.id === link.shipment_stop_id)?.status));
               const input = measurements[stop.id] || {};
               const expected = Number(plan.current_gross_weight_kg) + (stop.operation_kind === "load" ? 1 : -1) * Number(input.quantity_kg ?? stop.planned_quantity_kg);
-              return <section className="daily-stop" key={stop.id}>
+              return <section className="daily-stop" id={"daily-stop-" + stop.id} key={stop.id}>
                 <div className="daily-stop-heading"><b>{stop.sequence_no}. {stop.operation_kind === "load" ? "העמסה" : "פריקה"} · {stop.address}</b><span className={stop.status === "completed" ? "task-status task-completed" : "task-status task-pending"}>{stop.status === "completed" ? "הושלמה" : stop.status === "skipped" ? "דולגה" : "ממתינה"}</span></div>
                 <p>כמות מתוכננת: {Number(stop.planned_quantity_kg).toLocaleString("he-IL")} ק״ג {stop.actual_quantity_kg ? "· בוצעו " + Number(stop.actual_quantity_kg).toLocaleString("he-IL") + " ק״ג" : ""}</p>
                 {stop.status === "skipped" && <small className="daily-skipped-reason">סיבת דילוג: {stop.skipped_reason || "לא צוין"}</small>}
