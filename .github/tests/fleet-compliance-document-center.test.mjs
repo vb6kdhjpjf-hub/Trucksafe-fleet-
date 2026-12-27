@@ -255,3 +255,14 @@ test("driver compliance document reads are explicitly fleet scoped and hide arch
  assert.match(driverReadPolicyMigration,/private\.is_fleet_member\(public\.fleet_compliance_documents\.fleet_id\)/);
  assert.doesNotMatch(driverReadPolicyMigration,/d\.fleet_id\s*=\s*d\.fleet_id/);
 });
+
+test("trailer creation keeps the same idempotency UUID across uncertain retries",()=>{
+ assert.match(trailers,/createRequestRef=useRef\(null\)/);
+ assert.match(trailers,/requestPayload=JSON\.stringify\(payload\)/);
+ assert.match(trailers,/createRequestRef\.current\.payload!==requestPayload/);
+ assert.match(trailers,/id:globalThis\.crypto\.randomUUID\(\)/);
+ assert.match(trailers,/const trailerId=editing\?\.id\|\|createRequestRef\.current\.id/);
+ assert.match(trailers,/if\(!editing\)createRequestRef\.current=null/);
+ assert.match(trailers,/שמירת הנגרח ארכה יותר מדי|שמירת הנגרר ארכה יותר מדי/);
+ assert.match(trailers,/אימות שמירת הנגרר ארך יותר מדי/);
+});
