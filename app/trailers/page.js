@@ -19,7 +19,7 @@ export default function TrailersPage(){
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [fleet,setFleet]=useState(null),[trailers,setTrailers]=useState([]),[vehicles,setVehicles]=useState([]);
  const [form,setForm]=useState(blank),[editing,setEditing]=useState(null),[showForm,setShowForm]=useState(false),[message,setMessage]=useState("");
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0),saveInFlightRef=useRef(false);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0),saveInFlightRef=useRef(false),createRequestRef=useRef(null);
  const canManage=["owner","fleet_manager"].includes(fleet?.role);
  async function load(id,authGeneration=authGenerationRef.current){
   const requestGeneration=++loadGenerationRef.current;
@@ -36,7 +36,7 @@ export default function TrailersPage(){
   if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
   let alive=true;
   const clearPrivateState=()=>{
-   authGenerationRef.current+=1;loadGenerationRef.current+=1;saveInFlightRef.current=false;
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;saveInFlightRef.current=false;createRequestRef.current=null;
    setFleet(null);setTrailers([]);setVehicles([]);setForm(blank);setEditing(null);setShowForm(false);setBusy(false);setMessage("");
   };
   const initialAuthGeneration=authGenerationRef.current;
@@ -61,7 +61,7 @@ export default function TrailersPage(){
   finally{if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);}})();
   return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
  },[router]);
- function startAdd(){setEditing(null);setForm(blank);setShowForm(true);setMessage("");}
+ function startAdd(){createRequestRef.current=null;setEditing(null);setForm(blank);setShowForm(true);setMessage("");}
  function startEdit(item){setEditing(item);setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,item[k]==null?"":String(item[k])] )));setShowForm(true);setMessage("");}
  async function save(e){
   e.preventDefault();if(!fleet||!canManage||busy||saveInFlightRef.current)return;
@@ -86,17 +86,21 @@ export default function TrailersPage(){
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
    status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
   };
-  const trailerId=editing?.id||globalThis.crypto.randomUUID();
+  const requestPayload=JSON.stringify(payload);
+  if(!editing&&(!createRequestRef.current||createRequestRef.current.payload!==requestPayload)){
+   createRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
+  }
+  const trailerId=editing?.id||createRequestRef.current.id;
   saveInFlightRef.current=true;setBusy(true);setMessage("");
   try{
    const result=editing
-    ?await supabase.from("trailers").update(payload).eq("id",trailerId).eq("fleet_id",fleet.id).select("id").maybeSingle()
-    :await supabase.from("trailers").insert({...payload,id:trailerId,fleet_id:fleet.id}).select("id").single();
+    ?await withTimeout(supabase.from("trailers").update(payload).eq("id",trailerId).eq("fleet_id",fleet.id).select("id").maybeSingle(),15000,"שמירת פרטי הנגרר ארכה יותר מדי.")
+    :await withTimeout(supabase.from("trailers").insert({...payload,id:trailerId,fleet_id:fleet.id}).select("id").single(),15000,"שמירת הנגרר ארכה יותר מדי. ניתן לנסות שוב; מזהה הבקשה נשמר כדי למנוע כפילות.");
    if(result.error||!result.data?.id){
     // A lost response may follow a committed write. Verify the same UUID and
     // exact update timestamp before telling the user to retry.
-    const {data:existing,error:lookupError}=await supabase.from("trailers")
-      .select("id,updated_at,registration_number").eq("id",trailerId).eq("fleet_id",fleet.id).maybeSingle();
+    const {data:existing,error:lookupError}=await withTimeout(supabase.from("trailers")
+      .select("id,updated_at,registration_number").eq("id",trailerId).eq("fleet_id",fleet.id).maybeSingle(),10000,"אימות שמירת הנגרר ארך יותר מדי.");
     const committed=!!existing&&existing.registration_number===payload.registration_number&&
       (!editing||Date.parse(existing.updated_at)===Date.parse(payload.updated_at));
     if(lookupError||!committed){
@@ -106,6 +110,7 @@ export default function TrailersPage(){
     }
    }
    if(!isCurrent())return;
+   if(!editing)createRequestRef.current=null;
    setShowForm(false);setEditing(null);setForm(blank);
    try{
     await load(fleet.id,authGeneration);
