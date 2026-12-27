@@ -32,3 +32,11 @@ test("task workspace reads are bounded and newer requests invalidate older ones"
   assert.match(page,/טעינת נתוני המשימות והצי ארכה יותר מדי/);
   assert.match(page,/טעינת בדיקות הרכב ארכה יותר מדי/);
 });
+
+test("task status, trip lifecycle and GPS writes have bounded waits",()=>{
+  assert.match(page,/withTimeout\(supabase\.from\("tasks"\)\.update/);
+  assert.match(page,/withTimeout\(supabase\.rpc\("start_trip_with_inspection"/);
+  assert.match(page,/withTimeout\(supabase\.rpc\("finish_trip"/);
+  assert.match(page,/withTimeout\(supabase\.from\("trip_locations"\)\.insert/);
+  assert.match(page,/הנסיעה הסתיימה ונשמרה, אך הרשימה לא התרעננה/);
+});
