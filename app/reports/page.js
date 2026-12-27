@@ -224,7 +224,7 @@ export default function ReportsPage() {
       <div style={{ display: "flex", gap: 8 }}><button onClick={exportCsv} style={btn}><Download size={16}/> ייצוא לאקסל</button><button onClick={() => loadReport(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button><button onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button></div>
     </header>
     {error && <p style={{ background: "#fff0f0", padding: 12, borderRadius: 10 }}>{error}</p>}
-    {(tripDataCapped||maintenanceDataCapped||incidentDataCapped)&&<div className="auth-message" role="status" style={{marginTop:12}}>אזהרה: הדוח עשוי להיות חלקי כי הגעת למגבלת הטעינה של 500 רשומות. {tripDataCapped?"נסיעות: 500. ":""}{maintenanceDataCapped?"טיפולים: 500. ":""}{incidentDataCapped?"אירועי בטיחות: 500. ":""}הייצוא כולל את הנתונים שנטענו בלבד ואינו דוח מלא לכל הצי.</div>
+    {(tripDataCapped||maintenanceDataCapped||incidentDataCapped)&&<div className="auth-message" role="status" style={{marginTop:12}}>אזהרה: הדוח עשוי להיות חלקי כי הגעת למגבלת הטעינה של 500 רשומות. {tripDataCapped?"נסיעות: 500. ":""}{maintenanceDataCapped?"טיפולים: 500. ":""}{incidentDataCapped?"אירועי בטיחות: 500. ":""}הייצוא כולל את הנתונים שנטענו בלבד ואינו דוח מלא לכל הצי.</div>}
     {loading ? <p>טוען דוחות...</p> : <>
       <section style={{ ...panel, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
         <label>תקופה <select value={period} onChange={e=>setPeriod(e.target.value)} style={field}><option value="7">7 ימים</option><option value="30">30 ימים</option><option value="90">90 ימים</option><option value="365">שנה</option></select></label>
