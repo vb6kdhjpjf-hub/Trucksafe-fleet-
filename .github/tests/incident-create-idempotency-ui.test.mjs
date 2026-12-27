@@ -29,3 +29,10 @@ test("incident resolution is bounded and reports committed updates separately fr
   assert.match(page,/withTimeout\(supabase\.from\("incidents"\)\.update/);
   assert.match(page,/האירוע סומן כטופל, אך הרשימה לא התרעננה/);
 });
+
+test("ambiguous incident writes keep the submit lock until a safe reload retry",()=>{
+  assert.match(page,/let requestStarted=false,preserveLock=false/);
+  assert.match(page,/preserveLock=requestStarted/);
+  assert.match(page,/if\(!preserveLock\)incidentSubmitInFlightRef\.current=false/);
+  assert.match(page,/רענן את המסך לפני ניסיון חוזר עם אותם פרטים/);
+});
