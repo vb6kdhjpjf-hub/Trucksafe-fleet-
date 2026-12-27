@@ -273,6 +273,7 @@ export default function ShipmentsPage(){
   const authUserIdRef=useRef(null);
   const createShipmentInFlightRef=useRef(false);
   const createShipmentAttemptRef=useRef(null);
+  const shipmentPrefillHandledRef=useRef(false);
   const role=fleet?.role||"";
   const canManage=["owner","fleet_manager","dispatcher"].includes(role);
   const canOverride=["owner","fleet_manager"].includes(role);
@@ -326,6 +327,20 @@ export default function ShipmentsPage(){
     }));
     if(!isCurrent())return;
     setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setTasks(taskRows.data||[]);setNotes(enrichedNotes);
+    if(!shipmentPrefillHandledRef.current&&typeof window!=="undefined"){
+      const requestedTaskId=new URLSearchParams(window.location.search).get("taskId");
+      if(requestedTaskId){
+        shipmentPrefillHandledRef.current=true;
+        const requestedTask=(taskRows.data||[]).find(task=>task.id===requestedTaskId);
+        if(requestedTask&&requestedTask.assigned_driver_id&&requestedTask.assigned_vehicle_id){
+          setForm({...emptyForm(),task_id:requestedTask.id,assigned_driver_id:requestedTask.assigned_driver_id,assigned_vehicle_id:requestedTask.assigned_vehicle_id});
+          setShowForm(true);
+          notify("המשימה קושרה מראש. יש להשלים לקוח, פריטי מטען ותחנות מסירה.","info");
+        }else{
+          notify("המשימה אינה משויכת לנהג ולרכב או שאינה זמינה למשלוח. יש לבדוק את השיבוץ במסך המשימות.","error");
+        }
+      }
+    }
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
