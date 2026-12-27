@@ -672,7 +672,7 @@ export default function DailyWorkPage() {
                     </select>
                   </label>
                   <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
-                  {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} המשלוחים בכתובת זו</button>}
+                  {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} תחנות המשלוח בכתובת זו</button>}
                   {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב, שתאריך האספקה תואם לתאריך הקו ושהכתובת תואמת.</small>}
                 </div>}
                 {plan.status === "active" && stop.status === "pending" && <div className="daily-measurement-form">
