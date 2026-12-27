@@ -179,6 +179,18 @@ test("document center bounds session, workspace and list loading time",()=>{
  assert.match(docs,/טעינת סביבת החברה ארכה יותר מדי/);
 });
 
+test("document upload validates metadata bounds and cleans up a failed temporary object",()=>{
+ assert.match(docs,/file\.name\.length>255/);
+ assert.match(docs,/title\.trim\(\)\.length>160/);
+ assert.match(docs,/documentNumber\.trim\(\)\.length>128/);
+ assert.match(docs,/if\(uploadError\)\{[\s\S]*?storage\.from\(BUCKET\)\.remove\(\[path\]\)/);
+ assert.match(docs,/לא ניתן לוודא שנמחק הקובץ הזמני/);
+ assert.match(docs,/maxLength=\{160\}/);
+ assert.match(docs,/maxLength=\{128\}/);
+ assert.match(docs,/maxLength=\{1000\}/);
+ assert.match(docs,/note\.length>1000/);
+});
+
 test("document upload prevents duplicate submits and verifies ambiguous database outcomes before cleanup",()=>{
  assert.match(docs,/uploadInFlightRef=useRef\(false\)/);
  assert.match(docs,/uploadInFlightRef\.current\)return/);
