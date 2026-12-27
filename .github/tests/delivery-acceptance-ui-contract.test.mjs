@@ -16,7 +16,7 @@ test("delivery acceptance workspace explicitly records all five quantity outcome
     assert.match(page, new RegExp(field));
   }
   assert.match(page, /record_shipment_stop_result/);
-  assert.match(page, /p_event_key: crypto\.randomUUID\(\)/);
+  assert.match(page, /p_event_key: pendingRequest\.key/);
   assert.match(page, /accepted_quantity \+ values\.returned_quantity > values\.delivered_quantity/);
   assert.match(page, /נדרשת סיבה מתועדת/);
 });
