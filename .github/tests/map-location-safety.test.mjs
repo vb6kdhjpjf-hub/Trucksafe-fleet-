@@ -321,7 +321,7 @@ test("main dashboard clears private fleet state and rejects stale fleet and GPS 
   assert.ok(source.includes("const authGenerationRef=useRef(0)"));
   assert.ok(source.includes("nextUserId!==authUserIdRef.current"));
   assert.ok(source.includes("requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current"));
-  assert.ok(source.includes("authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId"));
+  assert.ok(source.includes("requestId===liveLocationRequestRef.current&&authGeneration===authGenerationRef.current&&fleet?.id===currentFleetId"));
   assert.ok(source.includes("setIncidentAlerts([])"));
   assert.ok(source.includes("window.location.reload()"));
 });
