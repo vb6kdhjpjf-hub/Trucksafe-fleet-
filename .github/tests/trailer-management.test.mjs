@@ -45,3 +45,8 @@ test("trailer create and update writes use stable IDs and verify ambiguous commi
  assert.match(source,/לא ניתן לוודא אם הנגרר נשמר/);
  assert.match(source,/saveInFlightRef\.current\)return/);
 });
+
+test("a stale trailer save cannot release a newer account's in-flight lock",()=>{
+ assert.match(source,/const saveLockToken=\{\};saveInFlightRef\.current=saveLockToken/);
+ assert.match(source,/if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
+});
