@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
@@ -34,13 +34,16 @@ export default function DeliveryAcceptancePage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [messageKind, setMessageKind] = useState("info");
+  const authGenerationRef=useRef(0),loadGenerationRef=useRef(0),authUserIdRef=useRef(null),submitKeysRef=useRef(new Map());
 
   const notify = (value, kind = "info") => {
     setMessage(value);
     setMessageKind(kind);
   };
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (authGeneration=authGenerationRef.current) => {
+    const requestGeneration=++loadGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
     setLoading(true);
     try {
       if (!isSupabaseConfigured) {
@@ -48,14 +51,17 @@ export default function DeliveryAcceptancePage() {
         return;
       }
       const { data: authData, error: authError } = await supabase.auth.getSession();
+      if(!isCurrent())return;
       if (authError) throw authError;
       const currentSession = authData?.session;
       if (!currentSession?.user?.id) {
         router.replace("/login");
         return;
       }
+      authUserIdRef.current=currentSession.user.id;
       setSession(currentSession);
       const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, currentSession.user.id);
+      if(!isCurrent())return;
       if (workspaceError) throw workspaceError;
       const currentFleet = workspace?.fleet;
       if (!currentFleet?.id) {
@@ -75,10 +81,11 @@ export default function DeliveryAcceptancePage() {
           .eq("user_id", currentSession.user.id)
           .eq("status", "active")
           .maybeSingle();
+        if(!isCurrent())return;
         if (driverError) throw driverError;
         driverId = driver?.id || null;
         if (!driverId) {
-          setStops([]);
+          setStops([]);setResults({});setReasons({});
           notify("אין נהג פעיל המשויך לחשבון הזה בצי.", "error");
           return;
         }
@@ -91,11 +98,12 @@ export default function DeliveryAcceptancePage() {
         .in("status", ["planned", "assigned", "in_transit", "partially_delivered", "delivery_exception"]);
       if (driverId) shipmentQuery = shipmentQuery.eq("assigned_driver_id", driverId);
       const { data: shipmentRows, error: shipmentError } = await shipmentQuery;
+      if(!isCurrent())return;
       if (shipmentError) throw shipmentError;
       const shipmentIds = (shipmentRows || []).map(row => row.id);
       if (!shipmentIds.length) {
         setStops([]);
-        setResults({});
+        setResults({});setReasons({});
         return;
       }
 
@@ -112,6 +120,7 @@ export default function DeliveryAcceptancePage() {
           .in("shipment_id", shipmentIds)
           .order("line_no")
       ]);
+      if(!isCurrent())return;
       if (stopError) throw stopError;
       if (cargoError) throw cargoError;
 
@@ -122,6 +131,7 @@ export default function DeliveryAcceptancePage() {
           .select("id,fleet_id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity")
           .eq("fleet_id", currentFleet.id)
           .in("stop_id", stopIds);
+        if(!isCurrent())return;
         if (error) throw error;
         stopLineRows = data || [];
       }
@@ -139,9 +149,13 @@ export default function DeliveryAcceptancePage() {
         shipment: shipmentMap.get(stop.shipment_id),
         lines: lineMap.get(stop.id) || []
       })).filter(stop => stop.shipment && stop.lines.length);
+      if(!isCurrent())return;
       setStops(built);
+      const validLineIds=new Set(built.flatMap(stop=>stop.lines.map(line=>line.id)));
+      const validStopIds=new Set(built.map(stop=>stop.id));
+      setReasons(old=>Object.fromEntries(Object.entries(old).filter(([id])=>validStopIds.has(id))));
       setResults(old => {
-        const next = { ...old };
+        const next = Object.fromEntries(Object.entries(old).filter(([id])=>validLineIds.has(id)));
         for (const stop of built) {
           for (const line of stop.lines) {
             if (!next[line.id]) next[line.id] = blankResult();
@@ -150,15 +164,28 @@ export default function DeliveryAcceptancePage() {
         return next;
       });
     } catch (error) {
-      notify("לא ניתן לטעון את תחנות האספקה: " + (error?.message || "שגיאה לא ידועה"), "error");
+      if(isCurrent())notify("לא ניתן לטעון את תחנות האספקה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
-      setLoading(false);
+      if(isCurrent())setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let alive=true;
+    const clearPrivateState=()=>{
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;submitKeysRef.current.clear();
+      setSession(null);setFleet(null);setRole("");setStops([]);setResults({});setReasons({});setBusyStop("");setMessage("");setMessageKind("info");setLoading(true);
+    };
+    const initialAuthGeneration=authGenerationRef.current;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+      const nextUserId=nextSession?.user?.id||null;
+      if(nextUserId&&authUserIdRef.current&&nextUserId!==authUserIdRef.current){clearPrivateState();authUserIdRef.current=nextUserId;if(typeof window!=="undefined")window.location.reload();return;}
+      if(!nextSession){authUserIdRef.current=null;clearPrivateState();router.replace("/login");}
+      else authUserIdRef.current=nextUserId;
+    });
+    loadData(initialAuthGeneration);
+    return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
+  }, [loadData,router]);
 
   function updateQuantity(lineId, field, value) {
     setResults(old => ({
@@ -169,6 +196,8 @@ export default function DeliveryAcceptancePage() {
 
   async function submitStop(stop) {
     if (!session?.user?.id || !fleet?.id || busyStop) return;
+    const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;
+    const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
     const payload = [];
     let needsReason = false;
     for (const line of stop.lines) {
@@ -203,6 +232,9 @@ export default function DeliveryAcceptancePage() {
       return;
     }
 
+    const requestFingerprint=JSON.stringify({stopId:stop.id,reason,payload});
+    let pendingRequest=submitKeysRef.current.get(stop.id);
+    if(!pendingRequest||pendingRequest.fingerprint!==requestFingerprint){pendingRequest={fingerprint:requestFingerprint,key:globalThis.crypto.randomUUID()};submitKeysRef.current.set(stop.id,pendingRequest);}
     setBusyStop(stop.id);
     notify("");
     try {
@@ -210,17 +242,19 @@ export default function DeliveryAcceptancePage() {
         p_fleet_id: fleet.id,
         p_shipment_id: stop.shipment_id,
         p_stop_id: stop.id,
-        p_event_key: crypto.randomUUID(),
+        p_event_key: pendingRequest.key,
         p_results: payload,
         p_exception_reason: reason || null
       });
       if (error) throw error;
+      if(!isCurrent())return;
+      submitKeysRef.current.delete(stop.id);
       notify("כמויות המסירה והאישור נשמרו בהצלחה. אפשר להמשיך לתעודת המסירה.", "success");
-      await loadData();
+      await loadData(actionGeneration);
     } catch (error) {
-      notify("לא ניתן לשמור את תוצאות המסירה: " + (error?.message || "שגיאה לא ידועה"), "error");
+      if(isCurrent())notify("לא ניתן לשמור את תוצאות המסירה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
-      setBusyStop("");
+      if(isCurrent())setBusyStop("");
     }
   }
 
