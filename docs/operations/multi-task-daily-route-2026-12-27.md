@@ -24,3 +24,6 @@
 - שינוי סדר התחנות נמצא ב-SHA `190e7e12818d046da8d9334be736041b6ff08ca2`; CI run [52101336994](https://github.com/vb6kdhjpjf-hub/Trucksafe-fleet-/actions/runs/52101336994) עדיין ממתין.
 - PR נשאר Draft ואינו מוכן למיזוג.
 - לא הופעלה מיגרציה ב-Test או ב-Production; לא בוצע merge ל-main ולא בוצעה פריסת Production.
+
+
+- Follow-up navigation change: the active route's highlighted next stop links directly to its existing load-ledger card (`/daily-work#daily-stop-<id>`). Each daily stop now exposes a stable anchor; this reuses the existing server-validated measurement workflow rather than adding a duplicate stop-completion mechanism. CI for the navigation change is pending.
