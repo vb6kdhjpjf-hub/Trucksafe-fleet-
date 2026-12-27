@@ -97,5 +97,5 @@ test("manager can bulk-match all eligible customer stops at one exact-address ph
   assert.match(body, /shipment_stop_id: candidate\.id/);
   assert.match(body, /attach_daily_work_stop_shipment_stops/);
   assert.match(body, /כל לקוח נשאר עם משלוח, חתימה ותעודת משלוח נפרדים/);
-  assert.match(page, /שיוך כל \{candidates\.length\} המשלוחים בכתובת זו/);
+  assert.match(page, /שיוך כל \{candidates\.length\} תחנות המשלוח בכתובת זו/);
 });
