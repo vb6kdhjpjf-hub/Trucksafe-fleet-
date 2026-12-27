@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const page = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+const dashboard = readFileSync(new URL("../../app/page.js", import.meta.url), "utf8");
 
 test("task editing is available only to fleet managers before a trip starts", () => {
   assert.match(page, /\["pending", "assigned"\]\.includes\(task\?\.status\)/);
@@ -55,4 +56,13 @@ test("task screen authentication and workspace reads have bounded waits", () => 
   assert.match(page, /resolveFleetWorkspace\(supabase, user\.id\), 12000/);
   assert.match(page, /טעינת נתוני המשימות ארכה יותר מדי/);
   assert.match(page, /טעינת היסטוריית בדיקות הרכב ארכה יותר מדי/);
+});
+
+test("dashboard live locations use the fleet-scoped latest-location RPC instead of N+1 queries", () => {
+  assert.match(dashboard, /rpc\("get_latest_trip_locations",\{p_fleet_id:current\.id\}\)/);
+  assert.match(dashboard, /rpc\("get_latest_trip_locations",\{p_fleet_id:currentFleetId\}\)/);
+  assert.match(dashboard, /location\.trip_id/);
+  assert.match(dashboard, /location\.driver_name/);
+  assert.doesNotMatch(dashboard, /active\.data\.map\(async trip/);
+  assert.doesNotMatch(dashboard, /trips\.map\(async trip/);
 });
