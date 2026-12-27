@@ -26,7 +26,8 @@ export default function ReportsPage() {
   const [driverFilter, setDriverFilter] = useState("all");
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const [period, setPeriod] = useState("30");
-  const [error, setError] = useState("");\n  const [tripDataCapped,setTripDataCapped]=useState(false),[maintenanceDataCapped,setMaintenanceDataCapped]=useState(false),[incidentDataCapped,setIncidentDataCapped]=useState(false);
+  const [error, setError] = useState("");
+  const [tripDataCapped,setTripDataCapped]=useState(false),[maintenanceDataCapped,setMaintenanceDataCapped]=useState(false),[incidentDataCapped,setIncidentDataCapped]=useState(false);
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const reportRequestGenerationRef = useRef(0);
@@ -42,15 +43,18 @@ export default function ReportsPage() {
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
       .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500),15000,"טעינת הנסיעות לדוחות ארכה יותר מדי.");
     if (!isCurrent()) return false;
-    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }\n    if(!isCurrent())return false;setTripDataCapped((data||[]).length===500);
+    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }
+    if(!isCurrent())return false;setTripDataCapped((data||[]).length===500);
     const { data: maintenanceRows, error: maintenanceError } = await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500),15000,"טעינת הוצאות התחזוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }\n    if(!isCurrent())return false;setMaintenanceDataCapped((maintenanceRows||[]).length===500);
+    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }
+    if(!isCurrent())return false;setMaintenanceDataCapped((maintenanceRows||[]).length===500);
     if (!isCurrent()) return;
     setMaintenance(maintenanceRows || []);
     const { data: incidentRows, error: incidentError } = await withTimeout(supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500),15000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
     if (!isCurrent()) return;
-    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }\n    if(!isCurrent())return false;setIncidentDataCapped((incidentRows||[]).length===500);
+    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }
+    if(!isCurrent())return false;setIncidentDataCapped((incidentRows||[]).length===500);
     if (!isCurrent()) return;
     setIncidents(incidentRows || []);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
