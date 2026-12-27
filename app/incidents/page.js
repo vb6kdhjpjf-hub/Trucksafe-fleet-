@@ -10,6 +10,18 @@ const emptyForm = { incident_type: "תקלה ברכב", severity: "medium", desc
 const severityLabels = { low: "נמוכה", medium: "בינונית", high: "גבוהה", critical: "קריטית" };
 const statusLabels = { open: "פתוח", reported: "דווח", investigating: "בטיפול", resolved: "טופל" };
 
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function fingerprintIncidentPhoto(file){
+  if(!file)return null;
+  try{
+    const buffer=await file.arrayBuffer();
+    const digest=await globalThis.crypto.subtle.digest("SHA-256",buffer);
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  }catch{
+    return [file.name,file.size,file.type,file.lastModified].join(":");
+  }
+}
+
 export default function IncidentsPage() {
   const router = useRouter();
   const [session,setSession] = useState(null);
@@ -30,6 +42,8 @@ export default function IncidentsPage() {
   const authUserIdRef = useRef(null);
   const incidentLoadGenerationRef = useRef(0);
   const gpsRequestGenerationRef = useRef(0);
+  const incidentCreateRequestRef=useRef(null);
+  const incidentSubmitInFlightRef=useRef(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
@@ -38,6 +52,7 @@ export default function IncidentsPage() {
       authGenerationRef.current += 1;
       incidentLoadGenerationRef.current += 1;
       gpsRequestGenerationRef.current += 1;
+      incidentCreateRequestRef.current=null;incidentSubmitInFlightRef.current=false;
       setSession(null); setFleet(null); setIncidents([]); setDrivers([]); setVehicles([]);
       setForm(emptyForm); setShowForm(false); setBusy(false); setMessage("");
       setGps({latitude:null,longitude:null}); setGpsBusy(false); setPhotoFile(null); setResolutionNotes({});
@@ -58,7 +73,7 @@ export default function IncidentsPage() {
         router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({data,error}) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({data,error}) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
@@ -70,11 +85,11 @@ export default function IncidentsPage() {
       setMessage("לא הצלחנו לטעון את אירועי הבטיחות: " + (error?.message || "שגיאה לא ידועה"));
       setLoading(false);
     });
-    return () => { alive = false; authGenerationRef.current += 1; subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; incidentLoadGenerationRef.current += 1; gpsRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   },[router]);
 
   async function loadWorkspace(user, authGeneration = authGenerationRef.current) {
-    const { data, error } = await resolveFleetWorkspace(supabase, user.id);
+    const { data, error } = await withTimeout(resolveFleetWorkspace(supabase, user.id),12000,"טעינת סביבת הצי ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
@@ -85,10 +100,10 @@ export default function IncidentsPage() {
     setFleet(current);
     await loadIncidents(current.id, authGeneration);
     if (authGeneration !== authGenerationRef.current) return;
-    const [d,v] = await Promise.all([
+    const [d,v] = await withTimeout(Promise.all([
       supabase.from("drivers").select("id,full_name").eq("fleet_id",current.id),
       supabase.from("vehicles").select("id,registration_number").eq("fleet_id",current.id)
-    ]);
+    ]),12000,"טעינת רשימות הנהגים והרכבים ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
     if (!d.error) setDrivers(d.data||[]);
     if (!v.error) setVehicles(v.data||[]);
@@ -97,15 +112,15 @@ export default function IncidentsPage() {
   async function loadIncidents(fleetId, authGeneration = authGenerationRef.current) {
     const requestGeneration = ++incidentLoadGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === incidentLoadGenerationRef.current;
-    const {data,error} = await supabase.from("incidents")
+    const {data,error} = await withTimeout(supabase.from("incidents")
       .select("id,incident_type,severity,description,location_text,latitude,longitude,status,reported_at,resolved_at,driver_id,vehicle_id,photo_path")
-      .eq("fleet_id",fleetId).order("reported_at",{ascending:false});
+      .eq("fleet_id",fleetId).order("reported_at",{ascending:false}),12000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (error) setMessage("שגיאה בטעינת אירועי הבטיחות: "+error.message);
     else {
       const rows = await Promise.all((data||[]).map(async item => {
         if (!item.photo_path) return item;
-        const {data:photo} = await supabase.storage.from("incident-photos").createSignedUrl(item.photo_path,60);
+        const {data:photo} = await withTimeout(supabase.storage.from("incident-photos").createSignedUrl(item.photo_path,60),10000,"טעינת תמונת האירוע ארכה יותר מדי.");
         return {...item,photo_url:photo?.signedUrl||null};
       }));
       if (!isCurrent()) return;
