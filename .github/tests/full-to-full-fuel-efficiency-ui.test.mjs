@@ -19,3 +19,16 @@ test("fuel UI reads verified full-to-full intervals and never labels historical 
  assert.match(s,/רישומים היסטוריים שלא סומנו כמילוי מלא או חלקי/);
  assert.match(s,/עלות דלק לק״מ/);
 });
+
+
+test("fuel efficiency history uses bounded deterministic pagination instead of a silent 500-row cap", async () => {
+ const s = await readFile(new URL("app/fuel/page.js", root), "utf8");
+ assert.match(s,/async function loadAllRows\(buildQuery/);
+ assert.match(s,/pageSize=500,maxRows=10000/);
+ assert.match(s,/buildQuery\(\)\.range\(offset,Math\.min\(offset\+pageSize,maxRows\)-1\)/);
+ assert.match(s,/לא הוצגה רשימה חלקית/);
+ assert.match(s,/loadAllRows\(\(\)=>supabase\.from\("vehicle_fuel_efficiency"\)/);
+ assert.match(s,/order\("period_end_at",\{ascending:false\}\)\.order\("closing_full_fill_id"\)/);
+ assert.doesNotMatch(s,/vehicle_fuel_efficiency"\).*\.limit\(500\)/);
+ assert.match(s,/\]\),60000,"טעינת ספר הדלק ארכה יותר מדי/);
+});
