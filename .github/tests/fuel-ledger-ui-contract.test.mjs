@@ -11,8 +11,9 @@ test("save success is not reported as a failed write when refresh fails",async()
 
 test("fuel entries use stable row IDs to make retries idempotent within a pending submission",async()=>{
  const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
- assert.match(s,/requestKeyRef\.current=attempt/);\n assert.match(s,/const attempt=matchingAttempt\|\|\{id:globalThis\.crypto\.randomUUID\(\),payload:requestPayload,createdAt:Date\.now\(\)\}/);
- assert.match(s,/\.insert\(\{\.\.\.payload,id:requestId\}\)/);
+ assert.match(s,/requestKeyRef\.current=attempt/);
+ assert.match(s,/const attempt=matchingAttempt\|\|\{id:globalThis\.crypto\.randomUUID\(\),payload:requestPayload,createdAt:Date\.now\(\)\}/);
+ assert.match(s,/\.insert\(\{\.\.\.payload,id:attempt\.id\}\)/);
  assert.match(s,/if\(error\.code==="23505"\)/);
  assert.match(s,/const matches=existing&&existing\.fleet_id===payload\.fleet_id/);
 });
