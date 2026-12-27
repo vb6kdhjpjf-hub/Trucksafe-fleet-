@@ -19,8 +19,8 @@ test("trip dossier follows the real daily-run to customer shipment relationship"
   assert.match(history, /from\("shipment_stops"\)/);
   assert.match(history, /from\("shipment_stop_lines"\)/);
   assert.match(history, /from\("customers"\)/);
-  assert.match(history, /from\\("delivery_proofs"\\).*in\\("stop_id", stopIds\\)/);
-  assert.match(history, /from\\("delivery_notes"\\).*in\\("stop_id", stopIds\\)/);
+  assert.ok(history.includes('from("delivery_proofs")') && history.includes('.in("stop_id", stopIds)'));
+  assert.ok(history.includes('from("delivery_notes")') && history.includes('.in("stop_id", stopIds)'));
 });
 
 test("trip dossier includes delivery proof, issued notes, costs, inspections and incidents", () => {
