@@ -83,11 +83,11 @@ begin
      or p_assigned_vehicle_id is distinct from v_task.assigned_vehicle_id then
     raise exception 'משלוח מקושר חייב להשתמש בנהג וברכב ששויכו למשימה';
   end if;
-  if v_task.task_type not in ('cargo_delivery','multi_stop_delivery','pickup') then
+  if v_task.task_type not in ('cargo_delivery','multi_stop_delivery') then
     raise exception 'סוג המשימה שנבחר אינו תומך בקישור משלוח';
   end if;
 
-  v_expected_stop_type := case when v_task.task_type='pickup' then 'pickup' else 'delivery' end;
+  v_expected_stop_type := 'delivery';
   if p_stops is null or pg_catalog.jsonb_typeof(p_stops)<>'array'
      or pg_catalog.jsonb_array_length(p_stops)<1 then
     raise exception 'נדרשת לפחות תחנה אחת למשלוח המקושר';
@@ -197,7 +197,7 @@ begin
     from public.tasks t
     where t.id=v_trip.task_id and t.fleet_id=p_fleet_id;
 
-    if v_task_type in ('cargo_delivery','multi_stop_delivery','pickup') then
+    if v_task_type in ('cargo_delivery','multi_stop_delivery') then
       if not exists (
         select 1 from public.shipments s
         where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id
@@ -235,8 +235,8 @@ begin
          and dn.stop_id=st.id and dn.proof_id=dp.id
         where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id
           and (
-            st.stop_type is distinct from case when v_task_type='pickup' then 'pickup' else 'delivery' end
-            or st.status not in ('completed','partially_completed','delivery_exception')
+            st.stop_type is distinct from 'delivery'
+            or st.status not in ('completed','partially_completed')
             or dp.id is null
             or dn.id is null
             or s.assigned_driver_id is distinct from v_trip.driver_id
