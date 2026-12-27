@@ -53,7 +53,11 @@ export default function VehicleUsagePage(){
   })();
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
    if(!session){authUserIdRef.current=null;setFleet(null);setVehicles([]);setRows([]);setCosts([]);router.replace("/");return;}
-   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){authUserIdRef.current=session.user.id;setFleet(null);setVehicles([]);setRows([]);setCosts([]);router.replace("/");}
+   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
+    authUserIdRef.current=session.user.id;setFleet(null);setVehicles([]);setRows([]);setCosts([]);
+    setForm(blank());setShowForm(false);setVoidReasons({});setSaving(false);setVoiding("");setMessage("");setError("");
+    if(typeof window!=="undefined")window.location.replace("/");
+   }
   });
   return()=>{alive=false;subscription.unsubscribe();};
  },[router,load]);
