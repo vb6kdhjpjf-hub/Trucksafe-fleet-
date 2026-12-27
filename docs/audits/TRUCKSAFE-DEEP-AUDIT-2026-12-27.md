@@ -41,6 +41,11 @@ The map polls every 15 seconds and performs per-active-trip location/driver/vehi
 ### P1 — Delivery acceptance had no account-switch guard or stable retry key; patched in PR #70
 The driver delivery-acceptance screen previously had no auth-state subscription, request generation guard or stable event key across retries. It now clears private state on account changes, ignores stale reads/writes, removes drafts for completed stops, reuses the same event key for an unchanged retry payload, and bounds network waits. The corresponding contract tests were added; CI and Preview validation are still pending.
 
+### P1 — Trip records do not preserve an immutable dispatch-time snapshot
+The `trips` table stores driver/vehicle IDs, status, addresses, timestamps and start/end coordinates, but no immutable snapshot of the driver's displayed identity/licence class, vehicle registration and physical dimensions, assigned trailers, shipment/customer/stop details, or route provider/restriction version. The dossier currently joins current master records. If a driver name, vehicle registration, customer, shipment line or plan is edited later, the historical dossier can display the new value rather than the exact value that applied when the trip ran.
+
+**Required action:** create a versioned, write-once dispatch snapshot at trip start (including driver/vehicle/trailer and shipment/stop payloads, weight/dimensions, route plan/provider/restriction dataset version, and a hash). Preserve the original snapshot through completion and expose later amendments as separate audit events. This is essential for defensible enterprise and regulatory history.
+
 ### P1 — Trip history is capped and not searchable
 The history page currently loads only the latest 100 trips and has no server-side pagination, date range, driver/vehicle/customer filters, or fleet-wide export. This is insufficient for a large carrier's operational and audit history.
 
