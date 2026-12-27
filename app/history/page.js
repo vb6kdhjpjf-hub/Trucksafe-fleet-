@@ -63,7 +63,7 @@ function summarizeGps(points) {
 export default function TripHistoryPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [fleetId, setFleetId] = useState(null);
+  const [fleetId, setFleetId] = useState(null);\n  const [fleetRole, setFleetRole] = useState(null);
   const [trips, setTrips] = useState([]);
   const [expanded, setExpanded] = useState({});
   const [pointsByTrip, setPointsByTrip] = useState({});
@@ -120,7 +120,7 @@ export default function TripHistoryPage() {
       historyRequestGenerationRef.current += 1;
       gpsRequestGenerationRef.current.clear();
       detailsInFlightRef.current.clear();
-      setFleetId(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsExpanded({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
+      setFleetId(null); setFleetRole(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsExpanded({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -149,7 +149,7 @@ export default function TripHistoryPage() {
         else setError("לא הצלחנו לאמת את הצי: " + workspaceError.message);
         setLoading(false); return;
       }
-      setFleetId(workspace.fleet.id);
+      setFleetId(workspace.fleet.id);\n      setFleetRole(workspace.fleet.role);
       await loadHistory(workspace.fleet.id, initialAuthGeneration);
       if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
     }).catch(error => {
@@ -308,7 +308,7 @@ export default function TripHistoryPage() {
     }
   }
 
-  const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
+  const canViewFinancials = ["owner","fleet_manager"].includes(fleetRole);\n  const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   return <main className="trip-history-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>עד 100 הנסיעות האחרונות, כולל מסלולי GPS שנשמרו</p></div>
@@ -369,7 +369,8 @@ export default function TripHistoryPage() {
                 {proof?.photoUrls?.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{proof.photoUrls.map((url,index)=><figure key={index} style={{margin:0}}><img src={url} alt={"תמונת מסירה "+(index+1)} style={{maxWidth:180,maxHeight:140,objectFit:"contain",background:"#fff",border:"1px solid #dce3ec"}}/><figcaption style={{fontSize:11}}>תמונת מסירה {index+1}</figcaption></figure>)}</div>}
                 {proof?.mediaUnavailable&&<small>חלק מקובצי ההוכחה אינם זמינים כרגע לצפייה.</small>}
               </div>})}</>}
-              {(d.costs.length>0||d.costAllocations.length>0)&&<><h3>הוצאות והקצאת עלויות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · סטטוס הקצאה: {cost.allocation_status}{cost.direct_shipment_id&&<span> · משלוח ישיר: {shipmentById.get(cost.direct_shipment_id)?.delivery_reference||shipmentById.get(cost.direct_shipment_id)?.customer_reference||"משלוח מקושר"}</span>}</div>)}{d.costAllocations.length>0&&<><h4>פירוט חלוקת עלויות לפי לקוח ומשלוח</h4>{d.costAllocations.map(allocation=>{const customer=customerById.get(allocation.customer_id);const shipment=shipmentById.get(allocation.shipment_id);const sourceCost=costById.get(allocation.cost_entry_id);return <div key={allocation.id} style={detailCard}><b>{customer?.display_name||customer?.legal_name||"לקוח"}</b><div>משלוח: {shipment?.delivery_reference||shipment?.customer_reference||"—"} · {sourceCost?.category||"עלות"} שהוקצתה: {allocation.amount} {sourceCost?.currency||"ILS"} · מרחק מיוחס: {allocation.allocated_distance_km} ק״מ</div><small>שיטת הקצאה: {allocation.allocation_method}</small></div>})}</>}</>}
+              {canViewFinancials&&(d.costs.length>0||d.costAllocations.length>0)&&<><h3>הוצאות והקצאת עלויות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · סטטוס הקצאה: {cost.allocation_status}{cost.direct_shipment_id&&<span> · משלוח ישיר: {shipmentById.get(cost.direct_shipment_id)?.delivery_reference||shipmentById.get(cost.direct_shipment_id)?.customer_reference||"משלוח מקושר"}</span>}</div>)}{d.costAllocations.length>0&&<><h4>פירוט חלוקת עלויות לפי לקוח ומשלוח</h4>{d.costAllocations.map(allocation=>{const customer=customerById.get(allocation.customer_id);const shipment=shipmentById.get(allocation.shipment_id);const sourceCost=costById.get(allocation.cost_entry_id);return <div key={allocation.id} style={detailCard}><b>{customer?.display_name||customer?.legal_name||"לקוח"}</b><div>משלוח: {shipment?.delivery_reference||shipment?.customer_reference||"—"} · {sourceCost?.category||"עלות"} שהוקצתה: {allocation.amount} {sourceCost?.currency||"ILS"} · מרחק מיוחס: {allocation.allocated_distance_km} ק״מ</div><small>שיטת הקצאה: {allocation.allocation_method}</small></div>})}</>}</>}
+              {!canViewFinancials&&<p>נתוני עלויות והקצאת רווחים זמינים לבעלים ולמנהלי צי בלבד.</p>}
               {(() => {
                 const auditEvents = [
                   ...d.shipmentStopEvents.map(event => ({id:"shipment-"+event.id,created_at:event.created_at,label:"תוצאת תחנת משלוח",description:[event.event_type,event.payload?.status,event.payload?.exception_reason].filter(Boolean).join(" · "),raw:event.payload})),
