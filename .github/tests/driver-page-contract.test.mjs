@@ -53,6 +53,6 @@ test("driver write locks belong to the initiating auth session",()=>{
 });
 
 test("malformed licence dates are flagged without formatting an invalid Date",()=>{
- assert.match(page,/driver\.invalid\?\?"תאריך תוקף לא תקין"/);
+ assert.match(page,/driver\\.invalid\\?"תאריך תוקף לא תקין"/);
  assert.match(page,/!driver\.invalid\s*&&\s*<span><CalendarDays size=\{13\}\/>תוקף עד/);
 });
