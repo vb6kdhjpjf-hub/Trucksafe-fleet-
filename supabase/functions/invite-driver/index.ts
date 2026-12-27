@@ -8,6 +8,11 @@ const corsHeaders = {
   "Content-Type": "application/json",
 };
 
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function respond(status: number, payload: Record<string, unknown>) {
   return new Response(JSON.stringify(payload), { status, headers: { ...corsHeaders, "Cache-Control": "no-store, max-age=0" } });
 }
@@ -107,12 +112,46 @@ Deno.serve(async (req: Request) => {
   if (driver.status !== "active") return respond(409, { error: "לא ניתן להזמין חשבון לנהג שאינו פעיל." });
   if (driver.user_id) return respond(409, { error: "לנהג כבר מקושר חשבון משתמש." });
 
+  const requestId = crypto.randomUUID();
+  const emailHash = await sha256Hex(email);
+  const { data: quota, error: quotaError } = await admin.rpc("consume_driver_invitation_quota", {
+    p_fleet_id: driver.fleet_id,
+    p_actor_id: actorId,
+    p_email_hash: emailHash,
+  });
+  if (quotaError || !quota || typeof quota.allowed !== "boolean") {
+    return respond(503, { error: "לא ניתן לאמת כרגע את מגבלת ההזמנות. לא נשלחה הזמנה; נסה שוב מאוחר יותר." });
+  }
+
+  if (!quota.allowed) {
+    const { error: auditError } = await admin.from("driver_invitation_audit").insert({
+      request_id: requestId, fleet_id: driver.fleet_id, driver_id: driver.id, actor_id: actorId,
+      email_hash: emailHash, event_type: "rate_limited", details: { reason: quota.reason || "rate_limited" },
+    });
+    if (auditError) console.error("driver_invitation_audit_insert_failed", auditError.code);
+    return respond(429, { error: "נשלחו יותר מדי הזמנות בזמן קצר. המתן לפני ניסיון נוסף." });
+  }
+
+  const { data: auditRow, error: auditInsertError } = await admin.from("driver_invitation_audit").insert({
+    request_id: requestId, fleet_id: driver.fleet_id, driver_id: driver.id, actor_id: actorId,
+    email_hash: emailHash, event_type: "started", details: {},
+  }).select("id").single();
+  if (auditInsertError || !auditRow?.id) {
+    return respond(503, { error: "לא ניתן לרשום את פעולת ההזמנה ביומן הביקורת. לא נשלחה הזמנה." });
+  }
+  const finalizeAudit = async (eventType: string, details: Record<string, unknown> = {}) => {
+    const { error } = await admin.from("driver_invitation_audit").update({ event_type: eventType, details })
+      .eq("id", auditRow.id).eq("request_id", requestId);
+    if (error) console.error("driver_invitation_audit_update_failed", error.code);
+  };
+
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     data: { full_name: driver.full_name, invited_fleet_id: driver.fleet_id, invited_driver_id: driver.id, invited_role: "driver" },
   });
   if (inviteError || !invited.user) {
     const detail = inviteError?.message || "לא ניתן ליצור הזמנה.";
     const alreadyExists = /already|registered|exists/i.test(detail);
+    await finalizeAudit("invite_failed", { reason: alreadyExists ? "account_exists" : "provider_error" });
     return respond(alreadyExists ? 409 : 502, {
       error: alreadyExists
         ? "כתובת המייל כבר משויכת לחשבון קיים. לא קישרנו חשבון אוטומטית כדי למנוע שיוך שגוי; יש לבדוק את החשבון הקיים."
@@ -129,8 +168,10 @@ Deno.serve(async (req: Request) => {
   if (memberInsertError) {
     const { error: userCleanupError } = await admin.auth.admin.deleteUser(invitedUserId);
     if (userCleanupError) {
+      await finalizeAudit("cleanup_failed", { stage: "membership_insert", cleanup_failed: true });
       return respond(500, { error: "שיוך הנהג נכשל ולא ניתן לנקות את החשבון הזמני. נדרשת בדיקת מנהל מערכת." });
     }
+    await finalizeAudit("membership_failed", { stage: "membership_insert", cleanup_succeeded: true });
     return respond(409, { error: "לא ניתן להשלים שיוך הרשאות הנהג. ההזמנה בוטלה; לא נוצר שיוך חלקי." });
   }
 
@@ -148,10 +189,13 @@ Deno.serve(async (req: Request) => {
       .delete().eq("fleet_id", driver.fleet_id).eq("user_id", invitedUserId);
     const { error: userCleanupError } = await admin.auth.admin.deleteUser(invitedUserId);
     if (membershipCleanupError || userCleanupError) {
+      await finalizeAudit("cleanup_failed", { stage: "driver_link", membership_cleanup_failed: !!membershipCleanupError, user_cleanup_failed: !!userCleanupError });
       return respond(500, { error: "קישור החשבון לנהג נכשל וניקוי ההרשאות הזמניות לא הושלם. נדרשת בדיקת מנהל מערכת." });
     }
+    await finalizeAudit("link_failed", { stage: "driver_link", cleanup_succeeded: true });
     return respond(409, { error: "לא ניתן לקשר את החשבון לנהג. ההזמנה בוטלה ולא נשאר שיוך חלקי." });
   }
 
+  await finalizeAudit("success", { role: "driver", membership_linked: true });
   return respond(200, { success: true, driver_id: driver.id, role: "driver" });
 });
