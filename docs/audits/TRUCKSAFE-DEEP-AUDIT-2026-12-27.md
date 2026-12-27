@@ -2,7 +2,7 @@
 
 ## Scope and evidence boundary
 
-This is a living audit, not a declaration that the product is production-ready. The current review is against the review/Preview code line `fix/mobile-nav-overflow-2026-12-24` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
+This is a living audit, not a declaration that the product is production-ready. The current review is against the PR #70 review/Preview code line `fix/trip-history-full-dossier-2026-12-27` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
 
 Evidence gathered so far:
 - Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migration files, and 125 existing test files before this audit's three new contract tests.
@@ -24,12 +24,12 @@ Evidence gathered so far:
 ### P0 — Trip history did not open a trip dossier
 **Confirmed defect.** A history row was a static article; only the GPS button had an action. The page did not load the trip's linked shipment, proof, delivery-note, cost, inspection or incident record.
 
-**Change in PR #70:** add a separate full-dossier action; follow the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; show cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; expose private proof files only through 5-minute signed URLs; keep GPS expansion separate; add print / Save as PDF. Add a contract test. Pending GitHub CI and Preview deployment; do not call this verified until both pass and an iPhone test is completed.
+**Change in PR #70:** a separate full-dossier action now follows the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; it loads cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; private proof files are exposed only through 5-minute signed URLs; GPS expansion stays separate. A second review found the dossier initially showed only delivery-note metadata and line count, not the immutable document snapshot itself. The branch now renders issuer/customer/stop details, snapshot cargo quantities and pallet exchange, proof metadata, signature/photo previews, and has a print stylesheet. Contract tests were extended. Latest CI is running against the newest commit; the previously successful CI was for an earlier commit. A fresh Preview build and iPhone acceptance are still required.
 
 ### P1 — Account-switch isolation across operational screens
 **Confirmed weakness in current UI code.** The price-list screen did not clear all tenant data on account switch. Several other operational screens cleared primary lists but left form/selection/action state behind and relied only on client-side route navigation.
 
-**Change in PR #70:** clear tenant-specific data and active forms on account switch in customers, price lists, trip costs, vehicle usage, work orders and fuel; force a fresh workspace load; add auth-generation guards to price-list reads/writes; add contract tests. Pending CI.
+**Change in PR #70:** clear tenant-specific data and active forms on account switch in customers, price lists, trip costs, vehicle usage, work orders and fuel; force a fresh workspace load; add auth-generation guards to price-list reads/writes; add contract tests. Latest CI is pending for the newest commit.
 
 ### P1 — Important feature branches are still unintegrated
 The release candidate still has a dependency stack of open PRs:
@@ -57,6 +57,7 @@ There are 49 unindexed foreign-key findings and 49 unused-index findings in Test
 ## Required review matrix — still in progress
 
 - [ ] Every page and component: field validation, loading/empty/error states, duplicate-submit protection, cancellation/retry, mobile layout, keyboard/accessibility.
+- [ ] Trip dossier follow-up: verify task-origin trips as well as daily-work trips; calculate elapsed time and GPS distance; provide a route-track map/export; include all trip-level costs and reconcile fuel consumption/cost. `fuel_entries` currently has no `trip_id`, so fuel-to-trip attribution is not yet direct. The immutable note snapshot is now rendered in PR #70 but still requires real-device/PDF validation.
 - [ ] Every database table: tenant key, RLS policies, grants, FK integrity, uniqueness/idempotency, audit trail, retention and delete/archive semantics.
 - [ ] Every SECURITY DEFINER RPC: auth, fleet membership, role, assignment, input validation, lock ordering, idempotency and cross-tenant negative tests.
 - [ ] Every API route: auth token verification, role gate, body limits, rate limits, timeout, no-store, secret isolation, safe error output.
@@ -65,7 +66,7 @@ There are 49 unindexed foreign-key findings and 49 unused-index findings in Test
 - [ ] Delivery lifecycle: line-level planned/delivered/accepted/damaged/rejected/returned quantities, signatures, photos, GPS evidence, immutable document snapshot, adjustment/cancellation and duplicate prevention.
 - [ ] Fuel and profitability: full-to-full intervals, partial fills, mixed fuel types, odometer regressions, missing data, cost allocation, non-distribution usage, maintenance reserve and margin reconciliation.
 - [ ] Truck routing: measured vehicle dimensions/weights, verified road-restriction sources and freshness, fail-closed behavior, special equipment, trailer combinations, route revalidation and unsafe-route rejection. A provider connectivity probe is not proof of truck-safe routing.
-- [ ] Enterprise: 200+ vehicle import load test, source adapters, mapping, validation, staged commit, retry/resume, rollback, audit and data export.
+- [ ] Enterprise: 200+ vehicle import load test, source adapters, mapping, validation, staged commit, retry/resume, rollback, audit and data export. Current UI remains preview-only and supports only driver/vehicle CSV mapping.
 - [ ] iPhone acceptance: login/CAPTCHA, all navigation, driver workflow, task/trip start and finish, multi-customer stops, proof capture, history dossier, PDF, refresh persistence, session change and network failure.
 - [ ] Release governance: reconcile stacked open PRs into the release candidate in dependency order; confirm CI, Preview, migrations, rollback and acceptance before any Production decision.
 
