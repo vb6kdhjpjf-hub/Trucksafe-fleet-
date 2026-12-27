@@ -33,7 +33,7 @@ test("driver invite and recovery use bounded requests and recovery returns to th
   assert.match(page, /שליחת קישור איפוס הסיסמה ארכה יותר מדי/);
   assert.match(page, /new URL\("\/?reset=1",window\.location\.origin\)/);
   assert.doesNotMatch(page, /https:\/\/trucksafe-fleet-v1\.vercel\.app\/\?reset=1/);
-  assert.match(page, /recoveryInFlightRef\.current=false/);
+  assert.match(page, /if\(recoveryInFlightRef\.current===recoveryLockToken\)recoveryInFlightRef\.current=null/);
 });
 
 test("a successful driver save or status update is not reported as failed when refresh fails", () => {
