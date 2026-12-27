@@ -86,4 +86,7 @@ test("automatic trip cost allocation rejects incomplete cargo snapshots and part
  assert.match(migration,/join public\\.shipment_stops ss on ss\\.fleet_id=a\\.fleet_id and ss\\.id=a\\.shipment_stop_id and ss\\.shipment_id=a\\.shipment_id/);
  assert.match(migration,/where a\\.fleet_id=p_fleet_id and d\\.plan_id=v_plan\\.id/);
  assert.match(migration,/\\[\\[:space:\\]\\]/);
+ const ui=await read("app/trip-costs/page.js");
+ assert.match(ui,/מסירה חלקית מחייבת בדיקה ידנית של יתרת המטען/);
+ assert.match(ui,/קיימת מסירה חלקית — החלוקה האוטומטית נחסמת/);
 });
