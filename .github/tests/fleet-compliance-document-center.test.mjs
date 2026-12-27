@@ -198,7 +198,7 @@ test("document upload prevents duplicate submits and verifies ambiguous database
  assert.match(docs,/select\("id,file_path"\)\.eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
  assert.match(docs,/לא ניתן לנקות את הקובץ לאחר דחיית השמירה/);
- assert.match(docs,/finally\{if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
+ assert.match(docs,/finally\{\s*if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
 
 test("compliance alerts prefer a verified document matching the entity's current legal expiry",()=>{
