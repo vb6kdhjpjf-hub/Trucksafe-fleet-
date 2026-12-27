@@ -86,3 +86,9 @@ test("trip dossier computes a clearly labeled approximate GPS distance and expos
   assert.match(history,/הוצגו 3,000 נקודות לכל היותר/);
   assert.match(history,/\.eq\("fleet_id", fleetId\)\.eq\("trip_id", trip\.id\)/);
 });
+
+test("shipment-level cost allocations retain their source cost category and currency", () => {
+  assert.match(history, /const costById=new Map\(d\.costs\.map\(x=>\[x\.id,x\]\)\)/);
+  assert.match(history, /costById\.get\(allocation\.cost_entry_id\)/);
+  assert.match(history, /sourceCost\?\.currency\|\|"ILS"/);
+});
