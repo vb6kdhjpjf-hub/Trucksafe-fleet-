@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate, differenceInCalendarDays } from "../../lib/israel-date.mjs";
+import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
 import { Truck, ArrowRight, FileText, Upload, ShieldCheck, Archive, ExternalLink, RefreshCw } from "lucide-react";
 
 const BUCKET = "fleet-compliance-documents";
@@ -258,6 +259,7 @@ export default function DocumentsPage() {
     if(documentNumber.trim().length>128){setMessage("מספר המסמך יכול להכיל עד 128 תווים.");return;}
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
     if(!MIME_TYPES.includes(file.type)){setMessage("ניתן להעלות PDF, JPG, PNG או WEBP בלבד.");return;}
+    if(!(await validateFileSignature(file))){setMessage("תוכן הקובץ אינו תואם לסוג הקובץ שהוצהר. בחר PDF או תמונה תקינים.");return;}
     if(issuedAt&&issuedAt>getIsraelCalendarDate()){setMessage("תאריך ההנפקה אינו יכול להיות בעתיד.");return;}
     const requiresExpiry=["vehicle_test","vehicle_insurance","driver_license","driver_permit","driver_medical_certificate","trailer_registration","trailer_test","trailer_insurance"].includes(documentType);
     if(requiresExpiry&&!expiresAt){setMessage("למסמך זה חובה להזין תאריך תוקף.");return;}
