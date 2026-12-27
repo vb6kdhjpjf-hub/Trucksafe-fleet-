@@ -46,7 +46,7 @@ test("trailer loading and authentication are bounded and save submissions are id
  assert.match(trailers,/טעינת הנגררים ארכה יותר מדי/);
  assert.match(trailers,/בדיקת ההתחברות ארכה יותר מדי/);
  assert.match(trailers,/טעינת סביבת החברה ארכה יותר מדי/);
- assert.match(trailers,/saveInFlightRef=useRef\(false\)/);
+ assert.match(trailers,/saveInFlightRef=useRef\(null\)/);
  assert.match(trailers,/busy\|\|saveInFlightRef\.current/);
  assert.match(trailers,/נגרר נשמר בהצלחה, אך הרשימה לא התרעננה/);
  assert.match(trailers,/maxLength=\{key==="registration_number"\?32:undefined\}/);
@@ -192,13 +192,13 @@ test("document upload validates metadata bounds and cleans up a failed temporary
 });
 
 test("document upload prevents duplicate submits and verifies ambiguous database outcomes before cleanup",()=>{
- assert.match(docs,/uploadInFlightRef=useRef\(false\)/);
+ assert.match(docs,/uploadInFlightRef=useRef\(null\)/);
  assert.match(docs,/uploadInFlightRef\.current\)return/);
- assert.match(docs,/uploadInFlightRef\.current=true/);
+ assert.match(docs,/const uploadLockToken=\{\};uploadInFlightRef\.current=uploadLockToken/);
  assert.match(docs,/select\("id,file_path"\)\.eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
  assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
- assert.match(docs,/finally\{uploadInFlightRef\.current=false/);
+ assert.match(docs,/finally\{if\(uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
 
 test("compliance alerts prefer a verified document matching the entity's current legal expiry",()=>{
@@ -220,7 +220,7 @@ test("a saved document is not reported as a failed upload when refresh fails",()
 });
 
 test("upload retries are protected against duplicate submissions and ambiguous insert responses",()=>{
- assert.match(docs,/uploadInFlightRef=useRef\(false\)/);
+ assert.match(docs,/uploadInFlightRef=useRef\(null\)/);
  assert.match(docs,/busy\|\|uploadInFlightRef\.current/);
  assert.match(docs,/eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
