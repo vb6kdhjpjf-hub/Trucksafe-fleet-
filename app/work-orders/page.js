@@ -55,6 +55,7 @@ export default function WorkOrdersPage(){
   const createAttemptRef=useRef(null);
   const authGenerationRef=useRef(0),loadGenerationRef=useRef(0);
   const canManage=managerRoles.includes(fleet?.role);
+  const captureAuthContext=()=>{const generation=authGenerationRef.current,userId=authUserIdRef.current;return {generation,isCurrent:()=>generation===authGenerationRef.current&&userId===authUserIdRef.current};};
   const selected=orders.find(order=>order.id===selectedId)||orders[0]||null;
   const selectedLines=lines.filter(line=>line.work_order_id===selected?.id);
   const selectedAllocations=allocations.filter(a=>a.work_order_id===selected?.id);
@@ -146,6 +147,7 @@ export default function WorkOrdersPage(){
   async function createOrder(event){
     event.preventDefault();
     if(!fleet||!canManage||saving)return;
+    const authContext=captureAuthContext();
     if(!form.customer_id){setError("יש לבחור לקוח להזמנה.");return;}
     const normalizedLines=form.lines.map(line=>({
       item_code:line.item_code.trim()||null,
@@ -185,16 +187,18 @@ export default function WorkOrdersPage(){
       if(rpcError)throw rpcError;
       clearCreateRequestAttempt({storage,storageKey:attempt.storageKey,key:attempt.key});
       createAttemptRef.current=null;
+      if(!authContext.isCurrent())return;
       setSelectedId(data);setForm(emptyForm());setShowForm(false);
       setMessage("הזמנת העבודה נשמרה כטיוטה.");
-      try{await load(fleet.id);}
-      catch(refreshError){setError("ההזמנה נשמרה בהצלחה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אפשר ללחוץ על רענון; אין צורך ליצור את ההזמנה מחדש.");}
-    }catch(e){setError("שמירת הזמנת העבודה נכשלה: "+(e?.message||"שגיאה")+". ניתן לנסות שוב עם אותם פרטים; מפתח הבקשה נשמר כדי למנוע כפילות.");}
-    finally{setSaving(false);}
+      try{await load(fleet.id,authContext.generation);}
+      catch(refreshError){if(authContext.isCurrent())setError("ההזמנה נשמרה בהצלחה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אפשר ללחוץ על רענון; אין צורך ליצור את ההזמנה מחדש.");}
+    }catch(e){if(authContext.isCurrent())setError("שמירת הזמנת העבודה נכשלה: "+(e?.message||"שגיאה")+". ניתן לנסות שוב עם אותם פרטים; מפתח הבקשה נשמר כדי למנוע כפילות.");}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   async function runOrderAction(action,order,reason){
     if(!fleet||saving)return;
+    const authContext=captureAuthContext();
     setSaving(true);setError("");setMessage("");
     try{
       const args=action==="confirm_work_order"
@@ -202,16 +206,18 @@ export default function WorkOrdersPage(){
         :{p_fleet_id:fleet.id,p_work_order_id:order.id,p_reason:reason};
       const {error:rpcError}=await supabase.rpc(action,args);
       if(rpcError)throw rpcError;
+      if(!authContext.isCurrent())return;
       setMessage(action==="confirm_work_order"?"ההזמנה אושרה וניתן לשייך אליה משלוחים.":"ההזמנה בוטלה.");
-      try{await load(fleet.id);}
-      catch(refreshError){setError("הפעולה נשמרה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
-    }catch(e){setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      try{await load(fleet.id,authContext.generation);}
+      catch(refreshError){if(authContext.isCurrent())setError("הפעולה נשמרה, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לבצע את הפעולה שוב.");}
+    }catch(e){if(authContext.isCurrent())setError("הפעולה לא הושלמה: "+(e?.message||"שגיאה"));}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   async function allocate(event){
     event.preventDefault();
     if(!fleet||!selected||saving)return;
+    const authContext=captureAuthContext();
     const amount=quantity(allocationForm.allocated_quantity);
     if(!allocationForm.work_order_line_id||!allocationForm.shipment_id||!allocationForm.shipment_line_id||!amount){
       setError("יש לבחור שורת הזמנה, משלוח, שורת משלוח וכמות.");return;
@@ -225,26 +231,29 @@ export default function WorkOrdersPage(){
         p_allocated_quantity:amount,p_review_reason:allocationForm.review_reason.trim()||null
       });
       if(rpcError)throw rpcError;
+      if(!authContext.isCurrent())return;
       setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
       setMessage("הכמות שויכה למשלוח בהצלחה.");
-      try{await load(fleet.id);}
-      catch(refreshError){setError("השיוך נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשייך שוב.");}
-    }catch(e){setError("שיוך הכמות נכשל: "+(e?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      try{await load(fleet.id,authContext.generation);}
+      catch(refreshError){if(authContext.isCurrent())setError("השיוך נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשייך שוב.");}
+    }catch(e){if(authContext.isCurrent())setError("שיוך הכמות נכשל: "+(e?.message||"שגיאה"));}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   async function refreshLinePrice(line){
     if(!fleet||!selected||saving)return;
+    const authContext=captureAuthContext();
     setSaving(true);setError("");setMessage("");
     try{
       const {error:rpcError}=await supabase.rpc("refresh_work_order_line_price_from_list",{
         p_fleet_id:fleet.id,p_work_order_id:selected.id,p_work_order_line_id:line.id
       });
       if(rpcError)throw rpcError;
+      if(!authContext.isCurrent())return;
       setMessage("המחיר עודכן לפי המחירון הפעיל.");
-      await load(fleet.id);
-    }catch(e){setError("רענון המחיר נכשל: "+(e?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      await load(fleet.id,authContext.generation);
+    }catch(e){if(authContext.isCurrent())setError("רענון המחיר נכשל: "+(e?.message||"שגיאה"));}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   async function overrideLinePrice(line){
@@ -255,6 +264,7 @@ export default function WorkOrdersPage(){
     const reason=window.prompt("סיבת אישור המחיר החריג (לפחות 8 תווים):");
     if(reason===null)return;
     if(reason.trim().length<8){setError("נדרשת סיבת אישור של לפחות 8 תווים.");return;}
+    const authContext=captureAuthContext();
     setSaving(true);setError("");setMessage("");
     try{
       const {error:rpcError}=await supabase.rpc("apply_work_order_line_price_override",{
@@ -262,14 +272,16 @@ export default function WorkOrdersPage(){
         p_unit_price:Number(raw),p_vat_rate_bps:1800,p_price_includes_vat:false,p_reason:reason.trim()
       });
       if(rpcError)throw rpcError;
+      if(!authContext.isCurrent())return;
       setMessage("המחיר החריג אושר ונשמר ביומן הביקורת.");
-      await load(fleet.id);
-    }catch(e){setError("אישור המחיר החריג נכשל: "+(e?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      await load(fleet.id,authContext.generation);
+    }catch(e){if(authContext.isCurrent())setError("אישור המחיר החריג נכשל: "+(e?.message||"שגיאה"));}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   async function releaseAllocation(allocation){
     if(!fleet||saving)return;
+    const authContext=captureAuthContext();
     const reason=window.prompt("סיבת שחרור ההקצאה (לפחות 8 תווים):");
     if(reason===null)return;
     if(reason.trim().length<8){setError("יש להזין סיבת שחרור מפורטת של לפחות 8 תווים.");return;}
@@ -279,11 +291,12 @@ export default function WorkOrdersPage(){
         p_fleet_id:fleet.id,p_allocation_id:allocation.id,p_reason:reason.trim()
       });
       if(rpcError)throw rpcError;
+      if(!authContext.isCurrent())return;
       setMessage("ההקצאה שוחררה ונשמרה בהיסטוריית הביקורת.");
-      try{await load(fleet.id);}
-      catch(refreshError){setError("השחרור נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשחרר שוב.");}
-    }catch(e){setError("שחרור ההקצאה נכשל: "+(e?.message||"שגיאה"));}
-    finally{setSaving(false);}
+      try{await load(fleet.id,authContext.generation);}
+      catch(refreshError){if(authContext.isCurrent())setError("השחרור נשמר, אך רענון הרשימה נכשל: "+(refreshError?.message||"שגיאה")+". אין צורך לשחרר שוב.");}
+    }catch(e){if(authContext.isCurrent())setError("שחרור ההקצאה נכשל: "+(e?.message||"שגיאה"));}
+    finally{if(authContext.isCurrent())setSaving(false);}
   }
 
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען הזמנות עבודה…</section></main>;
