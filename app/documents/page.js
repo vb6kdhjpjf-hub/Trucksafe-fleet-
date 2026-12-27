@@ -156,6 +156,12 @@ export default function DocumentsPage() {
   const complianceAlerts=useMemo(()=>{
     const today=getIsraelCalendarDate();
     const alerts=[];
+    const findComplianceDocument=(entityType,entityId,documentType,dueDate=null)=>{
+      const candidates=documents.filter(doc=>doc.entity_type===entityType&&
+        (doc.vehicle_id===entityId||doc.driver_id===entityId||doc.trailer_id===entityId)&&
+        doc.document_type===documentType&&!doc.archived_at);
+      return candidates.find(doc=>doc.verification_status==="verified"&&(!dueDate||doc.expires_at===dueDate))||candidates[0]||null;
+    };
     const add=(entityType,entityId,entityName,documentType,label,dueDate,document,legacy=false)=>{
       let severity="ok",message="בתוקף";
       if(legacy){
@@ -176,26 +182,26 @@ export default function DocumentsPage() {
     };
     for(const v of vehicles){
       const name=[v.registration_number,v.make,v.model].filter(Boolean).join(" · ");
-      const test=documents.find(d=>d.entity_type==="vehicle"&&d.vehicle_id===v.id&&d.document_type==="vehicle_test"&&!d.archived_at);
-      const insurance=documents.find(d=>d.entity_type==="vehicle"&&d.vehicle_id===v.id&&d.document_type==="vehicle_insurance"&&!d.archived_at);
+      const test=findComplianceDocument("vehicle",v.id,"vehicle_test",v.test_due_at);
+      const insurance=findComplianceDocument("vehicle",v.id,"vehicle_insurance",v.insurance_due_at);
       add("vehicle",v.id,name,"vehicle_test","טסט",v.test_due_at,test);
       add("vehicle",v.id,name,"vehicle_insurance","ביטוח",v.insurance_due_at,insurance);
       add("vehicle",v.id,name,"vehicle_registration","רישיון רכב",v.registration_due_at,v.registration_verification_status==="verified"&&v.registration_document_path?{verification_status:"verified",expires_at:v.registration_due_at}:null,true);
     }
     for(const d of drivers){
-      const document=documents.find(x=>x.entity_type==="driver"&&x.driver_id===d.id&&x.document_type==="driver_license"&&!x.archived_at);
+      const document=findComplianceDocument("driver",d.id,"driver_license",d.license_expires_at);
       add("driver",d.id,d.full_name,"driver_license","רישיון נהיגה",d.license_expires_at,document);
       for(const [optionalType,optionalLabel] of [["driver_permit","היתר נהיגה"],["driver_medical_certificate","תעודה רפואית"]]){
-        const optionalDocument=documents.find(x=>x.entity_type==="driver"&&x.driver_id===d.id&&x.document_type===optionalType&&!x.archived_at);
+        const optionalDocument=findComplianceDocument("driver",d.id,optionalType);
         if(optionalDocument)add("driver",d.id,d.full_name,optionalType,optionalLabel,optionalDocument.expires_at,optionalDocument);
       }
       if(d.status!=="active")alerts.push({entityType:"driver",entityId:d.id,entityName:d.full_name,documentType:"driver_license",label:"סטטוס נהג",message:"הנהג אינו פעיל",severity:"missing",legacy:false});
     }
     for(const t of trailers){
       const name=[t.registration_number,t.make,t.model].filter(Boolean).join(" · ");
-      const registration=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_registration"&&!d.archived_at);
-      const test=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_test"&&!d.archived_at);
-      const insurance=documents.find(d=>d.entity_type==="trailer"&&d.trailer_id===t.id&&d.document_type==="trailer_insurance"&&!d.archived_at);
+      const registration=findComplianceDocument("trailer",t.id,"trailer_registration",t.registration_due_at);
+      const test=findComplianceDocument("trailer",t.id,"trailer_test",t.test_due_at);
+      const insurance=findComplianceDocument("trailer",t.id,"trailer_insurance",t.insurance_due_at);
       add("trailer",t.id,name,"trailer_registration","רישיון נגרר",t.registration_due_at,registration);
       add("trailer",t.id,name,"trailer_test","טסט נגרר",t.test_due_at,test);
       add("trailer",t.id,name,"trailer_insurance","ביטוח נגרר",t.insurance_due_at,insurance);
