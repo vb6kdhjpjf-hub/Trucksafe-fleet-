@@ -399,7 +399,10 @@ export default function ShipmentsPage(){
     const stops=form.stops.map(s=>({...s,items:s.allocations.map((q,i)=>({line_index:i,planned_quantity:Number(q)})).filter(x=>x.planned_quantity>0)}));
     const selectedTask=form.task_id?tasks.find(task=>task.id===form.task_id):null;
     if(form.task_id&&!selectedTask){notify("המשימה שנבחרה אינה זמינה עוד. רענן את המסך ובחר משימה מחדש.","error");return;}
-    if(selectedTask&&((selectedTask.assigned_driver_id&&selectedTask.assigned_driver_id!==form.assigned_driver_id)||(selectedTask.assigned_vehicle_id&&selectedTask.assigned_vehicle_id!==form.assigned_vehicle_id))){
+    if(selectedTask&&(selectedTask.status!=="assigned"||!["cargo_delivery","multi_stop_delivery"].includes(selectedTask.task_type)||!selectedTask.assigned_driver_id||!selectedTask.assigned_vehicle_id)){
+      notify("המשימה המקושרת כבר אינה משויכת במלואה או אינה מתאימה למשלוח. רענן את המסך ובדוק את השיבוץ.","error");return;
+    }
+    if(selectedTask&&(selectedTask.assigned_driver_id!==form.assigned_driver_id||selectedTask.assigned_vehicle_id!==form.assigned_vehicle_id)){
       notify("הנהג והרכב של המשלוח חייבים להתאים לשיבוץ המשימה המקושרת.","error");return;
     }
     if(selectedTask&&stops.length===0){notify("משימת הובלה מחייבת לפחות תחנת מסירה אחת.","error");return;}
