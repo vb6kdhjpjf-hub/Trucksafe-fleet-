@@ -48,6 +48,8 @@ test("delivery trips cannot start before shipment links and assignment evidence 
 test("finish_trip preserves authorization and locks, and refuses incomplete delivery evidence", () => {
   assert.ok(migration.includes("private.is_fleet_member(p_fleet_id)"));
   assert.ok(migration.includes("private.has_fleet_role(p_fleet_id,array['owner','fleet_manager','dispatcher']"));
+  assert.ok(migration.includes("perform 1 from public.shipments s"));
+  assert.ok(migration.includes("for update of st"));
   assert.ok(migration.includes("for update"));
   assert.ok(migration.includes("public.delivery_proofs"));
   assert.ok(migration.includes("public.delivery_notes"));
