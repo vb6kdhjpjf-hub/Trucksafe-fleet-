@@ -295,6 +295,53 @@ export default function DailyWorkPage() {
     }
   }
 
+  async function attachAllMatchingShipmentStops(plan, dailyStop) {
+    if (!canManage || !plan || plan.status !== "planned" || busy) return;
+    const candidates = availableShipmentStops(plan, dailyStop);
+    if (!candidates.length) {
+      notify("אין תחנות משלוח מתאימות לשיוך בכתובת התחנה הזו.", "error");
+      return;
+    }
+    if (candidates.length > 60) {
+      notify("נמצאו יותר מ־60 תחנות למשלוח בכתובת זו. יש לפצל את השיוך לקבוצות קטנות יותר.", "error");
+      return;
+    }
+    const confirmed = window.confirm(
+      "לשייך " + candidates.length + " תחנות משלוח לכתובת הפיזית הזו? כל משלוח, לקוח ואישור מסירה יישארו נפרדים."
+    );
+    if (!confirmed) return;
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await withTimeout(supabase.rpc("attach_daily_work_stop_shipment_stops", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_assignments: candidates.map(candidate => ({
+          daily_work_stop_id: dailyStop.id,
+          shipment_stop_id: candidate.id
+        }))
+      }), 20000, "שיוך קבוצת תחנות המשלוח ארך יותר מדי.");
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      let refreshed = false;
+      try { refreshed = await loadData(session.user, generation); } catch (refreshError) { refreshed = false; }
+      if (generation === authGenerationRef.current) {
+        notify(
+          refreshed
+            ? candidates.length + " תחנות משלוח שויכו לתחנה הפיזית. כל לקוח נשאר עם משלוח, חתימה ותעודת משלוח נפרדים."
+            : "השיוך נשמר, אך הרשימה לא התרעננה. רענן את המסך לפני פעולה נוספת.",
+          refreshed ? "success" : "error"
+        );
+      }
+    } catch (error) {
+      if (generation === authGenerationRef.current) {
+        notify("לא ניתן לשייך את קבוצת תחנות המשלוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+      }
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
   async function detachShipmentStop(plan, assignment) {
     if (!canManage || !plan || plan.status !== "planned" || busy) return;
     const reason = window.prompt("סיבה להסרת תחנת הלקוח מקו החלוקה (לפחות 8 תווים):");
@@ -625,6 +672,7 @@ export default function DailyWorkPage() {
                     </select>
                   </label>
                   <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
+                  {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} המשלוחים בכתובת זו</button>}
                   {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב, שתאריך האספקה תואם לתאריך הקו ושהכתובת תואמת.</small>}
                 </div>}
                 {plan.status === "active" && stop.status === "pending" && <div className="daily-measurement-form">
