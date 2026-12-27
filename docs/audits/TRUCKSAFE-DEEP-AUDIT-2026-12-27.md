@@ -26,6 +26,11 @@ Evidence gathered so far:
 
 **Change in PR #70:** a separate full-dossier action now follows the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; it loads cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; private proof files are exposed only through 5-minute signed URLs; GPS expansion stays separate. A second review found the dossier initially showed only delivery-note metadata and line count, not the immutable document snapshot itself. The branch now renders issuer/customer/stop details, snapshot cargo quantities and pallet exchange, proof metadata, signature/photo previews, and has a print stylesheet. Contract tests were extended. Latest CI is running against the newest commit; the previously successful CI was for an earlier commit. A fresh Preview build and iPhone acceptance are still required.
 
+### P1 — Trip history is capped and not searchable
+The history page currently loads only the latest 100 trips and has no server-side pagination, date range, driver/vehicle/customer filters, or fleet-wide export. This is insufficient for a large carrier's operational and audit history.
+
+**Required action:** add stable cursor pagination, date/driver/vehicle/customer filters, explicit empty/loading states and an authorized export path. Preserve tenant filters and deterministic sort keys; avoid offset pagination on a large live table.
+
 ### P1 — Task-based trips do not have a verified shipment association
 **Confirmed data-model limitation in Test.** The current `trips` table has `task_id` and `daily_work_plan_id`, but no direct shipment association. The latest completed Test trip is task-linked and has no daily-work plan; it has no shipment stops, linked shipments, delivery proofs or delivery notes. The database contains shipment records, but they cannot safely be attributed to this trip by matching only driver, vehicle or date.
 
