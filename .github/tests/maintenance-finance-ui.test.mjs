@@ -31,3 +31,11 @@ test("maintenance UI separates planned reserves from actual service and direct r
  assert.match(page,/הוצאות תחזוקה בפועל/);
  assert.match(page,/financialByMaintenanceId/);
 });
+
+test("maintenance refreshes invalidate older in-flight reads and account changes",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/loadRequestGenerationRef=useRef\(0\)/);
+ assert.match(page,/requestGeneration=\+\+loadRequestGenerationRef\.current/);
+ assert.match(page,/authGeneration===authGenerationRef\.current&&requestGeneration===loadRequestGenerationRef\.current/);
+ assert.match(page,/loadRequestGenerationRef\.current\+=1/);
+});
