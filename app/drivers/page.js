@@ -150,7 +150,7 @@ export default function DriversPage() {
       }
     } catch (error) {
       if (isCurrentSession()) setMessage("שמירת הנהג נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { saveInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
+    } finally { if(saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function toggleStatus(driver) {
@@ -219,7 +219,7 @@ export default function DriversPage() {
       }
     } catch (error) {
       if (isCurrentSession()) setMessage("עדכון סטטוס הנהג נכשל: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { statusInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
+    } finally { if(statusInFlightRef.current===statusLockToken)statusInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverInvite(e) {
@@ -250,7 +250,7 @@ export default function DriversPage() {
       catch(refreshError){if(isCurrentSession())setMessage("ההזמנה נשלחה, אך רשימת הנהגים לא התרעננה. רענן את הרשימה.");}
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת ההזמנה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { inviteInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
+    } finally { if(inviteInFlightRef.current===inviteLockToken)inviteInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverRecovery(e) {
@@ -279,7 +279,7 @@ export default function DriversPage() {
       setMessage("אם כתובת המייל משויכת לחשבון, נשלח אליה קישור מאובטח. יש לפתוח אותו בדפדפן שבו הנהג משתמש ולהגדיר סיסמה חדשה.");
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת הקישור נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { recoveryInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
+    } finally { if(recoveryInFlightRef.current===recoveryLockToken)recoveryInFlightRef.current=null;if (isCurrentSession()) setBusy(false); }
   }
 
   const today = getIsraelCalendarDate();
