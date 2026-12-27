@@ -50,3 +50,15 @@ test("customer cost allocation is disabled for task trips without linked shipmen
  assert.match(page,/trip\?\.shipments\?\.length>0/);
  assert.match(page,/אין משלוחים משויכים לנסיעה — לא ניתן לחלק ללקוחות/);
 });
+
+test("trip cost workspace loads complete fleet finance data with stable pagination and fails closed",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/for\(let offset=0;offset<10000;offset\+=500\)/);
+ assert.match(page,/\.range\(offset,Math\.min\(offset\+500,10000\)-1\)/);
+ assert.match(page,/\.range\(10000,10000\)/);
+ assert.match(page,/לא הוצגו נתונים חלקיים/);
+ assert.match(page,/\.order\("created_at",\{ascending:false\}\)\.order\("id"\)/);
+ assert.match(page,/\.order\("started_at",\{ascending:false\}\)\.order\("id"\)/);
+ assert.match(page,/טעינת נתוני הרווחיות והקצאת העלויות ארכה יותר מדי/);
+ assert.doesNotMatch(page,/\.limit\((250|500|2000)\)/);
+});
