@@ -163,18 +163,22 @@ export default function Home() {
   }
 
   async function refreshLiveLocations() {
-    if(!fleet?.id) return;
+    if(!fleet?.id||liveLocationInFlightRef.current)return;
+    const requestId=++liveLocationRequestRef.current;
     const authGeneration=authGenerationRef.current;
     const currentFleetId=fleet.id;
-    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active");
-    if(error||authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId) return;
-    const points=await Promise.all((trips||[]).map(async trip=>{
-      const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-      if(locError||!loc) return null;
-      return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-    }));
-    if(authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId)return;
-    setLiveLocations(points.filter(Boolean));
+    const isCurrent=()=>requestId===liveLocationRequestRef.current&&authGeneration===authGenerationRef.current&&fleet?.id===currentFleetId;
+    liveLocationInFlightRef.current=true;
+    try{
+      const {data,error}=await withTimeout(supabase.rpc("get_latest_trip_locations",{p_fleet_id:currentFleetId}),12000,"רענון מיקומי הנהגים ארך יותר מדי.");
+      if(!isCurrent())return;
+      if(error){setMessage("שגיאה ברענון מיקומי הנהגים: "+error.message);return;}
+      setLiveLocations((data||[]).map(loc=>({...loc,id:loc.trip_id,driver:loc.driver_name||"נהג לא ידוע",vehicle:loc.vehicle_registration||"רכב לא ידוע"})));
+    }catch(error){
+      if(isCurrent())setMessage("רענון מיקומי הנהגים נכשל: "+(error?.message||"שגיאה לא ידועה"));
+    }finally{
+      if(requestId===liveLocationRequestRef.current)liveLocationInFlightRef.current=false;
+    }
   }
 
   useEffect(()=>{
@@ -196,6 +200,7 @@ export default function Home() {
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
       fleetLoadRef.current+=1;
+      liveLocationRequestRef.current+=1;liveLocationInFlightRef.current=false;
       vehicleCreateRequestRef.current=null;vehicleCreateInFlightRef.current=false;
       setFleet(null);setWorkspaceChecked(false);setWorkspaceError("");
       setVehicles([]);setDrivers([]);setActiveTrips(0);setOpenIncidents(0);setIncidentAlerts([]);
@@ -291,7 +296,7 @@ export default function Home() {
         setLoading(false);
       }
     });
-    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;liveLocationRequestRef.current+=1;liveLocationInFlightRef.current=false;subscription.unsubscribe();};
   },[]);
 
   function resetCaptcha(){
