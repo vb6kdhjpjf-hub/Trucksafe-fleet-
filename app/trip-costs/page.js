@@ -16,7 +16,7 @@ export default function TripCostsPage(){
  const router=useRouter();
  const [fleet,setFleet]=useState(null),[trips,setTrips]=useState([]),[entries,setEntries]=useState([]),[allocations,setAllocations]=useState([]),[customers,setCustomers]=useState([]);
  const [form,setForm]=useState(blank),[showForm,setShowForm]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[allocating,setAllocating]=useState(""),[message,setMessage]=useState(""),[error,setError]=useState("");
- const authUserIdRef=useRef(null),requestKeyRef=useRef(null);
+ const authUserIdRef=useRef(null),requestKeyRef=useRef(null),authGenerationRef=useRef(0),loadGenerationRef=useRef(0);
  const canManage=managers.includes(fleet?.role);
  const tripById=useMemo(()=>new Map(trips.map(t=>[t.id,t])),[trips]);
  const customerById=useMemo(()=>new Map(customers.map(c=>[c.id,c.display_name])),[customers]);
