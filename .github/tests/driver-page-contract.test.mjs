@@ -51,3 +51,8 @@ test("driver write locks belong to the initiating auth session",()=>{
  assert.match(page,/const recoveryLockToken=\{\};recoveryInFlightRef\.current=recoveryLockToken/);
  assert.match(page,/if\(recoveryInFlightRef\.current===recoveryLockToken\)recoveryInFlightRef\.current=null/);
 });
+
+test("malformed licence dates are flagged without formatting an invalid Date",()=>{
+ assert.match(page,/driver\.invalid\?\?"תאריך תוקף לא תקין"/);
+ assert.match(page,/!driver\.invalid\s*&&\s*<span><CalendarDays size=\{13\}\/>תוקף עד/);
+});
