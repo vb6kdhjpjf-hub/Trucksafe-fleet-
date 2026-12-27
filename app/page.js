@@ -69,6 +69,7 @@ export default function Home() {
     setWorkspaceChecked(false);
     setWorkspaceError("");
     const isCurrent=()=>requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current;
+    try{
     const membershipResult=await withTimeout(supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2),10000,"בדיקת החברות בצי ארכה יותר מדי.");
     if(!isCurrent())return;
     if(membershipResult.error){
@@ -160,6 +161,13 @@ export default function Home() {
     if(maint.error)setMessage("שגיאה בטעינת תזכורות תחזוקה: "+maint.error.message); else setMaintenanceAlerts(maint.data||[]);
     if(latestLocations.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+latestLocations.error.message);setLiveLocations([]);}
     else setLiveLocations((latestLocations.data||[]).map(loc=>({...loc,id:loc.trip_id,driver:loc.driver_name||"נהג לא ידוע",vehicle:loc.vehicle_registration||"רכב לא ידוע"})));
+    }catch(error){
+      if(isCurrent()){
+        setFleet(null);
+        setWorkspaceError("טעינת הצי נכשלה: "+(error?.message||"שגיאה לא ידועה")+". רענן את המסך לפני ניסיון נוסף.");
+        setWorkspaceChecked(true);
+      }
+    }
   }
 
   async function refreshLiveLocations() {
