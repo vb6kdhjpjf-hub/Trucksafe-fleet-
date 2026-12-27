@@ -76,7 +76,8 @@ export default function TripHistoryPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const historyRequestGenerationRef = useRef(0);
-  const gpsRequestGenerationRef = useRef(new Map());\n  const detailsInFlightRef = useRef(new Set());
+  const gpsRequestGenerationRef = useRef(new Map());
+  const detailsInFlightRef = useRef(new Set());
 
   async function loadHistory(id, authGeneration = authGenerationRef.current) {
     if (!id) return;
@@ -157,7 +158,8 @@ export default function TripHistoryPage() {
   }, [router]);
 
   async function loadTripDetails(trip) {
-    if (Object.prototype.hasOwnProperty.call(detailsByTrip, trip.id) || detailsInFlightRef.current.has(trip.id)) return;\n    detailsInFlightRef.current.add(trip.id);
+    if (Object.prototype.hasOwnProperty.call(detailsByTrip, trip.id) || detailsInFlightRef.current.has(trip.id)) return;
+    detailsInFlightRef.current.add(trip.id);
     const authGeneration = authGenerationRef.current;
     const userId = authUserIdRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && userId === authUserIdRef.current;
@@ -258,7 +260,7 @@ export default function TripHistoryPage() {
           photoUrls: photos.filter(result => !result.error && result.data?.signedUrl).map(result => result.data.signedUrl),
           mediaUnavailable: Boolean(signature.error || photos.some(result => result.error))
         };
-      }));
+      })), 15000, "פתיחת קובצי הוכחות המסירה ארכה יותר מדי.");
       if (!isCurrent()) return;
       setDetailsByTrip(old => ({
         ...old,
