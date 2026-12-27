@@ -55,6 +55,9 @@ The price-list UI has an in-flight guard and post-save refresh recovery, and uni
 ### P2 — Database index hygiene needs a controlled pass
 The Test advisor reports 49 foreign keys without covering indexes and 48 indexes not yet used. Missing FK indexes can hurt delete/update joins and larger-fleet queries; unused indexes may simply reflect the tiny Test dataset. Add indexes for hot tenant-scoped joins after query-plan review, and do not drop unused indexes based only on Test telemetry.
 
+### P1 — Task-origin trips and shipment/delivery-document relationships are separate workflows
+The trip dossier loads the task for `trips.task_id` and loads shipments, stops, delivery proofs and immutable delivery notes only through the daily-work-plan assignment chain. The current `shipments` and `shipment_stops` schemas have no `task_id` or `trip_id` relationship. Therefore a task-origin trip can show its task, costs, inspections and incidents, but it cannot show a shipment/delivery note unless the work is represented through a daily-work plan. This may be an intentional distinction, but it must be made explicit in the UX; if task jobs also require delivery notes, add a tenant-scoped, audited task-to-shipment relationship rather than guessing a join.
+
 ### P1 — Customer/site idempotency migration is authored but not yet applied to Test
 The current Supabase Test schema still exposes only the non-idempotent `create_customer` and `create_customer_site` routines. PR #70 now adds `20261227120000_customer_write_idempotency.sql`, private request bindings, actor/payload fingerprint checks, and idempotent customer/site RPCs; the UI uses stable request IDs. This is the correct direction, but Preview customer creation will fail until the migration is safely applied. Because migration history is divergent, do not apply it ad hoc; first reconcile the Test migration ledger, then apply and verify the migration in Test.
 
