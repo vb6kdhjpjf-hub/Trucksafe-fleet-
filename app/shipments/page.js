@@ -387,7 +387,7 @@ export default function ShipmentsPage(){
     if(selectedTask&&((selectedTask.assigned_driver_id&&selectedTask.assigned_driver_id!==form.assigned_driver_id)||(selectedTask.assigned_vehicle_id&&selectedTask.assigned_vehicle_id!==form.assigned_vehicle_id))){
       notify("הנהג והרכב של המשלוח חייבים להתאים לשיבוץ המשימה המקושרת.","error");return;
     }
-    if(selectedTask&&selectedTask.task_type==="pickup"&&stops.length===0){notify("משימת איסוף מחייבת לפחות תחנת איסוף אחת.","error");return;}
+    if(selectedTask&&stops.length===0){notify("משימת הובלה מחייבת לפחות תחנת מסירה אחת.","error");return;}
     if(form.assigned_driver_id&&!isDriverEligibleForVehicleAssignment(drivers.find(driver=>driver.id===form.assigned_driver_id))){notify("לא ניתן לשבץ נהג ללא תוקף רישיון רשום או עם רישיון שפג תוקפו.","error");return;}
     if(!form.customer_id||!customers.some(customer=>customer.id===form.customer_id)||lines.some(l=>!l.description.trim()||!Number.isFinite(l.planned_quantity)||l.planned_quantity<=0||(l.unit_weight_kg!==null&&(!Number.isFinite(l.unit_weight_kg)||l.unit_weight_kg<=0||l.unit_weight_kg>100000)))||stops.some(s=>!s.address.trim()||!s.items.length)){
       notify("יש למלא לקוח, פריטים, כמויות וכתובת לכל תחנה.","error");return;
@@ -407,7 +407,7 @@ export default function ShipmentsPage(){
         p_fleet_id:fleet.id,p_customer_id:form.customer_id,p_customer_reference:form.customer_reference.trim()||null,
         p_delivery_reference:form.delivery_reference.trim()||null,p_scheduled_at:form.scheduled_at?new Date(form.scheduled_at).toISOString():null,
         p_assigned_driver_id:form.assigned_driver_id||null,p_assigned_vehicle_id:form.assigned_vehicle_id||null,
-        p_notes:form.notes.trim()||null,p_task_id:form.task_id||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:form.task_id&&tasks.find(t=>t.id===form.task_id)?.task_type==="pickup"?"pickup":"delivery",items:s.items}))
+        p_notes:form.notes.trim()||null,p_task_id:form.task_id||null,p_lines:lines,p_stops:stops.map(s=>({address:s.address.trim(),stop_type:"delivery",items:s.items}))
       };
       const fingerprint=await fingerprintCreateRequest(rpcArgs);
       if(actionAuthGeneration!==authGenerationRef.current)return;
@@ -547,7 +547,7 @@ export default function ShipmentsPage(){
         <div className="shipments-section-head"><div><h3>יצירת משלוח</h3><p>הכמויות מתחלקות בין התחנות; אין המרה אוטומטית בין משטחים למשקל.</p></div></div>
         {customers.length===0&&<p className="fleet-empty">כדי ליצור משלוח, יש לרשום תחילה לקוח במאגר. <a href="/customers">מעבר למאגר הלקוחות</a></p>}
         <div className="shipment-form-grid">
-          <label>קישור למשימה<select value={form.task_id} onChange={e=>{const selected=tasks.find(t=>t.id===e.target.value);setForm(old=>({...old,task_id:e.target.value,assigned_driver_id:selected?.assigned_driver_id||old.assigned_driver_id,assigned_vehicle_id:selected?.assigned_vehicle_id||old.assigned_vehicle_id}));}}><option value="">משלוח עצמאי — ללא משימה</option>{tasks.filter(t=>["cargo_delivery","multi_stop_delivery","pickup"].includes(t.task_type)&&t.assigned_driver_id&&t.assigned_vehicle_id).map(task=><option key={task.id} value={task.id}>{task.title} · {task.task_type==="pickup"?"איסוף":task.task_type==="multi_stop_delivery"?"חלוקה למספר לקוחות":"הובלת סחורה"}</option>)}</select></label>
+          <label>קישור למשימה<select value={form.task_id} onChange={e=>{const selected=tasks.find(t=>t.id===e.target.value);setForm(old=>({...old,task_id:e.target.value,assigned_driver_id:selected?.assigned_driver_id||old.assigned_driver_id,assigned_vehicle_id:selected?.assigned_vehicle_id||old.assigned_vehicle_id}));}}><option value="">משלוח עצמאי — ללא משימה</option>{tasks.filter(t=>["cargo_delivery","multi_stop_delivery"].includes(t.task_type)&&t.assigned_driver_id&&t.assigned_vehicle_id).map(task=><option key={task.id} value={task.id}>{task.title} · {task.task_type==="pickup"?"איסוף":task.task_type==="multi_stop_delivery"?"חלוקה למספר לקוחות":"הובלת סחורה"}</option>)}</select></label>
           <label>לקוח<select required value={form.customer_id} onChange={e=>setForm({...form,customer_id:e.target.value})}><option value="">בחר לקוח מהרשימה</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.display_name}</option>)}</select></label>
           <label>מספר הזמנת לקוח<input maxLength={120} value={form.customer_reference} onChange={e=>setForm({...form,customer_reference:e.target.value})}/></label>
           <label>אסמכתת משלוח<input maxLength={120} value={form.delivery_reference} onChange={e=>setForm({...form,delivery_reference:e.target.value})}/></label>
