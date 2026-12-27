@@ -547,6 +547,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .trip-history-page img { max-width: 100%; }
 @media print {
   body { background: #fff !important; }
+  .trip-history-page > header { display: none !important; }
+  .trip-history-page article:not(.trip-history-dossier-active) { display: none !important; }
   .trip-history-page { padding: 0 !important; min-height: 0 !important; background: #fff !important; color: #111 !important; }
   .trip-history-action { display: none !important; }
   .trip-history-page article { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: auto; }
