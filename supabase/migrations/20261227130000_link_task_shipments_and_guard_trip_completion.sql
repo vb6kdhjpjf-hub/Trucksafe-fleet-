@@ -75,9 +75,6 @@ begin
   if not found then
     raise exception 'המשימה שנבחרה אינה קיימת בצי';
   end if;
-  if v_task.status<>'assigned' then
-    raise exception 'יש לשייך נהג ורכב למשימה לפני יצירת משלוח מקושר';
-  end if;
   if v_task.assigned_driver_id is null or v_task.assigned_vehicle_id is null
      or p_assigned_driver_id is distinct from v_task.assigned_driver_id
      or p_assigned_vehicle_id is distinct from v_task.assigned_vehicle_id then
@@ -102,6 +99,15 @@ begin
     p_fleet_id,p_customer_id,p_customer_reference,p_delivery_reference,p_scheduled_at,
     p_assigned_driver_id,p_assigned_vehicle_id,p_notes,p_lines,p_stops,p_idempotency_key
   );
+
+  -- Allow a retry after task start/completion only if this exact idempotent
+  -- request already created the same task-linked shipment.
+  if v_task.status<>'assigned' and not exists (
+    select 1 from public.shipments s
+    where s.fleet_id=p_fleet_id and s.id=v_shipment_id and s.task_id=p_task_id
+  ) then
+    raise exception 'לא ניתן ליצור משלוח חדש למשימה שכבר התחילה או הסתיימה';
+  end if;
 
   update public.shipments s
   set task_id=p_task_id,updated_at=pg_catalog.now()
@@ -218,7 +224,7 @@ begin
       select count(distinct s.customer_id)
         into v_customer_count
       from public.shipments s
-      where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id;
+      where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id and s.customer_id is not null;
       if v_task_type='multi_stop_delivery' and v_customer_count<2 then
         raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת משלוחים לשני לקוחות שונים לפחות';
       end if;
