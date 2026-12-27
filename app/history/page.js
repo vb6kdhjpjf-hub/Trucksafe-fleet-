@@ -63,7 +63,8 @@ function summarizeGps(points) {
 export default function TripHistoryPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [fleetId, setFleetId] = useState(null);\n  const [fleetRole, setFleetRole] = useState(null);
+  const [fleetId, setFleetId] = useState(null);
+  const [fleetRole, setFleetRole] = useState(null);
   const [trips, setTrips] = useState([]);
   const [expanded, setExpanded] = useState({});
   const [pointsByTrip, setPointsByTrip] = useState({});
@@ -149,7 +150,8 @@ export default function TripHistoryPage() {
         else setError("לא הצלחנו לאמת את הצי: " + workspaceError.message);
         setLoading(false); return;
       }
-      setFleetId(workspace.fleet.id);\n      setFleetRole(workspace.fleet.role);
+      setFleetId(workspace.fleet.id);
+      setFleetRole(workspace.fleet.role);
       await loadHistory(workspace.fleet.id, initialAuthGeneration);
       if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
     }).catch(error => {
@@ -308,7 +310,8 @@ export default function TripHistoryPage() {
     }
   }
 
-  const canViewFinancials = ["owner","fleet_manager"].includes(fleetRole);\n  const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
+  const canViewFinancials = ["owner","fleet_manager"].includes(fleetRole);
+  const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   return <main className="trip-history-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>עד 100 הנסיעות האחרונות, כולל מסלולי GPS שנשמרו</p></div>
