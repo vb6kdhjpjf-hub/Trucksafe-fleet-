@@ -17,6 +17,7 @@ function withTimeout(promise, timeoutMs, message) {
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
+import { validateFileSignature } from "../lib/file-signature-validation.mjs";
 
 export default function Home() {
   const [session,setSession]=useState(null);
@@ -622,6 +623,7 @@ export default function Home() {
       setMessage(fileIssue==="too_large"?"גודל הקובץ המרבי הוא 8MB.":"אפשר להעלות PDF או תמונה (JPG, PNG, WEBP) בלבד.");
       return;
     }
+    if(!(await validateFileSignature(file))){setMessage("תוכן הקובץ אינו תואם לסוג הקובץ שהוצהר. בחר קובץ PDF או תמונה תקין.");return;}
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
     const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
     setRegistrationUploadBusy(vehicle.id);
