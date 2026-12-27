@@ -8,6 +8,7 @@ Evidence gathered so far:
 - Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migration files, and 125 existing test files before this audit's three new contract tests.
 - Supabase Test migration history: 136 applied versions. Compared by exact version ID with the 121 files in the reviewed branch, only 41 versions match; 95 applied IDs are absent from the branch and 80 branch migration files are not recorded as applied in Test. This is a confirmed migration-history divergence, not yet a confirmed object-by-object schema diff.
 - Supabase Test: 59 public tables; all 59 have RLS enabled.
+- Storage: all four buckets are private, with per-bucket MIME and size limits (5–10 MiB); object policies scope uploads/reads/deletes by fleet, role or assigned driver, and referenced objects cannot be deleted. No public storage bucket was found.
 - The four RLS-enabled tables with no policies are internal staging/idempotency/request-binding tables. Direct anon/authenticated SELECT and INSERT grants were checked and are absent for the three public request/staging tables.
 - Security advisor: leaked-password protection is disabled.
 - Security advisor: 42 SECURITY DEFINER public RPC signatures are executable by authenticated users. 41 function bodies contain visible auth/role guards. The remaining `complete_delivery_document` overload is a compatibility wrapper that delegates to the guarded overload; both deny anon execution. This still needs a formal RPC permission regression test.
@@ -68,6 +69,9 @@ The import screen is explicitly a read-only CSV preview. It does not commit impo
 
 ### P1 — Fuel ledger is a useful foundation, not a complete fuel product
 The current page supports manual fuel/energy entry and full-to-full efficiency reporting. The UI explicitly says receipt upload, editing and deletion are not enabled and no payment details/files are stored. Provider/fuel-card integrations, receipt capture/OCR, odometer anomaly review, driver reconciliation and verified discount/benefit redemption remain future work.
+
+### P2 — Compliance-document RLS predicate needs a defensive correction
+The Test `fleet_compliance_documents_read_scoped` policy contains the tautology `d.fleet_id = d.fleet_id` in its assigned-driver branch instead of explicitly matching the document's fleet. A composite foreign key `(fleet_id, driver_id) → drivers(fleet_id, id)` currently prevents a mismatched driver/document fleet pair, so this is not evidence of a cross-tenant exposure by itself. Still, the predicate should explicitly compare `d.fleet_id = fleet_compliance_documents.fleet_id` for defense in depth. Correct it only in the reconciled migration stream after the compliance-document PR stack is integrated; do not patch the hosted Test schema ad hoc.
 
 ### P1 — Security configuration
 Leaked-password protection is disabled in Supabase Test. Enable and verify it in Test before Production readiness. Do not change Production settings as part of this audit.
