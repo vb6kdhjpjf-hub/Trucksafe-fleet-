@@ -128,3 +128,16 @@ test("trip dossier loads financial records only for owner and fleet-manager role
  assert.match(history,/costRows\.length && \["owner","fleet_manager"\]\.includes\(fleetRole\)/);
  assert.match(history,/!canViewFinancials&&<p>נתוני עלויות והקצאת רווחים זמינים לבעלים ולמנהלי צי בלבד/);
 });
+
+test("trip history uses stable cursor pagination instead of stopping at the latest 100 trips",()=>{
+ assert.match(history,/historyCursor/);
+ assert.match(history,/historyHasMore/);
+ assert.match(history,/historyPageInFlightRef/);
+ assert.match(history,/limit\(101\)/);
+ assert.match(history,/rawRows\.length > 100/);
+ assert.match(history,/rawRows\.slice\(0, 100\)/);
+ assert.match(history,/started_at\.lt\.\$\{cursor\.started_at\},and\(started_at\.eq\.\$\{cursor\.started_at\},id\.lt\.\$\{cursor\.id\}\)/);
+ assert.match(history,/order\("started_at", \{ ascending: false \}\)\.order\("id", \{ ascending: false \}\)/);
+ assert.match(history,/טען 100 נסיעות קודמות/);
+ assert.match(history,/setTrips\(old => append \? \[\.\.\.old, \.\.\.rows\] : rows\)/);
+});
