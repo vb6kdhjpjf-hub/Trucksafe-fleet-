@@ -10,6 +10,16 @@ const categories=[["fuel","דלק"],["toll","אגרות כביש"],["parking","�
 const blank=()=>({trip_id:"",category:"fuel",amount:"",description:"",direct_shipment_id:"",direct_reason:""});
 const money=value=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",maximumFractionDigits:2}).format(Number(value)||0);
 const km=value=>new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
+function allocationErrorMessage(message){
+ const value=String(message||"");
+ if(value.includes("GPS segment crosses a customer-stop boundary"))return "נקודת GPS חצתה את זמן סיום אחת מתחנות הלקוח. כדי לא לשייך קילומטרים ללקוח הלא נכון, החלוקה האוטומטית נעצרה. ההוצאה נשארה ממתינה לבדיקה ידנית.";
+ if(value.includes("GPS coverage is incomplete"))return "כיסוי ה־GPS אינו רציף מספיק. ההוצאה נשארה ממתינה לחלוקה ידנית.";
+ if(value.includes("blocked for partial deliveries"))return "נרשמה מסירה חלקית. יש לאמת את יתרת המטען לפני חלוקת העלות.";
+ if(value.includes("Cargo weight is missing"))return "חסר משקל מתוכנן לאחד מפריטי המטען. יש להשלים משקלים לפני החלוקה.";
+ if(value.includes("Every linked customer delivery must contain"))return "לאחד מיעדי הלקוח אין פריטי מטען משויכים. יש להשלים את פרטי המשלוח לפני החלוקה.";
+ return value||"שגיאה לא ידועה";
+}
+
 const managers=["owner","fleet_manager"];
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 async function loadAllRows(buildQuery,message){
