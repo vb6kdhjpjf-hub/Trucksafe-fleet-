@@ -66,3 +66,14 @@ test("trip dossier offers browser print and PDF export", () => {
   assert.match(history, /לא קיימים משלוחים משויכים ישירות לנסיעה זו/);
   assert.match(history, /אינם מקושרים לנסיעה מסוימת/);
 });
+
+test("trip dossier includes immutable shipment, delivery-note, daily-run and cost audit history",()=>{
+  assert.match(history,/from\("shipment_stop_events"\)/);
+  assert.match(history,/from\("daily_work_stop_shipment_events"\)/);
+  assert.match(history,/from\("daily_work_stop_status_events"\)/);
+  assert.match(history,/from\("delivery_note_adjustments"\)/);
+  assert.match(history,/from\("trip_cost_audit_events"\)/);
+  assert.match(history,/יומן שינויים וביקורת/);
+  assert.match(history,/תיקון או ביטול תעודת משלוח/);
+  assert.match(history,/שינוי ביומן עלויות/);
+});
