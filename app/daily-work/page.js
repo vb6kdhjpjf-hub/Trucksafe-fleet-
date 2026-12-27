@@ -32,6 +32,7 @@ const israelDate = value => {
   return values.year + "-" + values.month + "-" + values.day;
 };
 const preTripItems = ["צמיגים ולחץ אוויר תקינים","בלמים ובלם חניה תקינים","אורות, איתותים וצופר תקינים","מראות, שמשות ומגבים תקינים","אין נזילות או נזק גלוי","המטען מאובטח והמשקל מתאים","מסמכי רכב ורישיון נהיגה בתוקף"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function DailyWorkPage() {
   const router = useRouter();
@@ -74,7 +75,7 @@ export default function DailyWorkPage() {
   const loadData = useCallback(async (user, authGeneration = authGenerationRef.current) => {
     const requestGeneration=++loadRequestGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
-    const { data, error } = await resolveFleetWorkspace(supabase, user.id);
+    const { data, error } = await withTimeout(resolveFleetWorkspace(supabase, user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
@@ -83,14 +84,14 @@ export default function DailyWorkPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult] = await Promise.all([
+    const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult] = await withTimeout(Promise.all([
       supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
       supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
       supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
       supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id)
-    ]);
+    ]),15000,"טעינת נתוני קווי החלוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (d.error) notify("שגיאה בטעינת הנהגים: " + d.error.message, "error"); else setDrivers(d.data || []);
     if (v.error) notify("שגיאה בטעינת כלי הרכב: " + v.error.message, "error"); else setVehicles(v.data || []);
@@ -104,14 +105,14 @@ export default function DailyWorkPage() {
     const rows = p.data || [];
     setPlans(rows);
     if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return; }
-    const [stopResult, tripResult] = await Promise.all([
+    const [stopResult, tripResult] = await withTimeout(Promise.all([
       supabase.from("daily_work_stops")
         .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at,skipped_by")
         .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no"),
       supabase.from("trips")
         .select("id,fleet_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at")
         .eq("fleet_id", current.id).in("daily_work_plan_id", rows.map(row => row.id)).order("created_at", { ascending: false })
-    ]);
+    ]),15000,"טעינת תחנות ונסיעות קווי החלוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (stopResult.error) notify("שגיאה בטעינת תחנות העבודה: " + stopResult.error.message, "error");
     else {
@@ -154,7 +155,7 @@ export default function DailyWorkPage() {
         router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({ data, error }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
