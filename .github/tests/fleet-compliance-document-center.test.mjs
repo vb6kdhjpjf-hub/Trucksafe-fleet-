@@ -41,6 +41,17 @@ test("trailer management captures legal dates, dimensions and fleet assignment",
  assert.match(migration,/trailers_assigned_vehicle_same_fleet_fkey/);
 });
 
+test("trailer loading and authentication are bounded and save submissions are idempotently guarded",()=>{
+ assert.match(trailers,/function withTimeout\(promise,ms,message\)/);
+ assert.match(trailers,/טעינת הנגררים ארכה יותר מדי/);
+ assert.match(trailers,/בדיקת ההתחברות ארכה יותר מדי/);
+ assert.match(trailers,/טעינת סביבת החברה ארכה יותר מדי/);
+ assert.match(trailers,/saveInFlightRef=useRef\(false\)/);
+ assert.match(trailers,/busy\|\|saveInFlightRef\.current/);
+ assert.match(trailers,/נגרר נשמר בהצלחה, אך הרשימה לא התרעננה/);
+ assert.match(trailers,/maxLength=\{key==="registration_number"\?32:undefined\}/);
+});
+
 test("dashboard exposes document center and trailer management",()=>{
  assert.match(dashboard,/<a href="\/trailers">ניהול נגררים<\/a>/);
  assert.match(dashboard,/<a href="\/documents">מרכז מסמכים<\/a>/);
