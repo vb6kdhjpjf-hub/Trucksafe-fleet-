@@ -7,6 +7,7 @@ import {resolveFleetWorkspace} from "../../lib/fleet-workspace.mjs";
 import {ArrowRight,Plus,RefreshCw,Gauge,Fuel,Wrench,BriefcaseBusiness,UserRound,ShieldCheck} from "lucide-react";
 
 const managers=["owner","fleet_manager"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const activities=[
  ["workshop","מוסך / טיפול"],
  ["refuelling","נסיעה לתדלוק"],
@@ -29,11 +30,11 @@ export default function VehicleUsagePage(){
  const load=useCallback(async (fleetId,authGeneration=authGenerationRef.current)=>{
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-  const [v,r,c]=await Promise.all([
+  const [v,r,c]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",fleetId).order("registration_number"),
    supabase.from("vehicle_non_distribution_usage").select("id,vehicle_id,activity_type,started_at,ended_at,odometer_start_km,odometer_end_km,distance_km,description,status,void_reason,created_at").eq("fleet_id",fleetId).order("started_at",{ascending:false}).limit(300),
    supabase.from("vehicle_unassigned_operational_costs").select("usage_id,estimated_fuel_cost_ils,cost_quality,matching_fuel_period_count").eq("fleet_id",fleetId)
-  ]);
+  ]),15000,"טעינת יומן הקילומטרים ארכה יותר מדי.");
   if(!isCurrent())return;
   for(const result of [v,r,c])if(result.error)throw new Error(result.error.message);
   setVehicles(v.data||[]);setRows(r.data||[]);setCosts(c.data||[]);
@@ -49,11 +50,11 @@ export default function VehicleUsagePage(){
   (async()=>{
    try{
     if(!isSupabaseConfigured)throw new Error("חיבור מסד הנתונים אינו מוגדר");
-    const {data:{session},error:authError}=await supabase.auth.getSession();
+    const {data:{session},error:authError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
     if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(authError||!session){router.replace("/");return;}
     authUserIdRef.current=session.user.id;
-    const {data,error:workspaceError}=await resolveFleetWorkspace(supabase,session.user.id);
+    const {data,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
     if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(workspaceError)throw new Error(workspaceError.message||workspaceError.code);
     setFleet(data.fleet);
@@ -89,7 +90,7 @@ export default function VehicleUsagePage(){
   const fingerprint=JSON.stringify(requestPayload);if(!requestKeyRef.current||requestKeyRef.current.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:globalThis.crypto.randomUUID()};
   savingRef.current=true;setSaving(true);setError("");setMessage("");
   try{
-   const {error:rpcError}=await supabase.rpc("create_vehicle_non_distribution_usage",{...requestPayload,p_idempotency_key:requestKeyRef.current.key});
+   const {error:rpcError}=await withTimeout(supabase.rpc("create_vehicle_non_distribution_usage",{...requestPayload,p_idempotency_key:requestKeyRef.current.key}),20000,"שמירת רישום הקילומטרים ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
    if(rpcError)throw rpcError;
    if(!isCurrent())return;
    requestKeyRef.current=null;setForm(blank());setShowForm(false);
@@ -105,10 +106,10 @@ export default function VehicleUsagePage(){
   if(reason.length<8){setError("נדרשת סיבת ביטול של 8 תווים לפחות.");return;}
   setVoiding(row.id);setError("");setMessage("");
   try{
-   const {error:rpcError}=await supabase.rpc("void_vehicle_non_distribution_usage",{p_fleet_id:fleet.id,p_usage_id:row.id,p_reason:reason});
+   const {error:rpcError}=await withTimeout(supabase.rpc("void_vehicle_non_distribution_usage",{p_fleet_id:fleet.id,p_usage_id:row.id,p_reason:reason}),15000,"ביטול רישום הקילומטרים ארך יותר מדי.");
    if(rpcError)throw rpcError;
    if(!isCurrent())return;
-   await load(fleet.id,actionGeneration);if(isCurrent())setMessage("הרישום בוטל ונשמר ביומן הביקורת.");
+   try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage("הרישום בוטל ונשמר ביומן הביקורת.");}catch(refreshError){if(isCurrent())setMessage("הרישום בוטל ונשמר, אך הרשימה לא התרעננה. רענן את המסך.");}
   }catch(e){if(isCurrent())setError("ביטול הרישום נכשל: "+(e?.message||"שגיאה"));}
   finally{if(isCurrent())setVoiding("");}
  }
