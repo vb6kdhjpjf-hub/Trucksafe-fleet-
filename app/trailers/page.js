@@ -8,6 +8,22 @@ import { Truck, ArrowRight, Plus, Pencil, RefreshCw } from "lucide-react";
 
 const blank={registration_number:"",make:"",model:"",year:"",trailer_type:"general",assigned_vehicle_id:"",gross_weight_kg:"",tare_weight_kg:"",length_cm:"",width_cm:"",height_cm:"",axle_count:"",test_due_at:"",insurance_due_at:"",registration_due_at:"",status:"available",notes:""};
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,message){
+ const rows=[];
+ try{
+  for(let offset=0;offset<10000;offset+=500){
+   const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+500,10000)-1),15000,message+" הבקשה ארכה יותר מדי.");
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<500)return {data:rows,error:null};
+  }
+  const {data,error}=await withTimeout(buildQuery().range(10000,10000),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)return {data:null,error};
+  if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית."}};
+  return {data:rows,error:null};
+ }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
+
 const fields=[
  ["registration_number","מספר רישוי"],["make","יצרן"],["model","דגם"],["year","שנת ייצור"],
  ["gross_weight_kg","משקל כולל מותר (ק״ג)"],["tare_weight_kg","משקל עצמי (ק״ג)"],["length_cm","אורך (ס״מ)"],["width_cm","רוחב (ס״מ)"],["height_cm","גובה (ס״מ)"],["axle_count","מספר סרנים"],
@@ -25,11 +41,11 @@ export default function TrailersPage(){
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
   const [t,v]=await withTimeout(Promise.all([
-   supabase.from("trailers").select("id,registration_number,make,model,year,trailer_type,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count,test_due_at,insurance_due_at,registration_due_at,status,notes,created_at").eq("fleet_id",id).order("registration_number"),
-   supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number")
-  ]),15000,"טעינת הנגררים ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
+   loadAllRows(()=>supabase.from("trailers").select("id,registration_number,make,model,year,trailer_type,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count,test_due_at,insurance_due_at,registration_due_at,status,notes,created_at").eq("fleet_id",id).order("registration_number").order("id"),"טעינת הנגררים נכשלה."),
+   loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number").order("id"),"טעינת כלי הרכב לשיוך נגררים נכשלה.")
+  ]),60000,"טעינת נתוני הנגררים ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
-  if(t.error||v.error)throw t.error||v.error;
+  if(t.error||v.error)throw new Error(t.error?.message||v.error?.message);
   setTrailers(t.data||[]);setVehicles(v.data||[]);
  }
  useEffect(()=>{
