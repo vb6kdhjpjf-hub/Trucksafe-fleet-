@@ -7,6 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { Truck, ArrowRight, Plus, Pencil, RefreshCw } from "lucide-react";
 
 const blank={registration_number:"",make:"",model:"",year:"",trailer_type:"general",assigned_vehicle_id:"",gross_weight_kg:"",tare_weight_kg:"",length_cm:"",width_cm:"",height_cm:"",axle_count:"",test_due_at:"",insurance_due_at:"",registration_due_at:"",status:"available",notes:""};
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const fields=[
  ["registration_number","מספר רישוי"],["make","יצרן"],["model","דגם"],["year","שנת ייצור"],
  ["gross_weight_kg","משקל כולל מותר (ק״ג)"],["tare_weight_kg","משקל עצמי (ק״ג)"],["length_cm","אורך (ס״מ)"],["width_cm","רוחב (ס״מ)"],["height_cm","גובה (ס״מ)"],["axle_count","מספר סרנים"],
@@ -23,10 +24,10 @@ export default function TrailersPage(){
  async function load(id,authGeneration=authGenerationRef.current){
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-  const [t,v]=await Promise.all([
+  const [t,v]=await withTimeout(Promise.all([
    supabase.from("trailers").select("id,registration_number,make,model,year,trailer_type,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count,test_due_at,insurance_due_at,registration_due_at,status,notes,created_at").eq("fleet_id",id).order("registration_number"),
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number")
-  ]);
+  ]),15000,"טעינת הנגררים ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
   if(t.error||v.error)throw t.error||v.error;
   setTrailers(t.data||[]);setVehicles(v.data||[]);
@@ -50,10 +51,10 @@ export default function TrailersPage(){
    else authUserIdRef.current=nextUserId;
   });
   (async()=>{try{
-   const {data,error}=await supabase.auth.getSession();if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
+   const {data,error}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
    if(error||!data.session){router.replace("/");return;}
    authUserIdRef.current=data.session.user.id;
-   const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,data.session.user.id);if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
+   const {data:workspace,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
    if(workspaceError||!workspace?.fleet){router.replace("/");return;}
    setFleet(workspace.fleet);await load(workspace.fleet.id,initialAuthGeneration);
   }catch(error){if(alive&&initialAuthGeneration===authGenerationRef.current)setMessage("טעינת הנגררים נכשלה: "+(error?.message||"שגיאה"));}
