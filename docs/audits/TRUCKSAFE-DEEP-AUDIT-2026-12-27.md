@@ -119,6 +119,11 @@ The driver page previously had unbounded session/workspace/list requests and dir
 
 **Remaining:** confirm every Preview origin is present in Supabase Auth's redirect allow-list; driver list pagination/search is missing; driver licence classes remain free text and are not matched to truck/trailer legality (see next finding).
 
+### P1 — Daily-work dispatch and load operations needed bounded retries
+The daily-work workflow already uses a persistent idempotency key for plan creation, a single transaction for plan/stops, role-scoped operations, expected load revision checks, and audit-reasoned attach/detach/skip actions. The page had unbounded auth/workspace/data loads and unbounded RPC calls; a successful mutation followed by a failed refresh could be reported as a failed operation. The current branch adds bounded waits for plan creation, shipment-stop assignment, trip start, skip, activation and load-measurement operations, and truthful saved-but-refresh-failed messages.
+
+**Remaining:** dispatch still uses free-text driver licence class and the existing helper only checks active status/expiry. The pre-trip checklist is a manual attestation and does not replace a vehicle/driver legal-qualification check or a verified weighbridge integration. Background GPS continuity and route safety restrictions remain separate blockers.
+
 ### P1 — Driver licence class is recorded but not matched to the actual truck/trailer combination
 The current eligibility helper checks that a driver is active and has a valid expiry date; it explicitly does not check the physical licence class. The trip-start trigger requires a non-empty `license_class` and a verified licence document, but does not compare the licence to vehicle gross weight or attached trailer weight. This is not sufficient for legal dispatch.
 
