@@ -5,8 +5,8 @@
 This is a living audit, not a declaration that the product is production-ready. The current review is against the PR #70 review/Preview code line `fix/trip-history-full-dossier-2026-12-27` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
 
 Evidence gathered so far:
-- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migration files, and 125 existing test files before this audit's three new contract tests.
-- Supabase Test migration history: 136 applied versions. Compared by exact version ID with the 121 files in the reviewed branch, only 41 versions match; 95 applied IDs are absent from the branch and 80 branch migration files are not recorded as applied in Test. This is a confirmed migration-history divergence, not yet a confirmed object-by-object schema diff.
+- Repository inventory: 422 tracked tree entries at the initial baseline; the current PR branch now contains 126 Supabase migration files and 125 existing test files before audit-added contract tests.
+- Supabase Test migration history: 136 applied versions. Compared by exact version ID with the current PR branch's 126 migration files, only 45 versions match; 91 applied IDs are absent from the branch and 81 branch files are not recorded as applied in Test. A cross-branch scan of the current PR, release, product, task-edit and compliance branches still found 90 of 136 applied Test versions with no matching file in any scanned branch (the 136-file compliance branch matched only 46). This is a confirmed migration-history divergence, not yet an object-by-object schema diff.
 - Supabase Test: 59 public tables; all 59 have RLS enabled.
 - Storage: all four buckets are private, with per-bucket MIME and size limits (5–10 MiB); object policies scope uploads/reads/deletes by fleet, role or assigned driver, and referenced objects cannot be deleted. No public storage bucket was found.
 - The four RLS-enabled tables with no policies are internal staging/idempotency/request-binding tables. Direct anon/authenticated SELECT and INSERT grants were checked and are absent for the three public request/staging tables.
@@ -18,7 +18,7 @@ Evidence gathered so far:
 ## Findings and work started
 
 ### P0 — Supabase Test migration history diverges from the reviewed branch
-**Confirmed release blocker.** The reviewed branch contains 121 migration files, while Supabase Test records 136 applied versions. Only 41 version IDs match; 95 Test-applied versions have no matching file in the branch and 80 branch files are not recorded as applied in Test. The project may contain equivalent changes under different historical migration IDs, but that has not been proven.
+**Confirmed release blocker.** The current PR branch contains 126 migration files, while Supabase Test records 136 applied versions. Only 45 version IDs match; 91 Test-applied versions have no matching file in this branch and 81 branch files are not recorded as applied in Test. A scan of five other current branches still leaves 90 Test-applied versions without a matching file in any scanned branch. The project may contain equivalent changes under different historical migration IDs or deleted historical files recoverable from Git history/backups, but that has not been proven.
 
 **Required action:** freeze migration execution; reconstruct the complete applied migration lineage from the source branches/backups; compare actual Test schema objects, constraints, policies, functions, triggers, storage policies and grants against the reviewed branch; produce a reconciled baseline and a forward-only migration plan. Do not reset the Test database, delete migration history, mark migrations as applied, or replay the 80 files blindly. Production must remain untouched.
 
