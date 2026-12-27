@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const page=readFileSync(new URL("../../app/incidents/page.js",import.meta.url),"utf8");
+
+test("incident and photo submissions reuse one stable request ID across ambiguous retries",()=>{
+  assert.match(page,/incidentCreateRequestRef=useRef\(null\)/);
+  assert.match(page,/incidentSubmitInFlightRef=useRef\(false\)/);
+  assert.match(page,/trucksafe:incident-create:/);
+  assert.match(page,/fingerprintIncidentPhoto\(photoFile\)/);
+  assert.match(page,/fleetId\+"\/incidents\/"+requestId/);
+  assert.match(page,/upload\(photoPath,photoFile,\{contentType:photoFile\.type,upsert:false\}\)/);
+  assert.match(page,/duplicateUpload/);
+  assert.match(page,/supabase\.from\("incidents"\)\.insert\(payload\)/);
+  assert.match(page,/supabase\.from\("incidents"\)\.select\("id,fleet_id,created_by,photo_path"\)/);
+  assert.match(page,/existing\.created_by!==requestingUserId/);
+});
+
+test("incident save failures retain the retry key and do not delete a possibly referenced photo",()=>{
+  assert.match(page,/מפתח הבקשה נשמר כדי למנוע כפילות/);
+  assert.match(page,/window\.sessionStorage\.removeItem\(storageKey\)/);
+  assert.match(page,/incidentSubmitInFlightRef\.current=false/);
+  assert.match(page,/האירוע נשמר, אך הרשימה לא התרעננה/);
+  assert.doesNotMatch(page,/storage\.from\("incident-photos"\)\.remove\(\[photoPath\]\)/);
+});
