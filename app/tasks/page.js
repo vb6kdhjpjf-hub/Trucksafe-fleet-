@@ -42,6 +42,7 @@ export default function TasksPage() {
   const authUserIdRef = useRef(null);
   const taskCreateRequestRef=useRef(null);
   const taskSaveInFlightRef=useRef(false);
+  const loadRequestGenerationRef=useRef(0);
 
   function isCurrentAuthSession(generation = authGenerationRef.current, userId = authUserIdRef.current) {
     return generation === authGenerationRef.current
@@ -102,12 +103,14 @@ export default function TasksPage() {
       setMessage("לא הצלחנו לטעון את המשימות: " + (error?.message || "שגיאה לא ידועה"));
       setLoading(false);
     });
-    return () => { alive = false; authGenerationRef.current += 1; subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; loadRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
 
   async function loadWorkspace(user, authGeneration = authGenerationRef.current) {
-    const { data, error } = await resolveFleetWorkspace(supabase, user.id);
-    if (authGeneration !== authGenerationRef.current) return;
+    const requestGeneration=++loadRequestGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
+    const { data, error } = await withTimeout(resolveFleetWorkspace(supabase, user.id),12000,"טעינת סביבת הצי ארכה יותר מדי.");
+    if (!isCurrent()) return;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
       else setMessage("לא הצלחנו לאמת את הצי: " + error.message);
@@ -115,22 +118,22 @@ export default function TasksPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [t, d, v, tr, currentDriver] = await Promise.all([
+    const [t, d, v, tr, currentDriver] = await withTimeout(Promise.all([
       supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
       supabase.from("drivers").select("id").eq("fleet_id", current.id).eq("user_id", user.id).maybeSingle()
-    ]);
-    if (authGeneration !== authGenerationRef.current) return;
+    ]),15000,"טעינת נתוני המשימות והצי ארכה יותר מדי.");
+    if (!isCurrent()) return;
     if (t.error) setMessage("שגיאה בטעינת המשימות: " + t.error.message); else setTasks(t.data || []);
     if (d.error) setMessage("שגיאה בטעינת הנהגים: " + d.error.message); else setDrivers(d.data || []);
     if (v.error) setMessage("שגיאה בטעינת כלי הרכב: " + v.error.message); else setVehicles(v.data || []);
     if (tr.error) setMessage("שגיאה בטעינת הנסיעות: " + tr.error.message); else setTrips(tr.data || []);
     setCurrentDriverId(currentDriver?.data?.id || null);
     if (currentDriver?.error) setMessage("לא הצלחנו לאמת את שיוך הנהג לחשבון. פעולות נסיעה יישארו חסומות עד לבדיקה.");
-    const { data: inspectionRows, error: inspectionError } = await supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30);
-    if (authGeneration !== authGenerationRef.current) return;
+    const { data: inspectionRows, error: inspectionError } = await withTimeout(supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30),12000,"טעינת בדיקות הרכב ארכה יותר מדי.");
+    if (!isCurrent()) return;
     if (inspectionError) setMessage("שגיאה בטעינת היסטוריית בדיקות הרכב: " + inspectionError.message); else setInspections(inspectionRows || []);
   }
 
