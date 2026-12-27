@@ -16,7 +16,9 @@ test("driver invitation requires a bounded JSON request and bounded bearer token
 test("driver invitation remains authenticated, role-gated and active-driver-only",()=>{
  assert.match(source,/authClient\.auth\.getUser\(token\)/);
  assert.match(source,/\["owner", "fleet_manager"\]/);
+ assert.ok(source.indexOf("const { data: membership")<source.indexOf('if (driver.status !== "active")'));
  assert.match(source,/driver\.status !== "active"/);
+ assert.match(source,/הנהג לא נמצא או שאין הרשאה לפעולה/);
  assert.match(source,/driver\.user_id\) return respond\(409/);
 });
 
