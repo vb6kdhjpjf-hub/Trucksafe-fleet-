@@ -97,7 +97,7 @@ export default function WorkOrdersPage(){
       authGenerationRef.current+=1;loadGenerationRef.current+=1;
       setFleet(null);setCustomers([]);setOrders([]);setLines([]);setAllocations([]);setShipments([]);setShipmentLines([]);
       setForm(emptyForm());setSelectedId("");setShowForm(false);setAllocationForm({work_order_line_id:"",shipment_id:"",shipment_line_id:"",allocated_quantity:"",review_reason:""});
-      setSaving(false);setMessage("");setError("");setLoading(true);
+      createAttemptRef.current=null;setSaving(false);setMessage("");setError("");setLoading(true);
     };
     const initialAuthGeneration=authGenerationRef.current;
     (async()=>{
