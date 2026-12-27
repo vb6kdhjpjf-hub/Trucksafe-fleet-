@@ -72,7 +72,7 @@ export default function MaintenancePage() {
   }
   const canManageMaintenance = ["owner", "fleet_manager"].includes(fleet?.role);
   async function save(e){
-    e.preventDefault(); if(!fleet || !canManageMaintenance || busy || saveInFlightRef.current){setMessage("אין לך הרשאה לניהול תחזוקה.");return;}
+    e.preventDefault(); if(!fleet || !canManageMaintenance){setMessage("אין לך הרשאה לניהול תחזוקה.");return;} if(busy||saveInFlightRef.current)return;
     if(!form.vehicle_id || !form.maintenance_type){setMessage("יש לבחור רכב וסוג טיפול.");return;}
     if(!vehicles.some(vehicle=>vehicle.id===form.vehicle_id)){setMessage("הרכב שנבחר אינו שייך לצי הפעיל. רענן את הרשימה ובחר רכב תקין.");return;}
     if(form.incident_id){const linkedIncident=incidents.find(item=>item.id===form.incident_id);if(!linkedIncident||linkedIncident.vehicle_id!==form.vehicle_id){setMessage("התקלה המקושרת חייבת להיות קיימת ומשויכת לאותו רכב שנבחר לטיפול.");return;}}
