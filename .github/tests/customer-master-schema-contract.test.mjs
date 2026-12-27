@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const master = readFileSync(new URL("../../supabase/migrations/20261217050801_add_commercial_customer_master.sql", import.meta.url), "utf8");
 const extension = readFileSync(new URL("../../supabase/migrations/20261217050810_add_shipment_customer_idempotency.sql", import.meta.url), "utf8");
+const writeIdempotency = readFileSync(new URL("../../supabase/migrations/20261227120000_customer_write_idempotency.sql", import.meta.url), "utf8");
 
 test("commercial customer master reuses tenant-safe customer, site, ERP-reference and audit tables", () => {
   for (const table of ["customers","customer_sites","customer_external_refs","customer_audit_events"]) {
@@ -73,4 +74,17 @@ test("new shipment creation binds customer identity to the existing shipment ide
   assert.match(definition,/public\.create_shipment\(/i);
   assert.match(definition,/customer_audit_events/i);
   assert.match(extension,/grant execute on function public\.create_shipment_for_customer[\s\S]*?to authenticated/i);
+});
+
+test("customer and site creation RPCs persist request identity and reject key reuse with changed payloads",()=>{
+  assert.match(writeIdempotency,/create table if not exists private\.customer_write_idempotency/);
+  assert.match(writeIdempotency,/primary key \(fleet_id,request_type,request_id\)/);
+  assert.match(writeIdempotency,/create_customer_idempotent/);
+  assert.match(writeIdempotency,/create_customer_site_idempotent/);
+  assert.match(writeIdempotency,/payload_hash is distinct from v_hash/);
+  assert.match(writeIdempotency,/for update/);
+  assert.match(writeIdempotency,/on conflict\(fleet_id,request_type,request_id\) do nothing/);
+  assert.match(writeIdempotency,/grant execute on function public\.create_customer_idempotent/);
+  assert.match(writeIdempotency,/grant execute on function public\.create_customer_site_idempotent/);
+  assert.match(writeIdempotency,/revoke all on table private\.customer_write_idempotency from public,anon,authenticated/);
 });
