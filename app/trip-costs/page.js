@@ -181,7 +181,7 @@ export default function TripCostsPage(){
    <div className="fleet-form-actions"><button className="primary-btn" disabled={saving}>{saving?"שומר...":"שמירת הוצאה"}</button><button type="button" className="secondary-btn" onClick={()=>setShowForm(false)}>ביטול</button></div>
   </form>}
   <section className="fleet-panel">
-   <div className="fleet-panel-head"><div><h2>יומן הוצאות נסיעה</h2><p>חלוקה אוטומטית זמינה רק לנסיעות שהושלמו, עם מסלול GPS רציף ומשקל מתוכנן ידוע לכל קו משלוח.</p></div><span>{entries.length} הוצאות</span></div>
+   <div className="fleet-panel-head"><div><h2>יומן הוצאות נסיעה</h2><p>חלוקה אוטומטית זמינה רק לנסיעות שהושלמו, עם מסלול GPS רציף ומשקל מתוכנן ידוע לכל קו משלוח. מסירה חלקית מחייבת בדיקה ידנית של יתרת המטען.</p></div><span>{entries.length} הוצאות</span></div>
    {!entries.length?<div className="fleet-empty"><Wallet size={28}/><p>עדיין לא נרשמו הוצאות נסיעה.</p></div>:
     <div className="fleet-table-wrap"><table className="fleet-table"><thead><tr><th>נסיעה</th><th>סוג</th><th>תיאור</th><th>סכום</th><th>מצב חלוקה</th><th>פירוט חלוקה</th><th>פעולה</th></tr></thead><tbody>
     {entries.map(entry=>{const trip=tripById.get(entry.trip_id);const parts=allocationsByCost[entry.id]||[];return <tr key={entry.id}>
@@ -193,6 +193,6 @@ export default function TripCostsPage(){
     </tr>;})}
     </tbody></table></div>}
   </section>
-  <div className="fleet-panel"><b>כללי אמינות</b><ul><li>חלוקה מבוססת על מקטעי GPS בין זמני השלמת התחנות.</li><li>בכל מקטע העלות מתחלקת בין הלקוחות לפי המשקל המתוכנן של המטען שעדיין נמצא ברכב.</li><li>מקטע החזרה מחולק בין כל לקוחות הקו לפי המשקל המתוכנן המקורי. זהו כלל חלוקה חשבונאי, ולא מדידה של המטען שנשאר בפועל ברכב.</li><li>אם חסר משקל, חסרות נקודות GPS או שיש פער GPS מעל 10 דקות — החלוקה נחסמת וההוצאה נשארת ממתינה.</li><li>רכישת דלק אינה בהכרח צריכת דלק של נסיעה. יש לרשום כאן רק עלות שהוגדרה לנסיעה; ניהול צריכת דלק לפי מחזורי תדלוק יתווסף בנפרד.</li></ul></div>
+  <div className="fleet-panel"><b>כללי אמינות</b><ul><li>חלוקה מבוססת על מקטעי GPS בין זמני השלמת התחנות.</li><li>בכל מקטע העלות מתחלקת בין הלקוחות לפי המשקל המתוכנן של המטען שעדיין נמצא ברכב.</li><li>מקטע החזרה מחולק בין כל לקוחות הקו לפי המשקל המתוכנן המקורי. זהו כלל חלוקה חשבונאי, ולא מדידה של המטען שנשאר בפועל ברכב.</li><li>אם חסר משקל, חסרות נקודות GPS, יש פער GPS מעל 10 דקות או קיימת מסירה חלקית — החלוקה האוטומטית נחסמת וההוצאה נשארת ממתינה לבדיקה.</li><li>רכישת דלק אינה בהכרח צריכת דלק של נסיעה. יש לרשום כאן רק עלות שהוגדרה לנסיעה; ניהול צריכת דלק לפי מחזורי תדלוק יתווסף בנפרד.</li></ul></div>
  </main>;
 }
