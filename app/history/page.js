@@ -83,6 +83,7 @@ export default function TripHistoryPage() {
   const historyPageInFlightRef = useRef(null);
   const gpsRequestGenerationRef = useRef(new Map());
   const detailsInFlightRef = useRef(new Set());
+  const mediaRefreshInFlightRef = useRef(new Map());
 
   async function loadHistory(id, authGeneration = authGenerationRef.current, { append = false } = {}) {
     if (!id || (append && historyPageInFlightRef.current)) return;
@@ -156,6 +157,7 @@ export default function TripHistoryPage() {
       setHistoryCursor(null); setHistoryHasMore(false); setLoadingMoreTrips(false);
       gpsRequestGenerationRef.current.clear();
       detailsInFlightRef.current.clear();
+      mediaRefreshInFlightRef.current.clear();
       setFleetId(null); setFleetRole(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsExpanded({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -192,7 +194,7 @@ export default function TripHistoryPage() {
     }).catch(error => {
       if (alive && initialAuthGeneration === authGenerationRef.current) { setError("שגיאה בטעינת ההיסטוריה: " + error.message); setLoading(false); }
     });
-    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; historyPageInFlightRef.current = false; gpsRequestGenerationRef.current.clear(); detailsInFlightRef.current.clear(); subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; historyPageInFlightRef.current = false; gpsRequestGenerationRef.current.clear(); detailsInFlightRef.current.clear(); mediaRefreshInFlightRef.current.clear(); subscription.unsubscribe(); };
   }, [router]);
 
   async function loadTripDetails(trip) {
@@ -309,7 +311,7 @@ export default function TripHistoryPage() {
       if (!isCurrent()) return;
       setDetailsByTrip(old => ({
         ...old,
-        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, notes, customers, costs: costRows, costAllocations: allocationRows, costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, dailyLoadEvents, inspections: inspectionRows, incidents: incidentRows }
+        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, mediaUrlsCreatedAt: Date.now(), notes, customers, costs: costRows, costAllocations: allocationRows, costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, dailyLoadEvents, inspections: inspectionRows, incidents: incidentRows }
       }));
     } catch (error) {
       if (isCurrent()) setDetailsError(old => ({ ...old, [trip.id]: error?.message || "לא ניתן לטעון את תיק הנסיעה." }));
@@ -319,10 +321,58 @@ export default function TripHistoryPage() {
     }
   }
 
+  async function refreshTripProofMedia(trip, cachedDetails) {
+    if (!cachedDetails || !Array.isArray(cachedDetails.proofs) || !cachedDetails.proofs.length) return;
+    if (mediaRefreshInFlightRef.current.has(trip.id)) return;
+    const requestToken = {};
+    mediaRefreshInFlightRef.current.set(trip.id, requestToken);
+    const authGeneration = authGenerationRef.current;
+    const userId = authUserIdRef.current;
+    const currentFleetId = fleetId;
+    const isCurrent = () => authGeneration === authGenerationRef.current
+      && userId === authUserIdRef.current
+      && currentFleetId === fleetId;
+    try {
+      const refreshedProofs = await withTimeout(Promise.all(cachedDetails.proofs.map(async proof => {
+        const storage = supabase.storage.from("delivery-proof-private");
+        const signaturePromise = proof.signature_object_path
+          ? storage.createSignedUrl(proof.signature_object_path, 300)
+          : Promise.resolve({ data: null, error: null });
+        const photoPaths = Array.isArray(proof.photo_object_paths) ? proof.photo_object_paths : [];
+        const photoPromises = photoPaths.map(path => storage.createSignedUrl(path, 300));
+        const [signature, ...photos] = await Promise.all([signaturePromise, ...photoPromises]);
+        return {
+          ...proof,
+          signatureUrl: signature.error ? null : signature.data?.signedUrl || null,
+          photoUrls: photos.filter(result => !result.error && result.data?.signedUrl).map(result => result.data.signedUrl),
+          mediaUnavailable: Boolean(signature.error || photos.some(result => result.error))
+        };
+      })), 15000, "חידוש קישורי קובצי הוכחות המסירה ארך יותר מדי.");
+      if (!isCurrent()) return;
+      setDetailsByTrip(old => {
+        const current = old[trip.id];
+        if (!current) return old;
+        return { ...old, [trip.id]: { ...current, proofs: refreshedProofs, mediaUrlsCreatedAt: Date.now() } };
+      });
+    } catch {
+      if (isCurrent()) setDetailsByTrip(old => {
+        const current = old[trip.id];
+        if (!current) return old;
+        return { ...old, [trip.id]: { ...current, proofs: current.proofs.map(proof => ({ ...proof, mediaUnavailable: true })), mediaUrlsCreatedAt: 0 } };
+      });
+    } finally {
+      if (mediaRefreshInFlightRef.current.get(trip.id) === requestToken) mediaRefreshInFlightRef.current.delete(trip.id);
+    }
+  }
+
   function toggleDetails(trip) {
     const opening = !detailsExpanded[trip.id];
     setDetailsExpanded(opening ? { [trip.id]: true } : {});
-    if (opening) loadTripDetails(trip);
+    if (opening) {
+      const cached = detailsByTrip[trip.id];
+      if (!cached) loadTripDetails(trip);
+      else if (Array.isArray(cached.proofs) && cached.proofs.length && Date.now() - Number(cached.mediaUrlsCreatedAt || 0) >= 240000) refreshTripProofMedia(trip, cached);
+    }
   }
 
   async function toggleTrip(trip) {
