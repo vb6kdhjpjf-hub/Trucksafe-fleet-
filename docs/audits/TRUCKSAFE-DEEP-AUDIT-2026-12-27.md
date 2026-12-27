@@ -46,6 +46,9 @@ The history page currently loads only the latest 100 trips and has no server-sid
 
 **Required action:** add stable cursor pagination, date/driver/vehicle/customer filters, explicit empty/loading states and an authorized export path. Preserve tenant filters and deterministic sort keys; avoid offset pagination on a large live table.
 
+### P1 — Trip records do not preserve an immutable start-of-trip compliance snapshot
+The dossier can show the current driver and vehicle records, but `trips` does not preserve the driver-license/endorsement state, vehicle and trailer geometry/weight profile, inspection result, route-provider response, planned route geometry, restriction-source/version set, or the eligibility decision as they existed when the trip began. Current records can later be edited, so they are not historical evidence. Add an immutable start snapshot and append-only trip events before claiming a legally defensible audit trail.
+
 ### P1 — Task-based trips do not have a verified shipment association
 **Confirmed data-model limitation in Test.** The current `trips` table has `task_id` and `daily_work_plan_id`, but no direct shipment association. The latest completed Test trip is task-linked and has no daily-work plan; it has no shipment stops, linked shipments, delivery proofs or delivery notes. The database contains shipment records, but they cannot safely be attributed to this trip by matching only driver, vehicle or date.
 
