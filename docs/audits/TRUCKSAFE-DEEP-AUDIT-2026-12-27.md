@@ -45,6 +45,15 @@ The release candidate still has a dependency stack of open PRs:
 
 **Required action:** review the stack in dependency order, create one integration candidate, run the full test/build suite on the combined result, verify all associated migrations against the hosted Test schema ledger, then perform iPhone acceptance. Do not merge individual dependent PRs out of order.
 
+### P1 — Driver qualification and vehicle/trailer legality are not fully enforced
+The task pre-trip UI explicitly warns that it does not verify the driver's legal license class or the legal compatibility between driver, vehicle and trailer. Current driver eligibility checks status/expiry, but a professional fleet workflow also needs verified license categories, endorsements, vehicle weight class, trailer combinations and evidence validity. Do not treat a completed checklist as proof of legal qualification.
+
+### P1 — Compliance documents and trailer management are not in the current review candidate
+The current branch has no `/documents` or `/trailers` page. The relevant functionality is in open, stacked PRs #59–#66; those branches must be reviewed and integrated in dependency order, with their migrations reconciled against the Test migration ledger. PR #70 already contains the code changes from the separate Turnstile and mobile-navigation PRs #68 and #69, so those overlapping PRs should not be merged independently without reconciling their commits.
+
+### P1 — Truck-safe routing is deliberately blocked until restriction coverage is proven
+The server route handler returns a blocked response when national/current road-restriction coverage is not ready, and it refuses to fall back to ordinary-car routing. The UI also warns that the restriction dataset may not include every official Israeli restriction and cannot prove exact lane/direction matching. This fail-closed behavior is correct, but it means the full truck-safe routing product is not yet operationally ready. Required work includes authoritative nationwide sources, freshness/coverage monitoring, lane/direction validation, trailer/special-equipment cases and route revalidation.
+
 ### P1 — Enterprise migration is not yet a one-action migration
 The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
 
@@ -67,10 +76,10 @@ There are 49 unindexed foreign-key findings and 49 unused-index findings in Test
 - [ ] Every SECURITY DEFINER RPC: auth, fleet membership, role, assignment, input validation, lock ordering, idempotency and cross-tenant negative tests.
 - [ ] Every API route: auth token verification, role gate, body limits, rate limits, timeout, no-store, secret isolation, safe error output.
 - [ ] Every file bucket: private/public classification, MIME/size limits, path tenant scoping, signed URL expiry, cleanup and retention.
-- [ ] Trip lifecycle: task and daily-work trips, multi-customer routes, concurrent start/finish, refresh/retry, offline/interrupted network, GPS retention and final reconciliation.
+- [ ] Trip lifecycle: task and daily-work trips, multi-customer routes, concurrent start/finish, refresh/retry, offline/interrupted network, GPS retention and final reconciliation. The new dossier currently has no route-track map or computed GPS distance; fuel entries also lack a direct trip foreign key, so trip-level fuel reconciliation needs a defined allocation model.
 - [ ] Delivery lifecycle: line-level planned/delivered/accepted/damaged/rejected/returned quantities, signatures, photos, GPS evidence, immutable document snapshot, adjustment/cancellation and duplicate prevention.
 - [ ] Fuel and profitability: full-to-full intervals, partial fills, mixed fuel types, odometer regressions, missing data, cost allocation, non-distribution usage, maintenance reserve and margin reconciliation.
-- [ ] Truck routing: measured vehicle dimensions/weights, verified road-restriction sources and freshness, fail-closed behavior, special equipment, trailer combinations, route revalidation and unsafe-route rejection. A provider connectivity probe is not proof of truck-safe routing.
+- [ ] Truck routing: measured vehicle dimensions/weights, verified road-restriction sources and freshness, fail-closed behavior, special equipment, trailer combinations, route revalidation and unsafe-route rejection. A provider connectivity probe is not proof of truck-safe routing; current national coverage gate blocks use until verified.
 - [ ] Enterprise: 200+ vehicle import load test, source adapters, mapping, validation, staged commit, retry/resume, rollback, audit and data export. Current UI remains preview-only and supports only driver/vehicle CSV mapping.
 - [ ] iPhone acceptance: login/CAPTCHA, all navigation, driver workflow, task/trip start and finish, multi-customer stops, proof capture, history dossier, PDF, refresh persistence, session change and network failure.
 - [ ] Release governance: reconcile stacked open PRs into the release candidate in dependency order; confirm CI, Preview, migrations, rollback and acceptance before any Production decision.
