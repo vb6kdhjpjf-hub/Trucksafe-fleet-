@@ -50,7 +50,7 @@ export default function SpecialEquipmentPage(){
   const [v,e]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,body_type,is_demo,registration_verification_status").eq("fleet_id",workspace.fleet.id).order("registration_number"),
    supabase.from("vehicle_special_equipment").select("*").eq("fleet_id",workspace.fleet.id).order("updated_at",{ascending:false})
-  ]);
+  ]),15000,"טעינת כלי הרכב והציוד המיוחד ארכה יותר מדי.");
   if(!isCurrent())return;
   if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return false;}
   setVehicles(v.data||[]);
@@ -60,7 +60,7 @@ export default function SpecialEquipmentPage(){
     row.operating_manual_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.operating_manual_document_path,300):Promise.resolve({data:null,error:null})
    ]);
    return {...row,chartUrl:chartResult.error?null:chartResult.data?.signedUrl||null,manualUrl:manualResult.error?null:manualResult.data?.signedUrl||null};
-  }));
+  })),15000,"טעינת מסמכי הציוד המיוחד ארכה יותר מדי.");
   if(!isCurrent())return;
   setRows(rowsWithChartLinks);
  },[clearPrivateState]);
