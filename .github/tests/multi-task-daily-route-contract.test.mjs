@@ -101,5 +101,5 @@ test("dispatcher can explicitly multi-select eligible customer shipment stops fo
   assert.ok(dailyWorkPage.includes("שיוך הבחירות ("));
   assert.ok(dailyWorkPage.includes('type="checkbox"'));
   assert.ok(dailyWorkPage.includes("selectedIds.includes(candidate.id)"));
-  assert.ok(dailyWorkPage.includes("allMatchingShipmentStops"));
+  assert.ok(dailyWorkPage.includes("attachAllMatchingShipmentStops"));
 });
