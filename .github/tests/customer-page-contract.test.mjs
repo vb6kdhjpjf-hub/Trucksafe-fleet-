@@ -39,3 +39,9 @@ test("customer workspace clears tenant data and ignores stale responses after ac
   assert.match(customerPage,/clearPrivateState/);
   assert.match(customerPage,/if\(!isCurrent\(\)\)return/);
 });
+
+test("customer create and site workflows guard stale account requests",()=>{
+  assert.match(customerPage,/savingRef\s*=\s*useRef\(false\)/);
+  assert.match(customerPage,/captureAuthContext|authGenerationRef/);
+  assert.match(customerPage,/if\(!isCurrent\(\)\)return/);
+});
