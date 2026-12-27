@@ -50,3 +50,11 @@ test("a stale trailer save cannot release a newer account's in-flight lock",()=>
  assert.match(source,/const saveLockToken=\{\};saveInFlightRef\.current=saveLockToken/);
  assert.match(source,/if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
 });
+
+test("trailer and tow-vehicle lists paginate deterministically and fail closed above the safe cap",()=>{
+ assert.match(source,/for\(let offset=0;offset<10000;offset\+=500\)/);
+ assert.match(source,/\.order\("registration_number"\)\.order\("id"\)/);
+ assert.match(source,/\.range\(offset,Math\.min\(offset\+500,10000\)-1\)/);
+ assert.match(source,/\.range\(10000,10000\)/);
+ assert.match(source,/לא הוצגה רשימה חלקית/);
+});
