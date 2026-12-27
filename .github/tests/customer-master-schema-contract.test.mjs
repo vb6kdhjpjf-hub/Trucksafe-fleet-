@@ -88,3 +88,9 @@ test("customer and site creation RPCs persist request identity and reject key re
   assert.match(writeIdempotency,/grant execute on function public\.create_customer_site_idempotent/);
   assert.match(writeIdempotency,/revoke all on table private\.customer_write_idempotency from public,anon,authenticated/);
 });
+
+test("legacy non-idempotent customer creation RPCs are not directly executable by clients",()=>{
+  const revoke=readFileSync(new URL("../../supabase/migrations/20261227130000_revoke_legacy_non_idempotent_create_rpcs.sql",import.meta.url),"utf8");
+  assert.match(revoke,/revoke all on function public\.create_customer\(uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+  assert.match(revoke,/revoke all on function public\.create_customer_site\(uuid,uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+});
