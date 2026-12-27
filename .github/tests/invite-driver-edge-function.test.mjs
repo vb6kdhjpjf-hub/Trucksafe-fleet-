@@ -8,7 +8,7 @@ test("driver invitation requires a bounded JSON request and bounded bearer token
  assert.match(source,/token\.length > 8192/);
  assert.match(source,/application\/json/);
  assert.match(source,/declaredLength > 8192/);
- assert.match(source,/new TextEncoder\(\)\.encode\(rawBody\)\.byteLength > 8192/);
+ assert.match(source,/req\.body\?\.getReader\(\)/);\n assert.match(source,/byteLength > 8192/);\n assert.match(source,/await reader\.cancel\(\)/);\n assert.match(source,/new TextDecoder\(\)\.decode\(bytes\)/);
  assert.match(source,/Array\.isArray\(parsed\)/);
  assert.doesNotMatch(source,/req\.json\(\)/);
 });
