@@ -45,3 +45,25 @@ test("customer create and site workflows guard stale account requests",()=>{
   assert.match(customerPage,/captureAuthContext|authGenerationRef/);
   assert.match(customerPage,/if\(!isCurrent\(\)\)return/);
 });
+
+test("customer and site creation use stable server-side idempotency keys",()=>{
+  assert.match(customerPage,/create_customer_idempotent/);
+  assert.match(customerPage,/create_customer_site_idempotent/);
+  assert.match(customerPage,/customerRequestRef=useRef\(null\)/);
+  assert.match(customerPage,/siteRequestRef=useRef\(null\)/);
+  assert.match(customerPage,/customerRequestRef\.current\.payload!==requestPayload/);
+  assert.match(customerPage,/siteRequestRef\.current\.payload!==requestPayload/);
+  assert.match(customerPage,/p_request_id:customerRequestRef\.current\.id/);
+  assert.match(customerPage,/p_request_id:siteRequestRef\.current\.id/);
+});
+test("customer master authentication, workspace and list loads are bounded",()=>{
+  assert.match(customerPage,/function withTimeout\(promise,ms,message\)/);
+  assert.match(customerPage,/supabase\.auth\.getSession\(\),10000/);
+  assert.match(customerPage,/resolveFleetWorkspace\(supabase,session\.user\.id\),12000/);
+  assert.match(customerPage,/טעינת מאגר הלקוחות ואתרי האספקה ארכה יותר מדי/);
+});
+test("committed customer and site writes are not reported as failed when refresh fails",()=>{
+  assert.match(customerPage,/הלקוח נשמר, אך הרשימה לא התרעננה/);
+  assert.match(customerPage,/אתר האספקה נשמר, אך הרשימה לא התרעננה/);
+  assert.match(customerPage,/מזהה הבקשה נשמר כדי למנוע כפילות/);
+});
