@@ -86,3 +86,21 @@ Do not ship a partial version that adds a task selector but leaves the activatio
 - Completion must be one database transaction and safe under concurrent retries.
 - Before any hosted migration, verify the target project is the Test project `yxxrgblpqzhnnyojbwcr`; never target Production `jqebxlhhffwiebijiugx`.
 - Preview acceptance must cover the existing single-task path as a regression test as well as the new multi-task route path.
+
+
+## Implementation update (2026-12-27)
+
+The first implementation increment is now committed on the feature branch:
+
+- Added the fleet-scoped `daily_work_plan_tasks` relation and dispatcher-only RPC for attaching eligible delivery tasks to a planned route.
+- The route activation and GPS-trip start guards now distinguish tasks explicitly attached to the route from unrelated assigned work.
+- Route trip completion validates each attached task, every linked shipment and delivery stop, route-stop mapping, delivery proof and delivery note before completing the route tasks in the same transaction.
+- Task, shipment, stop, proof and note rows are locked before the trip row to preserve the delivery lifecycle lock order.
+- The daily-work manager UI now lists attached tasks and offers eligible tasks only after all of their delivery stops have been attached to physical route stops.
+
+### Remaining before Preview acceptance
+
+- The route builder still relies on the existing physical-stop and verified-weight workflow. It does not yet auto-generate/group physical stops from task addresses; no shipment unit or pallet count is converted into kilograms.
+- The driver-facing multi-task stop experience, safe pre-dispatch editing/removal and full route ordering experience remain to be completed.
+- The new migration has not been executed against any Supabase project. Test migration-history reconciliation is still a prerequisite.
+- SQL replay, security/concurrency/idempotency tests, the full application test suite, build, and iPhone Preview acceptance are still pending. The branch CI workflow is configured, but no passing run is being claimed yet.
