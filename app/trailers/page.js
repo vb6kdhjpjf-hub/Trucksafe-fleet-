@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
@@ -18,37 +18,58 @@ export default function TrailersPage(){
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [fleet,setFleet]=useState(null),[trailers,setTrailers]=useState([]),[vehicles,setVehicles]=useState([]);
  const [form,setForm]=useState(blank),[editing,setEditing]=useState(null),[showForm,setShowForm]=useState(false),[message,setMessage]=useState("");
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0);
  const canManage=["owner","fleet_manager"].includes(fleet?.role);
- async function load(id){
+ async function load(id,authGeneration=authGenerationRef.current){
+  const requestGeneration=++loadGenerationRef.current;
+  const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
   const [t,v]=await Promise.all([
    supabase.from("trailers").select("id,registration_number,make,model,year,trailer_type,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count,test_due_at,insurance_due_at,registration_due_at,status,notes,created_at").eq("fleet_id",id).order("registration_number"),
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number")
   ]);
+  if(!isCurrent())return;
   if(t.error||v.error)throw t.error||v.error;
   setTrailers(t.data||[]);setVehicles(v.data||[]);
  }
  useEffect(()=>{
   if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
   let alive=true;
+  const clearPrivateState=()=>{
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;
+   setFleet(null);setTrailers([]);setVehicles([]);setForm(blank);setEditing(null);setShowForm(false);setBusy(false);setMessage("");
+  };
+  const initialAuthGeneration=authGenerationRef.current;
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+   const nextUserId=nextSession?.user?.id||null;
+   if(nextUserId&&authUserIdRef.current&&nextUserId!==authUserIdRef.current){
+    clearPrivateState();authUserIdRef.current=nextUserId;
+    if(typeof window!=="undefined")window.location.reload();
+    return;
+   }
+   if(!nextSession){authUserIdRef.current=null;clearPrivateState();router.replace("/");}
+   else authUserIdRef.current=nextUserId;
+  });
   (async()=>{try{
-   const {data,error}=await supabase.auth.getSession();if(!alive)return;
+   const {data,error}=await supabase.auth.getSession();if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
    if(error||!data.session){router.replace("/");return;}
-   const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,data.session.user.id);if(!alive)return;
+   authUserIdRef.current=data.session.user.id;
+   const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,data.session.user.id);if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
    if(workspaceError||!workspace?.fleet){router.replace("/");return;}
-   setFleet(workspace.fleet);await load(workspace.fleet.id);
-  }catch(error){if(alive)setMessage("טעינת הנגררים נכשלה: "+(error?.message||"שגיאה"));}
-  finally{if(alive)setLoading(false);}})();
-  return()=>{alive=false;};
+   setFleet(workspace.fleet);await load(workspace.fleet.id,initialAuthGeneration);
+  }catch(error){if(alive&&initialAuthGeneration===authGenerationRef.current)setMessage("טעינת הנגררים נכשלה: "+(error?.message||"שגיאה"));}
+  finally{if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);}})();
+  return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
  },[router]);
  function startAdd(){setEditing(null);setForm(blank);setShowForm(true);setMessage("");}
  function startEdit(item){setEditing(item);setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,item[k]==null?"":String(item[k])] )));setShowForm(true);setMessage("");}
  async function save(e){
   e.preventDefault();if(!fleet||!canManage||busy)return;
   if(!form.registration_number.trim()){setMessage("יש להזין מספר רישוי לנגרר.");return;}
-  if(form.test_due_at&&form.registration_due_at&&form.registration_due_at<form.test_due_at){/* Dates are independent legal records; no ordering assumption. */}
   const numeric=["year","gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm","axle_count"];
   for(const key of numeric){if(form[key]!==""&&(!Number.isFinite(Number(form[key]))||Number(form[key])<0)){setMessage("יש להזין ערכים מספריים תקינים ולא שליליים.");return;}}
-  if(form.year!==""&&(Number(form.year)<1950||Number(form.year)>2100)){setMessage("שנת הייצור אינה תקינה.");return;}
+  if(form.year!==""&&(!Number.isInteger(Number(form.year))||Number(form.year)<1950||Number(form.year)>2100)){setMessage("שנת הייצור חייבת להיות מספר שלם בין 1950 ל־2100.");return;}
+  if(form.axle_count!==""&&(!Number.isInteger(Number(form.axle_count))||Number(form.axle_count)<1||Number(form.axle_count)>20)){setMessage("מספר הסרנים חייב להיות מספר שלם בין 1 ל־20.");return;}
+  for(const key of ["length_cm","width_cm","height_cm"]){if(form[key]!==""&&Number(form[key])<=0){setMessage("מידות הנגרר חייבות להיות גדולות מאפס.");return;}}
   if(form.gross_weight_kg!==""&&Number(form.gross_weight_kg)<=0){setMessage("המשקל הכולל המותר חייב להיות גדול מאפס.");return;}
   if(form.tare_weight_kg!==""&&form.gross_weight_kg!==""&&Number(form.tare_weight_kg)>Number(form.gross_weight_kg)){setMessage("המשקל העצמי אינו יכול לעלות על המשקל הכולל המותר.");return;}
   const payload={
@@ -84,7 +105,7 @@ export default function TrailersPage(){
     <h3>{editing?"עריכת נגרר":"הוספת נגרר לצי"}</h3>
     <form className="driver-form" onSubmit={save}>
      <div className="driver-form-grid">
-      {fields.map(([key,label])=><label key={key}>{label}<input type={key.endsWith("_at")?"date":"text"} inputMode={["year","gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm","axle_count"].includes(key)?"decimal":"text"} value={form[key]} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>)}
+      {fields.map(([key,label])=><label key={key}>{label}<input type={key.endsWith("_at")?"date":"text"} inputMode={["year","axle_count"].includes(key)?"numeric":["gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm"].includes(key)?"decimal":"text"} value={form[key]} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>)}
       <label>סוג נגרר<select value={form.trailer_type} onChange={e=>setForm(p=>({...p,trailer_type:e.target.value}))}><option value="general">כללי</option><option value="flatbed">משטח</option><option value="refrigerated">קירור</option><option value="low_loader">מוביל נמוך</option><option value="tanker">מכלית</option><option value="container">מכולה</option><option value="other">אחר</option></select></label>
       <label>רכב גורר משויך<select value={form.assigned_vehicle_id} onChange={e=>setForm(p=>({...p,assigned_vehicle_id:e.target.value}))}><option value="">ללא שיוך קבוע</option>{vehicles.map(v=><option key={v.id} value={v.id}>{[v.registration_number,v.make,v.model].filter(Boolean).join(" · ")}</option>)}</select></label>
       <label>סטטוס<select value={form.status} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="available">זמין</option><option value="assigned">משויך</option><option value="in_use">בשימוש</option><option value="maintenance">בתחזוקה</option><option value="inactive">לא פעיל</option></select></label>
