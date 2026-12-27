@@ -118,6 +118,7 @@ test("trip dossier includes the immutable daily load and weighbridge event histo
  assert.match(history,/previous_gross_weight_kg/);
  assert.match(history,/resulting_gross_weight_kg/);
  assert.match(history,/measurement_reference/);
+ assert.match(history,/\.order\("revision"\)\.order\("measured_at"\)\.order\("id"\)/);
 });
 
 test("trip dossier loads financial records only for owner and fleet-manager roles",()=>{
