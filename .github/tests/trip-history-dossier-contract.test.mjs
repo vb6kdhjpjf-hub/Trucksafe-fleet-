@@ -36,6 +36,10 @@ test("trip dossier includes delivery proof, issued notes, costs, inspections and
   assert.match(history, /proof\?\.photoUrls/);
   assert.match(history, /gps_evidence_status/);
   assert.match(history, /shipmentById\.get\(cost\.direct_shipment_id\)/);
+  assert.match(history, /from\("trip_cost_allocations"\)/);
+  assert.match(history, /costAllocations: allocationRows/);
+  assert.match(history, /פירוט חלוקת עלויות לפי לקוח ומשלוח/);
+  assert.match(history, /allocation\.allocated_distance_km/);
   assert.match(history, /Number\(trip\.start_lat\)>=-90/);
   assert.match(history, /Number\(proof\.gps_latitude\)>=-90/);
 });
