@@ -10,7 +10,13 @@ import { getIsraelCalendarDate } from "../../lib/israel-date.mjs";
 import { isFreshGpsTimestamp, isValidIsraelGpsCoordinates } from "../../lib/map-location-safety.mjs";
 import { Truck, ArrowRight, Plus, ClipboardList, MapPin, CalendarClock, Play, CheckCircle2, LogOut, Pencil } from "lucide-react";
 
-const emptyForm = { title: "", description: "", pickup_address: "", delivery_address: "", scheduled_at: "", assigned_driver_id: "", assigned_vehicle_id: "" };
+const taskTypes = [
+  ["cargo_delivery", "הובלת סחורה ללקוח"], ["pickup", "איסוף סחורה"], ["multi_stop_delivery", "חלוקה למספר לקוחות"],
+  ["branch_transfer", "העברה בין סניפים"], ["maintenance", "תחזוקה ותיקון"], ["inspection", "בדיקה ובטיחות"],
+  ["vehicle_transfer", "העברת רכב"], ["general_transport", "נסיעה תפעולית / הובלה כללית"], ["other", "משימה אחרת"]
+];
+const taskTypeLabel = value => taskTypes.find(([key]) => key === value)?.[1] || "סוג משימה לא מוכר";
+const emptyForm = { title: "", task_type: "general_transport", description: "", pickup_address: "", delivery_address: "", scheduled_at: "", assigned_driver_id: "", assigned_vehicle_id: "" };
 const labels = { pending: "ממתינה לשיבוץ", assigned: "שובצה", in_progress: "בתהליך", completed: "הושלמה", cancelled: "בוטלה" };
 
 export default function TasksPage() {
@@ -114,7 +120,7 @@ export default function TasksPage() {
     const current = data.fleet;
     setFleet(current);
     const [t, d, v, tr, currentDriver] = await Promise.all([
-      supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
+      supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
@@ -192,6 +198,7 @@ export default function TasksPage() {
       }
       setForm({
         title: task.title || "",
+        task_type: task.task_type || "general_transport",
         description: task.description || "",
         pickup_address: task.pickup_address || "",
         delivery_address: task.delivery_address || "",
@@ -246,6 +253,7 @@ export default function TasksPage() {
       const payload = {
         fleet_id: fleet.id,
         title: form.title.trim(),
+        task_type: form.task_type,
         description: form.description.trim() || null,
         pickup_address: form.pickup_address.trim() || null,
         delivery_address: form.delivery_address.trim() || null,
@@ -276,6 +284,7 @@ export default function TasksPage() {
           .update({
             title: payload.title,
             description: payload.description,
+            task_type: payload.task_type,
             pickup_address: payload.pickup_address,
             delivery_address: payload.delivery_address,
             scheduled_at: payload.scheduled_at,
@@ -502,6 +511,7 @@ export default function TasksPage() {
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
           <div className="task-form-grid">
             <label>כותרת המשימה *<input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="לדוגמה: הובלת מטען ללקוח"/></label>
+            <label>סוג המשימה *<select required value={form.task_type} onChange={e=>setForm({...form,task_type:e.target.value})}>{taskTypes.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
             <label>כתובת איסוף<input value={form.pickup_address} onChange={e=>setForm({...form,pickup_address:e.target.value})} placeholder="כתובת או נקודת איסוף"/></label>
             <label>כתובת יעד<input value={form.delivery_address} onChange={e=>setForm({...form,delivery_address:e.target.value})} placeholder="כתובת היעד"/></label>
             <label>מועד מתוכנן<input type="datetime-local" value={form.scheduled_at} onChange={e=>setForm({...form,scheduled_at:e.target.value})}/></label>
@@ -513,7 +523,7 @@ export default function TasksPage() {
         </form>}
         {tasks.length === 0 ? <div className="fleet-empty"><ClipboardList size={30}/><p>עדיין אין משימות בצי.</p><span>לחץ על "משימה חדשה" כדי ליצור את המשימה הראשונה.</span></div> :
           <div className="task-list">{tasks.map(task => <article className="task-card" key={task.id}>
-            <div className="task-card-top"><div><b>{task.title}</b><small>{task.reference_code || "משימה"} · {new Date(task.created_at).toLocaleDateString("he-IL")}</small></div><span className={"task-status task-"+task.status}>{labels[task.status] || task.status}</span></div>
+            <div className="task-card-top"><div><b>{task.title}</b><small>{task.reference_code || "משימה"} · {taskTypeLabel(task.task_type || "general_transport")} · {new Date(task.created_at).toLocaleDateString("he-IL")}</small></div><span className={"task-status task-"+task.status}>{labels[task.status] || task.status}</span></div>
             {(task.pickup_address || task.delivery_address) && <div className="task-route"><span><MapPin size={14}/> איסוף: {task.pickup_address || "לא צוין"}</span><span><MapPin size={14}/> יעד: {task.delivery_address || "לא צוין"}</span></div>}
             <div className="task-assignees"><span>נהג: {drivers.find(d=>d.id===task.assigned_driver_id)?.full_name || "לא שובץ"}</span><span>רכב: {vehicles.find(v=>v.id===task.assigned_vehicle_id)?.registration_number || "לא שובץ"}</span>{task.scheduled_at && <span><CalendarClock size={13}/> {new Date(task.scheduled_at).toLocaleString("he-IL")}</span>}</div>
             {getTaskAssignmentWarnings(task).length > 0 && <div role="alert" className="task-description" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: "#fff4e5", border: "1px solid #f2cf9b", color: "#8a4b12" }}><b>נדרשת בדיקת שיבוץ לפני פתיחת נסיעה:</b><ul style={{ margin: "6px 0 0", paddingRight: 20 }}>{getTaskAssignmentWarnings(task).map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
