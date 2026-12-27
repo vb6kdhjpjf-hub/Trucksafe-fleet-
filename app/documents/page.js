@@ -300,8 +300,8 @@ export default function DocumentsPage() {
         }
         if(previous?.file_path===storedAttempt.path){
           try{window.sessionStorage.removeItem(storageKey);}catch{}
-          const refreshed=await load(fleetId,fleet.role,authGeneration);
-          if(isCurrent())setMessage(refreshed?"המסמך מהניסיון הקודם כבר נשמר. אפשר להתחיל העלאה חדשה.":"המסמך מהניסיון הקודם נשמר, אך הרשימה לא התרעננה.");
+          await load(fleetId,fleet.role,authGeneration);
+          if(isCurrent())setMessage("המסמך מהניסיון הקודם כבר נשמר. אפשר להתחיל העלאה חדשה.");
           return;
         }
         try{window.sessionStorage.removeItem(storageKey);}catch{}
