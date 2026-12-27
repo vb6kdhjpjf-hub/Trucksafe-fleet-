@@ -392,7 +392,7 @@ export default function TasksPage() {
           trip_id: trip.id, driver_id: trip.driver_id, latitude, longitude,
           speed_kmh: speed == null || !Number.isFinite(speed) || speed < 0 ? null : Math.round(speed * 3.6 * 10) / 10,
           heading_degrees: heading == null || !Number.isFinite(heading) || heading < 0 || heading > 360 ? null : heading
-        });
+        }),10000,"שמירת נקודת GPS ארכה יותר מדי.");
         if (generation !== trackingGenerationRef.current) return;
         if (error) {
           lastLocationWriteRef.current = 0;
