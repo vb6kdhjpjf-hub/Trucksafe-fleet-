@@ -138,6 +138,9 @@ The Test `fleet_compliance_documents_read_scoped` policy contains the tautology 
 ### P2 — Dashboard live-location reads were N+1 queries
 The dashboard originally loaded active trips and then issued one latest-GPS query per trip, both at initial load and on refresh. The database already has a fleet-scoped `get_latest_trip_locations` RPC backed by the `(trip_id, recorded_at DESC)` index. PR #58 now uses that RPC for both initial and refresh reads, returning driver and vehicle labels in one call. Automated contract coverage was added; actual mobile freshness and role-scope behavior still require Preview acceptance.
 
+### P1 — Shipment workspace needed bounded data loading
+The shipment page already uses a server-side idempotent creation RPC, a persistent request key in browser storage, and per-attempt locks for delivery proofs. However, workspace resolution and the 11-query shipment/stop/document bundle were unbounded, and a successful create followed by a failed refresh could leave the result unclear. PR #70 now bounds authentication/workspace/list/create calls and distinguishes a saved shipment from a failed refresh. Other shipment mutations (proof recording, stop completion, reassignment, issuer settings) still need a full retry/timeout review and device acceptance.
+
 ### P1 — Customer master had retry, edit and archive gaps
 The customer master uses tenant-scoped RLS and SECURITY DEFINER RPCs, and the shipment workflow snapshots customer identity. However, customer and site creation previously had no server-side idempotency key; a lost response could create duplicate records. The page also loaded customers/sites without bounded waits and reported a successful create as failed if the follow-up refresh failed. PR #70 now adds a private idempotency table plus customer/site idempotent RPCs, stable client request IDs, bounded reads/writes and truthful post-save refresh feedback.
 
