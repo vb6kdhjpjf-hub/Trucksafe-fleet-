@@ -175,7 +175,7 @@ test("cached trip dossier renews short-lived private proof URLs when reopened",(
 
 test("trip dossier detail queries paginate all child records and fail closed at the safe cap",()=>{
  assert.match(history,/const read = async query => \{/);
- assert.match(history,/query\.range\(offset, Math\.min\(offset \+ 500, 10000\) - 1\)/);
+ assert.match(history,/query\.order\("id"\)\.range\(offset, Math\.min\(offset \+ 500, 10000\) - 1\)/);
  assert.match(history,/query\.order\("id"\)\.range\(offset/);
  assert.match(history,/query\.range\(10000, 10000\)/);
  assert.match(history,/תיק הנסיעה חורג ממגבלת הטעינה הבטוחה; לא הוצגו פרטים חלקיים/);
