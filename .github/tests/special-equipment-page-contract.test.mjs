@@ -27,3 +27,21 @@ test("special equipment save and review distinguish persisted changes from refre
  assert.match(page,/תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה/);
  assert.match(page,/return true;/);
 });
+
+test("special equipment save verifies ambiguous upsert results before cleaning uploaded files",()=>{
+ const uploadIndex=page.indexOf("uploadedPaths.push(path)");
+ const uploadCallIndex=page.indexOf('storage.from("vehicle-registrations").upload(path,file');
+ assert.ok(uploadIndex>=0&&uploadIndex<uploadCallIndex);
+ assert.match(page,/let writeError=null/);
+ assert.match(page,/select\("fleet_id,vehicle_id,equipment_kind,manufacturer,model,serial_number/);
+ assert.match(page,/const committed=!!stored&&Object\.entries\(payload\)\.every/);
+ assert.match(page,/המסמכים הזמניים נשמרו כדי לא למחוק קובץ שאולי כבר מקושר/);
+});
+
+test("special equipment review verifies persisted decision after timeout or lost response",()=>{
+ assert.match(page,/let reviewError=null/);
+ assert.match(page,/select\("evidence_status,evidence_verified_by,evidence_review_note"\)/);
+ assert.match(page,/current\.evidence_status===decision/);
+ assert.match(page,/current\.evidence_verified_by===authUserIdRef\.current/);
+ assert.match(page,/לא ניתן לוודא אם בדיקת הציוד נשמרה/);
+});
