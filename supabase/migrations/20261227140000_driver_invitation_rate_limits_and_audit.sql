@@ -26,7 +26,7 @@ create table if not exists public.driver_invitation_audit (
   driver_id uuid,
   actor_id uuid not null,
   email_hash text not null check (email_hash ~ '^[0-9a-f]{64}$'),
-  event_type text not null check (event_type in ('success','invite_failed','membership_failed','link_failed','cleanup_failed','rate_limited')),
+  event_type text not null check (event_type in ('started','success','invite_failed','membership_failed','link_failed','cleanup_failed','rate_limited')),
   details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
@@ -38,7 +38,7 @@ create index if not exists driver_invitation_audit_driver_created_idx
 
 alter table public.driver_invitation_audit enable row level security;
 revoke all on public.driver_invitation_audit from public,anon,authenticated;
-grant select,insert on public.driver_invitation_audit to service_role;
+grant select,insert,update on public.driver_invitation_audit to service_role;
 
 create or replace function public.consume_driver_invitation_quota(
   p_fleet_id uuid,
