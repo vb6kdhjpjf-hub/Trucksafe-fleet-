@@ -49,6 +49,9 @@ export default function DailyWorkPage() {
   const [shipments, setShipments] = useState([]);
   const [shipmentStops, setShipmentStops] = useState([]);
   const [runStopAssignments, setRunStopAssignments] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [routeTasks, setRouteTasks] = useState([]);
+  const [selectedTaskByPlan, setSelectedTaskByPlan] = useState({});
   const [selectedShipmentStopByDailyStop, setSelectedShipmentStopByDailyStop] = useState({});
   const [form, setForm] = useState(blankForm);
   const [measurements, setMeasurements] = useState({});
@@ -84,13 +87,15 @@ export default function DailyWorkPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult] = await withTimeout(Promise.all([
+    const [d, v, p, shipmentResult, shipmentStopResult, assignmentResult, taskResult, routeTaskResult] = await withTimeout(Promise.all([
       supabase.from("drivers").select("id,user_id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg,registration_verification_status").eq("fleet_id", current.id).order("registration_number"),
       supabase.from("daily_work_plans").select("id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,load_revision,measurement_at,measurement_source,measurement_reference,created_at").eq("fleet_id", current.id).order("work_date", { ascending: false }).limit(50),
-      supabase.from("shipments").select("id,fleet_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
+      supabase.from("shipments").select("id,fleet_id,task_id,customer_id,customer_name,delivery_reference,scheduled_at,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id),
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
-      supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id)
+      supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id),
+      supabase.from("tasks").select("id,reference_code,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id", current.id).order("created_at", { ascending: false }),
+      supabase.from("daily_work_plan_tasks").select("id,fleet_id,plan_id,task_id,created_at").eq("fleet_id", current.id)
     ]),15000,"טעינת נתוני קווי החלוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (d.error) notify("שגיאה בטעינת הנהגים: " + d.error.message, "error"); else setDrivers(d.data || []);
@@ -101,6 +106,10 @@ export default function DailyWorkPage() {
     else setShipmentStops(shipmentStopResult.data || []);
     if (assignmentResult.error) notify("שגיאה בטעינת שיוכי המשלוחים לנסיעות: " + assignmentResult.error.message, "error");
     else setRunStopAssignments(assignmentResult.data || []);
+    if (taskResult.error) notify("שגיאה בטעינת משימות: " + taskResult.error.message, "error");
+    else setTasks(taskResult.data || []);
+    if (routeTaskResult.error) notify("שגיאה בטעינת המשימות בקווי החלוקה: " + routeTaskResult.error.message, "error");
+    else setRouteTasks(routeTaskResult.data || []);
     if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); setTripsByPlan({}); return false; }
     const rows = p.data || [];
     setPlans(rows);
@@ -126,7 +135,7 @@ export default function DailyWorkPage() {
       for (const trip of tripResult.data || []) (groupedTrips[trip.daily_work_plan_id] ||= []).push(trip);
       setTripsByPlan(groupedTrips);
     }
-    return !d.error&&!v.error&&!shipmentResult.error&&!shipmentStopResult.error&&!assignmentResult.error&&!stopResult.error&&!tripResult.error;
+    return !d.error&&!v.error&&!shipmentResult.error&&!shipmentStopResult.error&&!assignmentResult.error&&!taskResult.error&&!routeTaskResult.error&&!stopResult.error&&!tripResult.error;
   }, [router]);
 
   useEffect(() => {
@@ -136,7 +145,7 @@ export default function DailyWorkPage() {
       authGenerationRef.current += 1;
       loadRequestGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
-      setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setSelectedShipmentStopByDailyStop({});
+      setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setTasks([]); setRouteTasks([]); setSelectedTaskByPlan({}); setSelectedShipmentStopByDailyStop({});
       setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
       setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info"); setLoading(true);
     };
@@ -305,6 +314,30 @@ export default function DailyWorkPage() {
       if (generation === authGenerationRef.current) notify(refreshed?"תחנת הלקוח הוסרה מהקו והפעולה נשמרה ביומן הביקורת.":"תחנת הלקוח הוסרה, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן להסיר את תחנת הלקוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
+  async function attachTaskToPlan(plan) {
+    if (!canManage || !plan || plan.status !== "planned" || busy) return;
+    const taskId = selectedTaskByPlan[plan.id];
+    if (!taskId) { notify("בחר משימה לפני השיוך לקו.", "error"); return; }
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await withTimeout(supabase.rpc("attach_daily_work_plan_tasks", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_task_ids: [taskId]
+      }),15000,"שיוך המשימה לקו החלוקה ארך יותר מדי.");
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      setSelectedTaskByPlan(old => ({ ...old, [plan.id]: "" }));
+      const refreshed = await loadData(session.user,generation);
+      if (generation === authGenerationRef.current) notify(refreshed ? "המשימה צורפה לקו. כל משלוח ולקוח נשארים מתועדים בנפרד." : "המשימה צורפה, אך הרשימה לא התרעננה. רענן לפני פעולה נוספת.", refreshed ? "success" : "error");
+    } catch (error) {
+      if (generation === authGenerationRef.current) notify("לא ניתן לצרף את המשימה: " + (error?.message || "שגיאה לא ידועה"), "error");
     } finally {
       if (generation === authGenerationRef.current) setBusy(false);
     }
@@ -516,6 +549,44 @@ export default function DailyWorkPage() {
               <div><small>מקור שקילה אחרונה</small><b>{sourceLabels[plan.measurement_source] || "לא ידוע"}</b></div>
             </div>
             <div className="daily-progress"><span>התקדמות תחנות: {resolved}/{stops.length} · {completed} הושלמו · {skipped} דולגו</span><div><i style={{ width: progress + "%" }}/></div></div>
+            {(() => {
+              const attached = routeTasks.filter(item => item.plan_id === plan.id);
+              const attachedIds = new Set(attached.map(item => item.task_id));
+              const planStopIds = new Set(stops.map(item => item.id));
+              const candidates = tasks.filter(task => {
+                if (!["cargo_delivery","multi_stop_delivery"].includes(task.task_type) || task.status !== "assigned" ||
+                    task.assigned_driver_id !== plan.driver_id || task.assigned_vehicle_id !== plan.vehicle_id ||
+                    attachedIds.has(task.id) || routeTasks.some(item => item.task_id === task.id && item.plan_id !== plan.id &&
+                      plans.some(other => other.id === item.plan_id && ["planned","active"].includes(other.status)))) return false;
+                const taskShipments = shipments.filter(shipment => shipment.task_id === task.id);
+                if (!taskShipments.length || taskShipments.some(shipment => !["planned","assigned"].includes(shipment.status))) return false;
+                const ids = new Set(taskShipments.map(shipment => shipment.id));
+                const requiredStops = shipmentStops.filter(stop => ids.has(stop.shipment_id));
+                return requiredStops.length > 0 && requiredStops.every(stop =>
+                  runStopAssignments.some(link => link.shipment_stop_id === stop.id && planStopIds.has(stops.find(dailyStop => dailyStop.id === link.daily_work_stop_id)?.id))
+                );
+              });
+              return <section className="daily-run-link-form">
+                <b>משימות בקו ({attached.length})</b>
+                {attached.length > 0 && <div className="daily-stop-linked-shipments">{attached.map(item => {
+                  const task = tasks.find(candidate => candidate.id === item.task_id);
+                  return <div className="daily-linked-shipment" key={item.id}>
+                    <span>{task?.reference_code || task?.title || "משימת חלוקה"} · {task?.task_type === "multi_stop_delivery" ? "חלוקה למספר לקוחות" : "הובלת סחורה"}</span>
+                  </div>;
+                })}</div>}
+                {canManage && plan.status === "planned" && <div>
+                  <label>הוספת משימה לקו
+                    <select value={selectedTaskByPlan[plan.id] || ""} onChange={e => setSelectedTaskByPlan(old => ({ ...old, [plan.id]: e.target.value }))}>
+                      <option value="">בחירת משימה מוכנה</option>
+                      {candidates.map(task => <option key={task.id} value={task.id}>{task.reference_code || task.title} · {task.task_type === "multi_stop_delivery" ? "חלוקה מרובת לקוחות" : "הובלת סחורה"}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className="secondary-btn" disabled={busy || !selectedTaskByPlan[plan.id] || !candidates.some(task => task.id === selectedTaskByPlan[plan.id])} onClick={() => attachTaskToPlan(plan)}>הוספה לקו</button>
+                  <small>אפשר לצרף רק משימות חלוקה של אותו נהג ורכב, לאחר שכל תחנות המשלוח שלהן שויכו לתחנות פיזיות בקו.</small>
+                  {candidates.length === 0 && <small>אין כרגע משימות מתאימות ומוכנות לצירוף. יש לבדוק שיוך נהג ורכב, משלוחים ותחנות לקוח בקו.</small>}
+                </div>}
+              </section>;
+            })()}
             {plan.status === "completed" && resolved < stops.length && <div className="daily-trip-warning">הנסיעה הסתיימה, אך נותרו תחנות שלא הושלמו. יש לבדוק משלוחים שלא נמסרו ולשחרר אותם לתכנון מחדש.</div>}
             {canManage && plan.status === "planned" && <button className="primary-btn" disabled={busy || !stops.length} onClick={() => activatePlan(plan)}><Play size={15}/> הפעלת תוכנית</button>}
             {plan.status === "active" && activeTrip && <div className="daily-trip-state"><b>נסיעת החלוקה פעילה</b><span>התחילה: {activeTrip.started_at ? new Date(activeTrip.started_at).toLocaleString("he-IL") : "לא צוין"}</span><a className="nav-link" href="/tasks">מעקב GPS וסיום נסיעה</a></div>}
