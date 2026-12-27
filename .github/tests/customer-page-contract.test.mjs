@@ -50,8 +50,8 @@ test("customer create and site workflows guard stale account requests",()=>{
 test("customer and site creation use stable server-side idempotency keys",()=>{
   assert.match(customerPage,/create_customer_idempotent/);
   assert.match(customerPage,/create_customer_site_idempotent/);
-  assert.match(customerPage,/customerRequestRef=useRef\(null\)/);
-  assert.match(customerPage,/siteRequestRef=useRef\(null\)/);
+  assert.match(customerPage,/customerRequestRef\s*=\s*useRef\(null\)/);
+  assert.match(customerPage,/siteRequestRef\s*=\s*useRef\(null\)/);
   assert.match(customerPage,/customerRequestRef\.current\.payload!==requestPayload/);
   assert.match(customerPage,/siteRequestRef\.current\.payload!==requestPayload/);
   assert.match(customerPage,/p_request_id:customerRequestRef\.current\.id/);
