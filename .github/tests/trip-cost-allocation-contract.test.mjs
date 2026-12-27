@@ -93,7 +93,7 @@ test("automatic trip cost allocation rejects incomplete cargo snapshots and part
 
 test("automatic trip cost allocation fails closed when a GPS segment crosses a customer stop boundary",async()=>{
  const migration=await read("supabase/migrations/20261227195400_block_gps_segments_crossing_stop_boundaries.sql");
- assert.match(migration,/lag\(recorded_at\) over\(order by recorded_at\)/);
+ assert.match(migration,/lag\(recorded_at\) over\(order by recorded_at,id\)/);
  assert.match(migration,/p\.previous_at<d\.completed_at and p\.recorded_at>d\.completed_at/);
  assert.match(migration,/GPS segment crosses a customer-stop boundary/);
  assert.match(migration,/Could not locate GPS coverage guard/);
