@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync(new URL("../../supabase/migrations/20261227130000_add_multi_task_daily_route.sql", import.meta.url), "utf8");
 const dailyWorkPage = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
 const tasksPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+const dailyWorkPage = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
 const shipmentsPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 
 test("route-task membership is explicit, fleet-scoped, unique, and read through RLS", () => {
@@ -80,4 +81,12 @@ test("active route driver view presents ordered physical stops and focuses the n
   assert.ok(tasksPage.includes('className="task-route-next-stop"'));
   assert.ok(tasksPage.includes('a.sequence_no - b.sequence_no'));
   assert.ok(tasksPage.includes('setRouteStops([])'));
+});
+
+test("driver next-stop action opens the exact existing load-ledger stop workflow", () => {
+  assert.ok(tasksPage.includes('href={"/daily-work#daily-stop-" + stop.id}'));
+  assert.ok(tasksPage.includes('className="task-route-stop-action"'));
+  assert.ok(dailyWorkPage.includes('id={"daily-stop-" + stop.id}'));
+  assert.ok(dailyWorkPage.includes('onClick={() => completeStop(plan, stop)}'));
+  assert.ok(dailyWorkPage.includes('record_daily_load_operation'));
 });
