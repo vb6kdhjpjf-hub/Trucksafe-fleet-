@@ -8,7 +8,8 @@ const files = {
   tripCosts: "app/trip-costs/page.js",
   vehicleUsage: "app/vehicle-usage/page.js",
   workOrders: "app/work-orders/page.js",
-  fuel: "app/fuel/page.js"
+  fuel: "app/fuel/page.js",
+  dailyWork: "app/daily-work/page.js"
 };
 const source = Object.fromEntries(Object.entries(files).map(([key,path]) => [
   key, readFileSync(new URL("../../" + path, import.meta.url), "utf8")
@@ -30,4 +31,11 @@ test("tenant-specific operational pages reset their visible data on account chan
 test("tenant switch invalidates stale price-list requests and actions", () => {
   assert.match(source.priceLists, /authGeneration===authGenerationRef\.current&&userId===authUserIdRef\.current/);
   assert.match(source.priceLists, /if\(!isCurrent\(\)\)return/);
+});
+
+test("daily-work plan loads are invalidated when a newer request or account switch occurs",()=>{
+  assert.match(source.dailyWork,/loadRequestGenerationRef\s*=\s*useRef\(0\)/);
+  assert.match(source.dailyWork,/requestGeneration=\+\+loadRequestGenerationRef\.current/);
+  assert.match(source.dailyWork,/authGeneration===authGenerationRef\.current&&requestGeneration===loadRequestGenerationRef\.current/);
+  assert.match(source.dailyWork,/loadRequestGenerationRef\.current\s*\+=\s*1/);
 });
