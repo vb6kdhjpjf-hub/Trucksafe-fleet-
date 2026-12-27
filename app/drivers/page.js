@@ -81,12 +81,32 @@ export default function DriversPage() {
   }
 
   async function loadDrivers(fleetId, authGeneration = authGenerationRef.current) {
+    const rows = [];
+    for (let offset = 0; offset < 10000; offset += 500) {
+      const { data, error } = await withTimeout(supabase.from("drivers")
+        .select("id,full_name,phone,license_number,license_class,license_expires_at,status,created_at,user_id")
+        .eq("fleet_id", fleetId)
+        .order("created_at", { ascending: false }).order("id", { ascending: true })
+        .range(offset, Math.min(offset + 500, 10000) - 1),
+        15000, "טעינת רשימת הנהגים ארכה יותר מדי.");
+      if (authGeneration !== authGenerationRef.current) return;
+      if (error) throw new Error("שגיאה בטעינת הנהגים: " + error.message);
+      const page = data || [];
+      rows.push(...page);
+      if (page.length < 500) {
+        setDrivers(rows);
+        return;
+      }
+    }
     const { data, error } = await withTimeout(supabase.from("drivers")
-      .select("id,full_name,phone,license_number,license_class,license_expires_at,status,created_at,user_id")
-      .eq("fleet_id", fleetId).order("created_at", { ascending: false }),15000,"טעינת רשימת הנהגים ארכה יותר מדי.");
+      .select("id").eq("fleet_id", fleetId)
+      .order("created_at", { ascending: false }).order("id", { ascending: true })
+      .range(10000, 10000),
+      15000, "בדיקת שלמות רשימת הנהגים ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
-    if (error) throw new Error("שגיאה בטעינת הנהגים: " + error.message);
-    else setDrivers(data || []);
+    if (error) throw new Error("שגיאה בבדיקת שלמות רשימת הנהגים: " + error.message);
+    if ((data || []).length) throw new Error("צי הנהגים חורג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית.");
+    setDrivers(rows);
   }
 
   function startAdd() { if (!canManageDrivers) { setMessage("אין לך הרשאה לניהול נהגים."); return; } createRequestRef.current=null; setEditing(null); setForm(emptyForm); setShowForm(true); setMessage(""); }
