@@ -95,8 +95,6 @@ export default function TripHistoryPage() {
       setLoadingMoreTrips(true);
     } else {
       setLoadingMoreTrips(false);
-      setHistoryCursor(null);
-      setHistoryHasMore(false);
     }
     try {
       let query = supabase.from("trips")
