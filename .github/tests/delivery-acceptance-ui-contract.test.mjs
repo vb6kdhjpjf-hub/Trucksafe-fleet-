@@ -44,3 +44,11 @@ test("delivery acceptance removes draft values for stops no longer open",()=>{
   assert.match(page,/validStopIds=new Set\(built\.map/);
   assert.match(page,/Object\.fromEntries\(Object\.entries\(old\)\.filter\(\(\[id\]\)=>validLineIds\.has\(id\)\)\)/);
 });
+
+test("delivery acceptance data loading has bounded timeouts for slow driver networks",()=>{
+  assert.match(page,/function withTimeout\(promise,ms,message\)/);
+  assert.match(page,/בדיקת ההתחברות ארכה יותר מדי/);
+  assert.match(page,/טעינת סביבת החברה ארכה יותר מדי/);
+  assert.match(page,/טעינת המשלוחים ארכה יותר מדי/);
+  assert.match(page,/טעינת פרטי התחנות והמטען ארכה יותר מדי/);
+});
