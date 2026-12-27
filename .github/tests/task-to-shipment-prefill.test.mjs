@@ -23,6 +23,8 @@ test("prefill links task, driver and vehicle without inventing customer or cargo
   assert.match(shipmentsPage, /setForm\(\{\.\.\.emptyForm\(\),task_id:requestedTask\.id,assigned_driver_id:requestedTask\.assigned_driver_id,assigned_vehicle_id:requestedTask\.assigned_vehicle_id\}\)/);
   assert.match(shipmentsPage, /יש להשלים לקוח, פריטי מטען ותחנות מסירה/);
   assert.match(shipmentsPage, /המשימה אינה משויכת לנהג ולרכב או שאינה זמינה למשלוח/);
+  assert.match(shipmentsPage, /selectedTask\.status!==\"assigned\"\|\|!\[\\\"cargo_delivery\\\",\\\"multi_stop_delivery\\\"\]/);
+  assert.match(shipmentsPage, /selectedTask\.assigned_driver_id!==form\.assigned_driver_id\|\|selectedTask\.assigned_vehicle_id!==form\.assigned_vehicle_id/);
 });
 
 test("prefill is handled once per authenticated workspace lifecycle and resets on account changes", () => {
