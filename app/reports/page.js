@@ -10,6 +10,20 @@ import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllReportRows(buildQuery,{pageSize=500,maxRows=10000,message="טעינת הנתונים נכשלה."}={}){
+  const rows=[];
+  for(let offset=0;offset<maxRows;offset+=pageSize){
+    const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+pageSize,maxRows)-1),15000,message+" הבקשה ארכה יותר מדי.");
+    if(error)throw error;
+    const page=data||[];
+    rows.push(...page);
+    if(page.length<pageSize)return rows;
+  }
+  const {data,error}=await withTimeout(buildQuery().range(maxRows,maxRows),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)throw error;
+  if((data||[]).length)throw new Error(message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצג דוח חלקי.");
+  return rows;
+}
 const durationFor = trip => trip.started_at && trip.ended_at ? Math.max(0, (new Date(trip.ended_at) - new Date(trip.started_at)) / 60000) : null;
 const fmt = n => n == null ? "—" : n < 10 ? n.toFixed(1) : Math.round(n).toLocaleString("he-IL");
 
@@ -38,21 +52,21 @@ export default function ReportsPage() {
     try{
     const since = new Date();
     since.setDate(since.getDate() - 365);
-    const { data, error: tripError } = await withTimeout(supabase.from("trips")
+    const data = await loadAllReportRows(()=>supabase.from("trips")
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
-      .eq("fleet_id", id).gte("started_at", since.toISOString()).order("started_at", { ascending: false }).limit(500),15000,"טעינת הנסיעות לדוחות ארכה יותר מדי.");
+      .eq("fleet_id",id).gte("started_at",since.toISOString()).order("started_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת הנסיעות לדוחות נכשלה."});
     if (!isCurrent()) return false;
-    if (tripError) { setError("לא ניתן לטעון דוחות: " + tripError.message); return false; }
-    const { data: maintenanceRows, error: maintenanceError } = await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status").eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10)).order("completed_at",{ascending:false}).limit(500),15000,"טעינת הוצאות התחזוקה ארכה יותר מדי.");
-    if (!isCurrent()) return;
-    if (maintenanceError) { setError("לא ניתן לטעון עלויות תחזוקה: " + maintenanceError.message); return false; }
-    if (!isCurrent()) return;
-    setMaintenance(maintenanceRows || []);
-    const { data: incidentRows, error: incidentError } = await withTimeout(supabase.from("incidents").select("id,vehicle_id,severity,incident_type,description,status,reported_at").eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).limit(500),15000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
-    if (!isCurrent()) return;
-    if (incidentError) { setError("לא ניתן לטעון אירועים: " + incidentError.message); return false; }
-    if (!isCurrent()) return;
-    setIncidents(incidentRows || []);
+    const maintenanceRows = await loadAllReportRows(()=>supabase.from("maintenance_records")
+      .select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status")
+      .eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10))
+      .order("completed_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת הוצאות התחזוקה נכשלה."});
+    if (!isCurrent()) return false;
+    setMaintenance(maintenanceRows);
+    const incidentRows = await loadAllReportRows(()=>supabase.from("incidents")
+      .select("id,vehicle_id,severity,incident_type,description,status,reported_at")
+      .eq("fleet_id",id).gte("reported_at",since.toISOString()).order("reported_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת אירועי הבטיחות נכשלה."});
+    if (!isCurrent()) return false;
+    setIncidents(incidentRows);
     const ids = [...new Set((data || []).map(t => t.driver_id).filter(Boolean))];
     const vehicleIds = [...new Set((data || []).map(t => t.vehicle_id).filter(Boolean))];
     const [driverRows, vehicleRows] = await withTimeout(Promise.all([
