@@ -29,6 +29,7 @@ on:
     branches:
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
+      - fix/route-completion-validate-direct-shipments-2026-12-27
       - product/profit-os-blueprint-2026-12
       - feature/delivery-acceptance-accounting-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
