@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const history = readFileSync(new URL("../../app/history/page.js", import.meta.url), "utf8");
+
+test("trip history exposes a working full-dossier action separate from GPS expansion", () => {
+  assert.match(history, /onClick=\{\(\) => toggleDetails\(trip\)\}/);
+  assert.match(history, /onClick=\{\(\) => toggleTrip\(trip\)\}/);
+  assert.match(history, /detailsExpanded/);
+  assert.match(history, /expanded\[trip\.id\]/);
+});
+
+test("trip dossier follows the real daily-run to customer shipment relationship", () => {
+  assert.match(history, /from\("daily_work_plans"\)/);
+  assert.match(history, /from\("daily_work_stops"\)/);
+  assert.match(history, /from\("daily_work_stop_shipment_stops"\)/);
+  assert.match(history, /from\("shipments"\)/);
+  assert.match(history, /from\("shipment_stops"\)/);
+  assert.match(history, /from\("shipment_stop_lines"\)/);
+  assert.match(history, /from\("customers"\)/);
+});
+
+test("trip dossier includes delivery proof, issued notes, costs, inspections and incidents", () => {
+  for (const table of ["delivery_proofs", "delivery_notes", "trip_cost_entries", "inspections", "incidents"]) {
+    assert.match(history, new RegExp('from\\("' + table + '"\\)'));
+  }
+  assert.match(history, /document_snapshot/);
+  assert.match(history, /gps_evidence_status/);
+});
+
+test("private delivery proof media is exposed only through short-lived signed URLs", () => {
+  assert.match(history, /createSignedUrl\([^,]+, 300\)/);
+  assert.match(history, /target="_blank" rel="noreferrer"/);
+  assert.doesNotMatch(history, /href=\{proof\.signature_object_path\}/);
+});
+
+test("trip dossier offers browser print and PDF export", () => {
+  assert.match(history, /הדפסה \/ שמירה כ־PDF/);
+  assert.match(history, /window\.print\(\)/);
+});
