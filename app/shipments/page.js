@@ -284,7 +284,7 @@ export default function ShipmentsPage(){
     if(error){if(["AUTH_REQUIRED","NO_FLEET"].includes(error.code))router.replace("/");else notify("לא ניתן לאמת את סביבת הצי: "+error.message,"error");return false;}
     const currentFleet=data.fleet;if(!isCurrent())return;setFleet(currentFleet);
     const [ship,drv,veh,cust,lines,stops,stopLines,doc,config,adjustments,assignmentEvents,taskRows]=await withTimeout(Promise.all([
-      supabase.from("shipments").select("id,fleet_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
+      supabase.from("shipments").select("id,fleet_id,task_id,customer_name,customer_reference,delivery_reference,status,scheduled_at,assigned_driver_id,assigned_vehicle_id,notes,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(100),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id",currentFleet.id).order("full_name"),
       supabase.from("vehicles").select("id,registration_number,status,is_demo").eq("fleet_id",currentFleet.id).order("registration_number"),
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
@@ -336,7 +336,7 @@ export default function ShipmentsPage(){
     let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
-      setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
+      setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setCustomers([]);setTasks([]);setNotes([]);setSettings(null);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentAvailable(false);setReassignmentForm({vehicle_id:"",reason:""});
       createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
       setBusy(false);setMessage("");setLoading(false);
@@ -547,7 +547,7 @@ export default function ShipmentsPage(){
         <div className="shipments-section-head"><div><h3>יצירת משלוח</h3><p>הכמויות מתחלקות בין התחנות; אין המרה אוטומטית בין משטחים למשקל.</p></div></div>
         {customers.length===0&&<p className="fleet-empty">כדי ליצור משלוח, יש לרשום תחילה לקוח במאגר. <a href="/customers">מעבר למאגר הלקוחות</a></p>}
         <div className="shipment-form-grid">
-          <label>קישור למשימה<select value={form.task_id} onChange={e=>{const selected=tasks.find(t=>t.id===e.target.value);setForm(old=>({...old,task_id:e.target.value,assigned_driver_id:selected?.assigned_driver_id||old.assigned_driver_id,assigned_vehicle_id:selected?.assigned_vehicle_id||old.assigned_vehicle_id}));}}><option value="">משלוח עצמאי — ללא משימה</option>{tasks.filter(t=>["cargo_delivery","multi_stop_delivery","pickup"].includes(t.task_type)).map(task=><option key={task.id} value={task.id}>{task.title} · {task.task_type==="pickup"?"איסוף":task.task_type==="multi_stop_delivery"?"חלוקה למספר לקוחות":"הובלת סחורה"}</option>)}</select></label>
+          <label>קישור למשימה<select value={form.task_id} onChange={e=>{const selected=tasks.find(t=>t.id===e.target.value);setForm(old=>({...old,task_id:e.target.value,assigned_driver_id:selected?.assigned_driver_id||old.assigned_driver_id,assigned_vehicle_id:selected?.assigned_vehicle_id||old.assigned_vehicle_id}));}}><option value="">משלוח עצמאי — ללא משימה</option>{tasks.filter(t=>["cargo_delivery","multi_stop_delivery","pickup"].includes(t.task_type)&&t.assigned_driver_id&&t.assigned_vehicle_id).map(task=><option key={task.id} value={task.id}>{task.title} · {task.task_type==="pickup"?"איסוף":task.task_type==="multi_stop_delivery"?"חלוקה למספר לקוחות":"הובלת סחורה"}</option>)}</select></label>
           <label>לקוח<select required value={form.customer_id} onChange={e=>setForm({...form,customer_id:e.target.value})}><option value="">בחר לקוח מהרשימה</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.display_name}</option>)}</select></label>
           <label>מספר הזמנת לקוח<input maxLength={120} value={form.customer_reference} onChange={e=>setForm({...form,customer_reference:e.target.value})}/></label>
           <label>אסמכתת משלוח<input maxLength={120} value={form.delivery_reference} onChange={e=>setForm({...form,delivery_reference:e.target.value})}/></label>
