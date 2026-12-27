@@ -43,7 +43,7 @@ export default function TrailersPage(){
   const [t,v]=await withTimeout(Promise.all([
    loadAllRows(()=>supabase.from("trailers").select("id,registration_number,make,model,year,trailer_type,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count,test_due_at,insurance_due_at,registration_due_at,status,notes,created_at").eq("fleet_id",id).order("registration_number").order("id"),"טעינת הנגררים נכשלה."),
    loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number").order("id"),"טעינת כלי הרכב לשיוך נגררים נכשלה.")
-  ]),60000,"טעינת נתוני הנגררים ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
+  ]),60000,"טעינת הנגררים ארכה יותר מדי (נתוני הנגררים וכלי הרכב). בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
   if(t.error||v.error)throw new Error(t.error?.message||v.error?.message);
   setTrailers(t.data||[]);setVehicles(v.data||[]);
