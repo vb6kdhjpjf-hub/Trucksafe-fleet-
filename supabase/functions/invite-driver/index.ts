@@ -12,7 +12,7 @@ function isAllowedOrigin(origin: string) {
     const url = new URL(origin);
     if (url.protocol === "https:" && (
       url.hostname === "trucksafe-fleet-v1.vercel.app" ||
-      /^trucksafe-fleet-v1-[a-z0-9-]+\\.vercel\\.app$/.test(url.hostname)
+      /^trucksafe-fleet-v1-[a-z0-9-]+\.vercel\.app$/.test(url.hostname)
     )) return true;
     return url.protocol === "http:" && url.hostname === "localhost" && url.port === "3000";
   } catch {
