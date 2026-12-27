@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
+import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
 import { Truck, ArrowRight, Plus, AlertTriangle, MapPin, LogOut, CheckCircle2 } from "lucide-react";
 
 const emptyForm = { incident_type: "תקלה ברכב", severity: "medium", description: "", location_text: "", driver_id: "", vehicle_id: "" };
@@ -168,6 +169,7 @@ export default function IncidentsPage() {
         setMessage("אפשר להעלות תמונה תקינה מסוג JPG, PNG או WEBP בלבד.");return;
       }
       if(photoFile&&photoFile.size>5*1024*1024){setMessage("גודל התמונה המרבי הוא 5MB.");return;}
+      if(photoFile&&!(await validateFileSignature(photoFile))){setMessage("תוכן התמונה אינו תואם לסוג הקובץ שהוצהר. בחר JPG, PNG או WEBP תקינים.");return;}
       const photoHash=await fingerprintIncidentPhoto(photoFile);
       if(!isCurrent())return;
       const requestFingerprint=JSON.stringify({
