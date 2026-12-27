@@ -141,3 +141,12 @@ test("trip history uses stable cursor pagination instead of stopping at the late
  assert.match(history,/טען 100 נסיעות קודמות/);
  assert.match(history,/setTrips\(old => append \? \[\.\.\.old, \.\.\.rows\] : rows\)/);
 });
+
+test("trip dossier shows elapsed trip duration separately from the GPS-derived estimate",()=>{
+ assert.match(history,/const elapsedDuration = \(start,end\) =>/);
+ assert.match(history,/endMs<startMs\)return "נתוני זמן לא תקינים"/);
+ assert.match(history,/Math\.round\(\(endMs-startMs\)\/60000\)/);
+ assert.match(history,/<b>משך נסיעה<\/b>/);
+ assert.match(history,/elapsedDuration\(trip\.started_at,trip\.ended_at\)/);
+ assert.match(history,/נסיעה פעילה/);
+});
