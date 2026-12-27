@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
@@ -50,6 +50,7 @@ export default function DocumentsPage() {
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
   const [pendingTarget,setPendingTarget]=useState(null);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0);
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
   const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
@@ -57,7 +58,9 @@ export default function DocumentsPage() {
     ? [item.registration_number,item.make,item.model].filter(Boolean).join(" · ")
     : entityType==="driver" ? item.full_name : entityType==="maintenance" ? [item.maintenance_type,vehicles.find(v=>v.id===item.vehicle_id)?.registration_number,item.scheduled_at].filter(Boolean).join(" · ") : [item.registration_number,item.make,item.model].filter(Boolean).join(" · ");
 
-  async function load(fleetId, role) {
+  async function load(fleetId, role, authGeneration=authGenerationRef.current) {
+    const requestGeneration=++loadGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
     const [v,d,t,m,docs] = await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number"),
       supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name"),
@@ -65,6 +68,7 @@ export default function DocumentsPage() {
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
       supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false})
     ]),15000,"הטעינה ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
+    if(!isCurrent())return;
     const error=v.error||d.error||t.error||m.error||docs.error;
     if(error) throw error;
     setVehicles(v.data||[]);setDrivers(d.data||[]);setTrailers(t.data||[]);setMaintenanceRecords(m.data||[]);setDocuments(docs.data||[]);
@@ -77,21 +81,38 @@ export default function DocumentsPage() {
   useEffect(()=>{
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
     let alive=true;
+    const clearPrivateState=()=>{
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;
+      setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);
+      setEntityId("");setFile(null);setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setMessage("");
+    };
+    const initialAuthGeneration=authGenerationRef.current;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+      const nextUserId=nextSession?.user?.id||null;
+      if(nextUserId&&authUserIdRef.current&&nextUserId!==authUserIdRef.current){
+        clearPrivateState();authUserIdRef.current=nextUserId;
+        if(typeof window!=="undefined")window.location.reload();
+        return;
+      }
+      if(!nextSession){authUserIdRef.current=null;clearPrivateState();router.replace("/");}
+      else authUserIdRef.current=nextUserId;
+    });
     (async()=>{
       try{
         const {data,error}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
-        if(!alive)return;
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(error||!data.session){router.replace("/");return;}
+        authUserIdRef.current=data.session.user.id;
         setSession(data.session);
         const {data:workspace,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
-        if(!alive)return;
+        if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
         if(workspaceError||!workspace?.fleet){router.replace("/");return;}
         setFleet(workspace.fleet);
-        await load(workspace.fleet.id,workspace.fleet.role);
-      }catch(error){if(alive)setMessage("טעינת מרכז המסמכים נכשלה: "+(error?.message||"שגיאה"));}
-      finally{if(alive)setLoading(false);}
+        await load(workspace.fleet.id,workspace.fleet.role,initialAuthGeneration);
+      }catch(error){if(alive&&initialAuthGeneration===authGenerationRef.current)setMessage("טעינת מרכז המסמכים נכשלה: "+(error?.message||"שגיאה"));}
+      finally{if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);}
     })();
-    return()=>{alive=false;};
+    return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
   },[router]);
 
   useEffect(()=>{
