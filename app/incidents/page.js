@@ -43,7 +43,7 @@ export default function IncidentsPage() {
   const incidentLoadGenerationRef = useRef(0);
   const gpsRequestGenerationRef = useRef(0);
   const incidentCreateRequestRef=useRef(null);
-  const incidentSubmitInFlightRef=useRef(false);
+  const incidentSubmitInFlightRef=useRef(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
@@ -52,7 +52,7 @@ export default function IncidentsPage() {
       authGenerationRef.current += 1;
       incidentLoadGenerationRef.current += 1;
       gpsRequestGenerationRef.current += 1;
-      incidentCreateRequestRef.current=null;incidentSubmitInFlightRef.current=false;
+      incidentCreateRequestRef.current=null;incidentSubmitInFlightRef.current=null;
       setSession(null); setFleet(null); setIncidents([]); setDrivers([]); setVehicles([]);
       setForm(emptyForm); setShowForm(false); setBusy(false); setMessage("");
       setGps({latitude:null,longitude:null}); setGpsBusy(false); setPhotoFile(null); setResolutionNotes({});
@@ -160,7 +160,7 @@ export default function IncidentsPage() {
     const requestingUserId=session.user.id;
     const fleetId=fleet.id;
     const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id;
-    incidentSubmitInFlightRef.current=true;
+    const incidentLockToken={};incidentSubmitInFlightRef.current=incidentLockToken;
     setBusy(true);setMessage("");
     let requestStarted=false,preserveLock=false;
     try{
@@ -259,7 +259,7 @@ export default function IncidentsPage() {
     }catch(error){
       if(isCurrent()){preserveLock=requestStarted;setMessage("דיווח האירוע לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; רענן את המסך לפני ניסיון חוזר עם אותם פרטים.");}
     }finally{
-      if(!preserveLock)incidentSubmitInFlightRef.current=false;
+      if(!preserveLock&&incidentSubmitInFlightRef.current===incidentLockToken)incidentSubmitInFlightRef.current=null;
       if(isCurrent())setBusy(false);
     }
   }
