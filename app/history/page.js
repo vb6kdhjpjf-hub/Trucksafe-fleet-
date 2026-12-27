@@ -206,9 +206,22 @@ export default function TripHistoryPage() {
     setDetailsLoading(old => ({ ...old, [trip.id]: true }));
     setDetailsError(old => ({ ...old, [trip.id]: "" }));
     const read = async query => {
-      const { data, error } = await withTimeout(query, 12000, "טעינת פרטי הנסיעה ארכה יותר מדי. בדוק את החיבור ונסה שוב.");
+      const rows = [];
+      for (let offset = 0; offset < 10000; offset += 500) {
+        const { data, error } = await withTimeout(
+          query.range(offset, Math.min(offset + 500, 10000) - 1),
+          12000,
+          "טעינת פרטי הנסיעה ארכה יותר מדי. בדוק את החיבור ונסה שוב."
+        );
+        if (error) throw error;
+        const page = data || [];
+        rows.push(...page);
+        if (page.length < 500) return rows;
+      }
+      const { data, error } = await withTimeout(query.range(10000, 10000), 12000, "בדיקת שלמות תיק הנסיעה ארכה יותר מדי.");
       if (error) throw error;
-      return data || [];
+      if ((data || []).length) throw new Error("תיק הנסיעה חורג ממגבלת הטעינה הבטוחה; לא הוצגו פרטים חלקיים.");
+      return rows;
     };
     try {
       const [taskRows, planRows, costRows, allocationRows, inspectionRows, incidentRows] = await Promise.all([
@@ -290,7 +303,7 @@ export default function TripHistoryPage() {
         plan
           ? read(supabase.from("daily_load_events").select("id,stop_id,operation_kind,quantity_kg,previous_gross_weight_kg,resulting_gross_weight_kg,resulting_heaviest_axle_kg,measured_at,measurement_source,measurement_reference,revision,performed_by").eq("fleet_id", fleetId).eq("plan_id", plan.id).order("revision").order("measured_at").order("id"))
           : Promise.resolve([])
-      ]), 15000, "טעינת יומן השקילות והביקורת ארכה יותר מדי.");
+      ]), 60000, "טעינת יומן השקילות והביקורת ארכה יותר מדי.");
       dailyLoadEvents = dailyLoadEventsResult;
       if (!isCurrent()) return;
       const proofsWithMedia = await withTimeout(Promise.all(proofs.map(async proof => {
