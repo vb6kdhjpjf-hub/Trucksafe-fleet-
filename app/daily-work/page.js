@@ -57,6 +57,7 @@ export default function DailyWorkPage() {
   const [message, setMessage] = useState("");
   const [messageKind, setMessageKind] = useState("info");
   const authGenerationRef = useRef(0);
+  const loadRequestGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const createPlanInFlightRef = useRef(false);
   const createPlanAttemptRef = useRef(null);
@@ -71,8 +72,10 @@ export default function DailyWorkPage() {
   const notify = (text, kind = "info") => { setMessage(text); setMessageKind(kind); };
 
   const loadData = useCallback(async (user, authGeneration = authGenerationRef.current) => {
+    const requestGeneration=++loadRequestGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
     const { data, error } = await resolveFleetWorkspace(supabase, user.id);
-    if (authGeneration !== authGenerationRef.current) return;
+    if (!isCurrent()) return;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
       else notify("לא הצלחנו לאמת את סביבת העבודה: " + error.message, "error");
@@ -88,7 +91,7 @@ export default function DailyWorkPage() {
       supabase.from("shipment_stops").select("id,fleet_id,shipment_id,sequence_no,stop_type,address,status").eq("fleet_id", current.id),
       supabase.from("daily_work_stop_shipment_stops").select("id,fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id").eq("fleet_id", current.id)
     ]);
-    if (authGeneration !== authGenerationRef.current) return;
+    if (!isCurrent()) return;
     if (d.error) notify("שגיאה בטעינת הנהגים: " + d.error.message, "error"); else setDrivers(d.data || []);
     if (v.error) notify("שגיאה בטעינת כלי הרכב: " + v.error.message, "error"); else setVehicles(v.data || []);
     if (shipmentResult.error) notify("שגיאה בטעינת המשלוחים המשויכים לנסיעות: " + shipmentResult.error.message, "error");
@@ -129,11 +132,11 @@ export default function DailyWorkPage() {
     let alive = true;
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
+      loadRequestGenerationRef.current += 1;
       setSession(null); setFleet(null); setDrivers([]); setVehicles([]); setPlans([]); setStopsByPlan({});
       setShipments([]); setShipmentStops([]); setRunStopAssignments([]); setSelectedShipmentStopByDailyStop({});
       setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
-      setTripsByPlan({}); setPreTripPlan(null); setPreTripChecks({}); setPreTripDefectDetails("");
-      setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info");
+      setForm(blankForm()); setMeasurements({}); setShowForm(false); createPlanInFlightRef.current = false; createPlanAttemptRef.current = null; setBusy(false); setMessage(""); setMessageKind("info"); setLoading(true);
     };
     const initialAuthGeneration = authGenerationRef.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -161,7 +164,7 @@ export default function DailyWorkPage() {
     }).catch(error => {
       if (alive && initialAuthGeneration === authGenerationRef.current) { notify("לא הצלחנו לטעון את תוכניות העבודה: " + (error?.message || "שגיאה לא ידועה"), "error"); setLoading(false); }
     });
-    return () => { alive = false; authGenerationRef.current += 1; subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; loadRequestGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router, loadData]);
 
   function updateStop(index, field, value) {
