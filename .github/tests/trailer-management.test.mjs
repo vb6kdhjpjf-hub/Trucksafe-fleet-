@@ -25,3 +25,10 @@ test("trailer workspace clears tenant data and guards stale reads and writes aft
  assert.match(source,/window\.location\.reload\(\)/);
  assert.match(source,/if\(!isCurrent\(\)\)return/);
 });
+
+test("trailer page bounds session workspace and list loading on slow mobile networks",()=>{
+ assert.match(source,/function withTimeout\(promise,ms,message\)/);
+ assert.match(source,/טעינת הנגררים ארכה יותר מדי/);
+ assert.match(source,/בדיקת ההתחברות ארכה יותר מדי/);
+ assert.match(source,/טעינת סביבת החברה ארכה יותר מדי/);
+});
