@@ -181,8 +181,12 @@ export default function TripHistoryPage() {
         trip.daily_work_plan_id
           ? read(supabase.from("daily_work_plans").select("id,work_date,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference").eq("fleet_id", fleetId).eq("id", trip.daily_work_plan_id).limit(1))
           : Promise.resolve([]),
-        read(supabase.from("trip_cost_entries").select("id,category,amount,currency,description,allocation_status,created_at,direct_shipment_id").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at")),
-        read(supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,details,created_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at")),
+        ["owner","fleet_manager"].includes(fleetRole)
+          ? read(supabase.from("trip_cost_entries").select("id,category,amount,currency,description,allocation_status,created_at,direct_shipment_id").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at"))
+          : Promise.resolve([]),
+        ["owner","fleet_manager"].includes(fleetRole)
+          ? read(supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,details,created_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at"))
+          : Promise.resolve([]),
         read(supabase.from("inspections").select("id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("inspected_at")),
         read(supabase.from("incidents").select("id,severity,incident_type,description,location_text,status,reported_at,resolved_at,resolution_notes").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("reported_at"))
       ]);
