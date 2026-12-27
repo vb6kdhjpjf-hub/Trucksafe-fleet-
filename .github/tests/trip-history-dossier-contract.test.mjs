@@ -77,3 +77,12 @@ test("trip dossier includes immutable shipment, delivery-note, daily-run and cos
   assert.match(history,/תיקון או ביטול תעודת משלוח/);
   assert.match(history,/שינוי ביומן עלויות/);
 });
+
+test("trip dossier computes a clearly labeled approximate GPS distance and exposes tracking gaps",()=>{
+  assert.match(history,/function summarizeGps\(points\)/);
+  assert.match(history,/6371 \* 2 \* Math\.asin/);
+  assert.match(history,/מרחק משוער/);
+  assert.match(history,/פערי מעקב מעל 15 דקות/);
+  assert.match(history,/הוצגו 3,000 נקודות לכל היותר/);
+  assert.match(history,/\.eq\("fleet_id", fleetId\)\.eq\("trip_id", trip\.id\)/);
+});
