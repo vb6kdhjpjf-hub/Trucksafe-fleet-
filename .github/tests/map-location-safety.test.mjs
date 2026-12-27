@@ -191,7 +191,9 @@ test("daily work plans clear private forms and reject stale fleet queries after 
   const source = await readFile("app/daily-work/page.js", "utf8");
   assert.ok(source.includes("const authUserIdRef = useRef(null)"));
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
-  assert.ok(source.includes("authGeneration !== authGenerationRef.current"));
+  assert.ok(source.includes("loadRequestGenerationRef = useRef(0)"));
+  assert.ok(source.includes("requestGeneration=++loadRequestGenerationRef.current"));
+  assert.ok(source.includes("if (!isCurrent()) return;"));
   assert.ok(source.includes("setPlans([]); setStopsByPlan({})"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -209,7 +211,9 @@ test("maintenance clears private fleet records and rejects stale queries after a
   const source = await readFile("app/maintenance/page.js", "utf8");
   assert.ok(source.includes("authUserIdRef=useRef(null)"));
   assert.ok(source.includes("nextUserId!==authUserIdRef.current"));
-  assert.ok(source.includes("authGeneration!==authGenerationRef.current"));
+  assert.ok(source.includes("loadRequestGenerationRef=useRef(0)"));
+  assert.ok(source.includes("requestGeneration=++loadRequestGenerationRef.current"));
+  assert.ok(source.includes("if(!isCurrent())return;"));
   assert.ok(source.includes("setRecords([]);setIncidents([]);setFinancialRecords([]);setReserveRows([]);setCompliance({})"));
   assert.ok(source.includes("window.location.reload()"));
 });
