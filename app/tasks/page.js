@@ -28,6 +28,7 @@ export default function TasksPage() {
   const [trips, setTrips] = useState([]);
   const [routeTasks, setRouteTasks] = useState([]);
   const [routeShipments, setRouteShipments] = useState([]);
+  const [routeStops, setRouteStops] = useState([]);
   const [inspections, setInspections] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [currentDriverId, setCurrentDriverId] = useState(null);
@@ -73,7 +74,7 @@ export default function TasksPage() {
         if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
         setTrackingTripId(null);
-        setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setInspections([]);
+        setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setRouteStops([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
         setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
@@ -146,6 +147,14 @@ export default function TasksPage() {
       if (routeShipmentError) setMessage("לא ניתן לטעון את פרטי המשלוחים בקו: " + routeShipmentError.message);
       else setRouteShipments(routeShipmentRows || []);
     } else setRouteShipments([]);
+    if (activePlanIds.size) {
+      const { data: activeRouteStopRows, error: activeRouteStopError } = await supabase.from("daily_work_stops")
+        .select("id,plan_id,sequence_no,operation_kind,address,status,planned_quantity_kg,actual_quantity_kg,skipped_reason")
+        .eq("fleet_id", current.id).in("plan_id", [...activePlanIds]).order("sequence_no");
+      if (authGeneration !== authGenerationRef.current) return;
+      if (activeRouteStopError) setMessage("לא ניתן לטעון את סדר התחנות בקו: " + activeRouteStopError.message);
+      else setRouteStops(activeRouteStopRows || []);
+    } else setRouteStops([]);
     setCurrentDriverId(currentDriver?.data?.id || null);
     if (currentDriver?.error) setMessage("לא הצלחנו לאמת את שיוך הנהג לחשבון. פעולות נסיעה יישארו חסומות עד לבדיקה.");
     const { data: inspectionRows, error: inspectionError } = await supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30);
@@ -550,6 +559,7 @@ export default function TasksPage() {
             <div className="task-card-top"><div><b>{trip.daily_work_plan_id ? "קו חלוקה מרובה לקוחות" : tasks.find(t=>t.id===trip.task_id)?.title || "נסיעה ללא משימה"}</b><small>התחלה: {trip.started_at ? new Date(trip.started_at).toLocaleString("he-IL") : "לא צוין"}</small></div><span className="task-status task-in_progress">בנסיעה</span></div>
             <div className="task-assignees"><span>נהג: {drivers.find(d=>d.id===trip.driver_id)?.full_name || "לא ידוע"}</span><span>רכב: {vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number || "לא ידוע"}</span></div>
             <div className="task-route"><span><MapPin size={14}/> {trip.origin_address || "מוצא לא צוין"}</span><span><MapPin size={14}/> {trip.destination_address || "יעד לא צוין"}</span></div>
+            {trip.daily_work_plan_id && (() => { const stops = routeStops.filter(stop => stop.plan_id === trip.daily_work_plan_id).sort((a,b) => a.sequence_no - b.sequence_no); const nextStop = stops.find(stop => stop.status === "pending"); return <div className="task-route task-route-stops" aria-label="סדר התחנות בקו"><b>סדר התחנות בקו · {stops.length} תחנות</b>{nextStop ? <div className="task-route-next-stop"><span>התחנה הבאה</span><strong>{nextStop.sequence_no}. {nextStop.address || "כתובת לא צוינה"}</strong><small>{nextStop.operation_kind === "load" ? "טעינה" : "פריקה"} · יעד מתוכנן: {Number(nextStop.planned_quantity_kg || 0).toLocaleString("he-IL")} ק״ג</small></div> : <p className="task-description">{stops.length ? "כל התחנות הושלמו או דולגו." : "לא נמצאו תחנות פיזיות משויכות לקו."}</p>}{stops.map(stop => <div className="task-route-stop" key={stop.id}><span>{stop.sequence_no}. {stop.operation_kind === "load" ? "טעינה" : "פריקה"} · {stop.address || "כתובת לא צוינה"}</span><small>{stop.status === "completed" ? "הושלמה" : stop.status === "skipped" ? "דולגה" : "ממתינה"}{stop.status === "completed" && stop.actual_quantity_kg ? " · בפועל: " + Number(stop.actual_quantity_kg).toLocaleString("he-IL") + " ק״ג" : ""}{stop.status === "skipped" && stop.skipped_reason ? " · סיבה: " + stop.skipped_reason : ""}</small></div>)}</div>; })()}
             {trip.daily_work_plan_id && <div className="task-route task-route-deliveries" aria-label="משימות ומשלוחים בקו"><b>משימות ומשלוחים בקו:</b>{routeTasks.filter(link => link.plan_id === trip.daily_work_plan_id).map(link => tasks.find(task => task.id === link.task_id)).filter(Boolean).map(task => <div className="task-route-delivery" key={task.id}><span><b>{task.reference_code || task.title}</b> · {labels[task.status] || task.status}</span>{routeShipments.filter(shipment => shipment.task_id === task.id).map(shipment => <a className="nav-link" key={shipment.id} href={"/shipments#shipment-" + shipment.id}>{shipment.customer_name || "לקוח"}{shipment.delivery_reference ? " · " + shipment.delivery_reference : ""} · {shipmentStatusLabels[shipment.status] || shipment.status} · פתיחת מסירה</a>)}</div>)}</div>}
             <div className="task-actions">{isAssignedDriver(trip.driver_id) ? (trackingTripId===trip.id ? <button className="secondary-btn" disabled={busy} onClick={stopTracking}>עצירת מעקב GPS</button> : <button className="secondary-btn" disabled={busy || trackingTripId!==null} onClick={()=>startTracking(trip)}>התחלת מעקב GPS רציף</button>) : <span className="task-description">מעקב GPS זמין ממכשיר הנהג המשויך בלבד</span>}{canOperateTrip(trip) && <button className="primary-btn" disabled={busy} onClick={()=>endTrip(trip)}><CheckCircle2 size={14}/> סיום נסיעה</button>}</div>
           </article>)}</div>}
