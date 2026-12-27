@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(
-  new URL('../../supabase/migrations/20261227180000_revoke_legacy_delivery_proof_rpc.sql', import.meta.url),
+  new URL('../../supabase/migrations/20261227174846_revoke_legacy_delivery_proof_rpc.sql', import.meta.url),
   'utf8'
 );
 
