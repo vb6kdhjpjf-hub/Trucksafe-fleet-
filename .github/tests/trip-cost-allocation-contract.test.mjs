@@ -76,15 +76,12 @@ test("trip cost creation is idempotent and direct creation is atomic",async()=>{
 test("automatic trip cost allocation rejects linked delivery stops without cargo-line snapshots",async()=>{
  const migration=await read("supabase/migrations/20261227210000_require_cargo_lines_for_trip_cost_allocation.sql");
  assert.match(migration,/Every linked customer delivery must contain at least one cargo line/);
- assert.match(migration,/not exists\([\s\S]*?from public\.shipment_stop_lines sl[\s\S]*?sl\.stop_id=a\.shipment_stop_id/);
- assert.match(migration,/pg_get_functiondef\('public\.allocate_trip_cost_by_route_distance/);
- assert.match(migration,/Could not locate cargo-weight validation/);
- assert.match(migration,/join public\.shipment_stops ss on ss\.fleet_id=a\.fleet_id and ss\.id=a\.shipment_stop_id and ss\.shipment_id=a\.shipment_id/);
- assert.match(migration,/where a\.fleet_id=p_fleet_id and d\.plan_id=v_plan\.id/);
- const source=await read("supabase/migrations/20261217071419_add_gps_weighted_trip_cost_allocation.sql");
- const expectedAnchor=[
-  " if exists(select 1 from public.daily_work_stop_shipment_stops a",
-  "   join public.daily_work_stops d on d.fleet_id=a.fleet_id and d.id=a.daily_work_stop_id",
-  "   join public.shipment_stop_lines sl"
- ].join("\n");
- assert.ok(source.includes(expectedAnchor),"the migration insertion anchor must exist exactly in the source function");});
+ assert.match(migration,/not exists\\([\\s\\S]*?from public\\.shipment_stop_lines sl[\\s\\S]*?sl\\.stop_id=a\\.shipment_stop_id/);
+ assert.match(migration,/pg_get_functiondef\\('public\\.allocate_trip_cost_by_route_distance/);
+ assert.match(migration,/regexp_count\\(v_definition,v_anchor\\)<>1/);
+ assert.match(migration,/regexp_replace\\(v_definition,v_anchor/);
+ assert.match(migration,/Could not insert cargo-line validation/);
+ assert.match(migration,/join public\\.shipment_stops ss on ss\\.fleet_id=a\\.fleet_id and ss\\.id=a\\.shipment_stop_id and ss\\.shipment_id=a\\.shipment_id/);
+ assert.match(migration,/where a\\.fleet_id=p_fleet_id and d\\.plan_id=v_plan\\.id/);
+ assert.match(migration,/\\[\\[:space:\\]\\]/);
+});
