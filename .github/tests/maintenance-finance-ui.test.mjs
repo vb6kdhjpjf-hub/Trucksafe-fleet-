@@ -54,7 +54,7 @@ test("maintenance record creation uses a stable UUID and verifies ambiguous inse
  assert.match(page,/insert\(\{\.\.\.payload,id:createRequestRef\.current\.id\}\)/);
  assert.match(page,/אימות שמירת הטיפול ארך יותר מדי/);
  assert.match(page,/לא ניתן לוודא אם רישום התחזוקה נשמר/);
- assert.match(page,/saveInFlightRef\.current=false/);
+ assert.match(page,/saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
 });
 test("a maintenance record remains saved when its separate financial RPC fails or times out",async()=>{
  const page=await read("app/maintenance/page.js");
@@ -63,4 +63,13 @@ test("a maintenance record remains saved when its separate financial RPC fails o
  assert.match(page,/p_idempotency_key:pending\.key/);
  assert.match(page,/אל תיצור טיפול נוסף/);
  assert.match(page,/return true;/);
+});
+
+test("maintenance save locks are owned by the session that started the write",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/saveInFlightRef=useRef\(null\)/);
+ assert.match(page,/const saveLockToken=\{\};saveInFlightRef\.current=saveLockToken/);
+ assert.match(page,/if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
+ assert.match(page,/if\(isCurrent\(\)\)setBusy\(false\)/);
+ assert.match(page,/saveInFlightRef\.current=null;createRequestRef\.current=null/);
 });
