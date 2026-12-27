@@ -28,6 +28,11 @@ test("trip dossier includes delivery proof, issued notes, costs, inspections and
     assert.match(history, new RegExp('from\\("' + table + '"\\)'));
   }
   assert.match(history, /document_snapshot/);
+  assert.match(history, /snapshot\.cargo_lines/);
+  assert.match(history, /snapshot\.pallet_exchange/);
+  assert.match(history, /issuer\.business_id/);
+  assert.match(history, /proof\?\.signatureUrl/);
+  assert.match(history, /proof\?\.photoUrls/);
   assert.match(history, /gps_evidence_status/);
 });
 
