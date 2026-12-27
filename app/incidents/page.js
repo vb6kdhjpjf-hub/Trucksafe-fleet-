@@ -162,6 +162,7 @@ export default function IncidentsPage() {
     const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id;
     incidentSubmitInFlightRef.current=true;
     setBusy(true);setMessage("");
+    let requestStarted=false,preserveLock=false;
     try{
       if(photoFile&&(!["image/jpeg","image/png","image/webp"].includes(photoFile.type)||!Number.isFinite(photoFile.size)||photoFile.size<=0)){
         setMessage("אפשר להעלות תמונה תקינה מסוג JPG, PNG או WEBP בלבד.");return;
@@ -213,6 +214,7 @@ export default function IncidentsPage() {
       }
       const requestId=pending.id;
       const photoPath=pending.photoPath;
+      requestStarted=true;
       if(photoFile&&photoPath){
         const {error:uploadError}=await withTimeout(
           supabase.storage.from("incident-photos").upload(photoPath,photoFile,{contentType:photoFile.type,upsert:false}),
@@ -253,9 +255,9 @@ export default function IncidentsPage() {
       const refreshed=await loadIncidents(fleetId,actionAuthGeneration);
       if(isCurrent())setMessage(refreshed?"האירוע דווח ונשמר במערכת.":"האירוע נשמר, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
     }catch(error){
-      if(isCurrent())setMessage("דיווח האירוע לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; נסה שוב עם אותם פרטים.");
+      if(isCurrent()){preserveLock=requestStarted;setMessage("דיווח האירוע לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; רענן את המסך לפני ניסיון חוזר עם אותם פרטים.");}
     }finally{
-      incidentSubmitInFlightRef.current=false;
+      if(!preserveLock)incidentSubmitInFlightRef.current=false;
       if(isCurrent())setBusy(false);
     }
   }
