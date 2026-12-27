@@ -95,6 +95,11 @@ The driver workflow uses browser `navigator.geolocation.watchPosition` and write
 ### P1 — Trailer records are not yet used to calculate a safe truck-and-trailer route
 The compliance stack captures trailer dimensions, weights, axle count, legal dates and verified documents. The trip-start database gate checks the assigned trailer count and required evidence. However, the route profile helper intentionally returns no route profile whenever `trailer_count > 0`; the route API does not yet build a combined tractor/trailer geometry and weight profile from the `trailers` table. This is fail-closed and avoids sending a tractor-only profile, but means trailer route planning is not available yet.
 
+### P1 — Driver management needed retry protection and Preview-safe recovery URLs
+The driver page previously had unbounded session/workspace/list requests and direct create/update calls without a stable client ID. A lost create response could create a second driver; a successful save followed by a failed refresh could be shown as a failed save. Recovery emails also used a hardcoded Vercel hostname, which could send a Preview tester to the wrong environment. The current branch adds bounded waits, stable UUID retry verification, a save lock, bounded off-duty eligibility checks, and uses the current app origin for recovery redirects.
+
+**Remaining:** confirm every Preview origin is present in Supabase Auth's redirect allow-list; driver list pagination/search is missing; driver licence classes remain free text and are not matched to truck/trailer legality (see next finding).
+
 ### P1 — Driver licence class is recorded but not matched to the actual truck/trailer combination
 The current eligibility helper checks that a driver is active and has a valid expiry date; it explicitly does not check the physical licence class. The trip-start trigger requires a non-empty `license_class` and a verified licence document, but does not compare the licence to vehicle gross weight or attached trailer weight. This is not sufficient for legal dispatch.
 
