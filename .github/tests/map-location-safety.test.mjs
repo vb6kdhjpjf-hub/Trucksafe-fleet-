@@ -181,7 +181,7 @@ test("fleet reports clear private aggregates and reject stale queries after auth
   assert.ok(source.includes("nextUserId !== authUserIdRef.current"));
   assert.ok(source.includes("authGeneration === authGenerationRef.current"));
   assert.ok(source.includes("const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(source.includes("if (!isCurrent()) return false;"));
   assert.ok(source.includes("setTrips([]); setMaintenance([]); setIncidents([])"));
   assert.ok(source.includes("window.location.reload()"));
 });
@@ -334,4 +334,15 @@ test("trip history rejects stale concurrent list loads and GPS point responses",
   assert.ok(source.includes("if (!isCurrent()) return;"));
   assert.ok(source.includes("historyRequestGenerationRef.current += 1"));
   assert.ok(source.includes("gpsRequestGenerationRef.current.clear()"));
+});
+
+test("fleet map uses one fleet-scoped latest-location RPC and bounded route history loads", async () => {
+  const source = await readFile("app/map/page.js", "utf8");
+  assert.ok(source.includes('rpc("get_latest_trip_locations",{p_fleet_id:id})'));
+  assert.ok(source.includes("location.driver_name"));
+  assert.ok(source.includes("location.vehicle_registration"));
+  assert.ok(source.includes("טעינת מיקומי הנהגים ארכה יותר מדי"));
+  assert.ok(source.includes("טעינת מסלולי הנסיעה למפה ארכה יותר מדי"));
+  assert.ok(!source.includes('from("drivers").select("full_name")'));
+  assert.ok(!source.includes('from("vehicles").select("registration_number")'));
 });
