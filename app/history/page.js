@@ -239,6 +239,7 @@ export default function TripHistoryPage() {
           {detailsLoading[trip.id] ? <p>טוען את כל פרטי הנסיעה...</p> : detailsError[trip.id] ? <p role="alert" style={{ color: "#a33" }}>לא ניתן לטעון את תיק הנסיעה: {detailsError[trip.id]} <button onClick={() => { setDetailsByTrip(old => { const next={...old}; delete next[trip.id]; return next; }); loadTripDetails(trip); }} style={btn}>נסה שוב</button></p> : detailsByTrip[trip.id] && (() => {
             const d=detailsByTrip[trip.id];
             const customerById=new Map(d.customers.map(x=>[x.id,x]));
+            const shipmentById=new Map(d.shipments.map(x=>[x.id,x]));
             const stopById=new Map(d.shipmentStops.map(x=>[x.id,x]));
             const lineById=new Map(d.shipmentLines.map(x=>[x.id,x]));
             return <div>
