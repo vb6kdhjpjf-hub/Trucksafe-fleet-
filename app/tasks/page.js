@@ -25,6 +25,7 @@ export default function TasksPage() {
   const [fleet, setFleet] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [trips, setTrips] = useState([]);
+  const [routeTasks, setRouteTasks] = useState([]);
   const [inspections, setInspections] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [currentDriverId, setCurrentDriverId] = useState(null);
@@ -70,7 +71,7 @@ export default function TasksPage() {
         if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
         setTrackingTripId(null);
-        setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
+        setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
         setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
@@ -119,11 +120,12 @@ export default function TasksPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [t, d, v, tr, currentDriver] = await Promise.all([
+    const [t, d, v, tr, routeTaskResult, currentDriver] = await Promise.all([
       supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
+      supabase.from("daily_work_plan_tasks").select("id,plan_id,task_id").eq("fleet_id", current.id),
       supabase.from("drivers").select("id").eq("fleet_id", current.id).eq("user_id", user.id).maybeSingle()
     ]);
     if (authGeneration !== authGenerationRef.current) return;
@@ -131,6 +133,7 @@ export default function TasksPage() {
     if (d.error) setMessage("שגיאה בטעינת הנהגים: " + d.error.message); else setDrivers(d.data || []);
     if (v.error) setMessage("שגיאה בטעינת כלי הרכב: " + v.error.message); else setVehicles(v.data || []);
     if (tr.error) setMessage("שגיאה בטעינת הנסיעות: " + tr.error.message); else setTrips(tr.data || []);
+    if (routeTaskResult.error) setMessage("שגיאה בטעינת המשימות בקווי החלוקה: " + routeTaskResult.error.message); else setRouteTasks(routeTaskResult.data || []);
     setCurrentDriverId(currentDriver?.data?.id || null);
     if (currentDriver?.error) setMessage("לא הצלחנו לאמת את שיוך הנהג לחשבון. פעולות נסיעה יישארו חסומות עד לבדיקה.");
     const { data: inspectionRows, error: inspectionError } = await supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30);
@@ -535,6 +538,7 @@ export default function TasksPage() {
             <div className="task-card-top"><div><b>{trip.daily_work_plan_id ? "קו חלוקה מרובה לקוחות" : tasks.find(t=>t.id===trip.task_id)?.title || "נסיעה ללא משימה"}</b><small>התחלה: {trip.started_at ? new Date(trip.started_at).toLocaleString("he-IL") : "לא צוין"}</small></div><span className="task-status task-in_progress">בנסיעה</span></div>
             <div className="task-assignees"><span>נהג: {drivers.find(d=>d.id===trip.driver_id)?.full_name || "לא ידוע"}</span><span>רכב: {vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number || "לא ידוע"}</span></div>
             <div className="task-route"><span><MapPin size={14}/> {trip.origin_address || "מוצא לא צוין"}</span><span><MapPin size={14}/> {trip.destination_address || "יעד לא צוין"}</span></div>
+            {trip.daily_work_plan_id && <div className="task-route" aria-label="המשימות המשויכות לקו החלוקה"><b>משימות בקו:</b>{routeTasks.filter(link => link.plan_id === trip.daily_work_plan_id).map(link => tasks.find(task => task.id === link.task_id)).filter(Boolean).map(task => <span key={task.id}>{task.reference_code || task.title} · {labels[task.status] || task.status}</span>)}</div>}
             <div className="task-actions">{isAssignedDriver(trip.driver_id) ? (trackingTripId===trip.id ? <button className="secondary-btn" disabled={busy} onClick={stopTracking}>עצירת מעקב GPS</button> : <button className="secondary-btn" disabled={busy || trackingTripId!==null} onClick={()=>startTracking(trip)}>התחלת מעקב GPS רציף</button>) : <span className="task-description">מעקב GPS זמין ממכשיר הנהג המשויך בלבד</span>}{canOperateTrip(trip) && <button className="primary-btn" disabled={busy} onClick={()=>endTrip(trip)}><CheckCircle2 size={14}/> סיום נסיעה</button>}</div>
           </article>)}</div>}
       </section>
