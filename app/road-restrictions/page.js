@@ -214,19 +214,23 @@ export default function RoadRestrictionsPage() {
   }
 
   async function toggle(row) {
-    const authGeneration = authGenerationRef.current;
+    const authGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if (!["owner", "fleet_manager", "dispatcher"].includes(fleet?.role)) { setMessage("אין הרשאה לעדכן מגבלת דרך."); return; }
-    setBusy(true);
-    if (authGeneration !== authGenerationRef.current) { setBusy(false); return; }
-    const { error } = await supabase.from("road_restrictions").update({ is_active: !row.is_active, updated_at: new Date().toISOString() }).eq("id", row.id).eq("fleet_id", fleet.id);
-    if (authGeneration !== authGenerationRef.current) return;
-    if (error) setMessage("עדכון המגבלה נכשל: " + error.message);
-    else { await load(fleet.id, authGeneration); if (authGeneration === authGenerationRef.current) setMessage("סטטוס המגבלה עודכן."); }
-    setBusy(false);
+    setBusy(true);setMessage("");
+    try{
+      const {error}=await withTimeout(supabase.from("road_restrictions").update({is_active:!row.is_active,updated_at:new Date().toISOString()}).eq("id",row.id).eq("fleet_id",fleet.id),12000,"עדכון מצב המגבלה ארך יותר מדי.");
+      if(!isCurrent())return;
+      if(error)throw error;
+      const refreshed=await load(fleet.id,authGeneration);
+      if(isCurrent())setMessage(refreshed?"סטטוס המגבלה עודכן.":"סטטוס המגבלה עודכן, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
+    }catch(error){if(isCurrent())setMessage("עדכון המגבלה לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה"));}
+    finally{if(isCurrent())setBusy(false);}
   }
 
   async function reviewRestriction(row, decision) {
-    const authGeneration = authGenerationRef.current;
+    const authGeneration = authGenerationRef.current,requestingUserId=authUserIdRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if (!["owner", "fleet_manager"].includes(fleet?.role)) {
       setMessage("רק בעל הצי או מנהל צי יכולים לאמת מגבלת דרך.");
       return;
@@ -291,40 +295,26 @@ export default function RoadRestrictionsPage() {
         return;
       }
     }
-    setReviewBusy(row.id);
-    setMessage("");
+    setReviewBusy(row.id);setMessage("");
     try {
-      // The database trigger is authoritative for reviewer identity and timestamps.
-      // The client submits only the decision and the review note.
-      const update = {
-        verification_status: decision,
-        verification_note: note,
-        verification_notes: note
-      };
-      if (authGeneration !== authGenerationRef.current) return;
-      const { data, error } = await supabase.from("road_restrictions")
-        .update(update)
-        .eq("id", row.id)
-        .eq("fleet_id", fleet.id)
-        .select("id,verification_status")
-        .maybeSingle();
-      if (authGeneration !== authGenerationRef.current) return;
-      if (error) {
-        setMessage("שמירת החלטת האימות נכשלה: " + error.message);
-        return;
+      const update={verification_status:decision,verification_note:note,verification_notes:note};
+      const {data,error}=await withTimeout(supabase.from("road_restrictions").update(update).eq("id",row.id).eq("fleet_id",fleet.id).select("id,verification_status,verification_note").maybeSingle(),15000,"שמירת החלטת האימות ארכה יותר מדי.");
+      if(!isCurrent())return;
+      let confirmed=Boolean(data&&data.verification_status===decision&&data.verification_note===note);
+      if(error||!confirmed){
+        const {data:existing,error:lookupError}=await withTimeout(supabase.from("road_restrictions").select("id,verification_status,verification_note").eq("id",row.id).eq("fleet_id",fleet.id).maybeSingle(),10000,"אימות שמירת ההחלטה ארך יותר מדי.");
+        if(!isCurrent())return;
+        if(lookupError)throw lookupError;
+        confirmed=Boolean(existing&&existing.verification_status===decision&&existing.verification_note===note);
       }
-      if (!data) {
-        setMessage("לא ניתן לשמור את ההחלטה. בדוק הרשאות או רענן את המסך.");
-        return;
-      }
-      setReviewNotes(current => ({ ...current, [row.id]: "" }));
-      await load(fleet.id, authGeneration);
-      if (authGeneration !== authGenerationRef.current) return;
-      setMessage(decision === "verified" ? "המגבלה אומתה ונרשם תיעוד הבדיקה." : "המגבלה נדחתה ונשמר תיעוד הבדיקה.");
-    } catch (error) {
-      if (authGeneration === authGenerationRef.current) setMessage("שגיאה בשמירת האימות: " + (error?.message || "שגיאה לא ידועה"));
-    } finally {
-      if (authGeneration === authGenerationRef.current) setReviewBusy(null);
+      if(!confirmed)throw error||new Error("החלטת האימות לא נשמרה.");
+      setReviewNotes(current=>({...current,[row.id]:""}));
+      const refreshed=await load(fleet.id,authGeneration);
+      if(isCurrent())setMessage(decision==="verified"?(refreshed?"המגבלה אומתה ונרשם תיעוד הבדיקה.":"המגבלה אומתה, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף."):(refreshed?"המגבלה נדחתה ונשמר תיעוד הבדיקה.":"המגבלה נדחתה, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף."));
+    }catch(error){
+      if(isCurrent())setMessage("שגיאה בשמירת האימות: "+(error?.message||"שגיאה לא ידועה"));
+    }finally{
+      if(isCurrent())setReviewBusy(null);
     }
   }
 
