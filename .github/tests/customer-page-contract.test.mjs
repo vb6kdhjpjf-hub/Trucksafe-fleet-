@@ -5,7 +5,7 @@ import test from "node:test";
 const customerPage = readFileSync(new URL("../../app/customers/page.js", import.meta.url), "utf8");
 const shipmentPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 const dashboard = readFileSync(new URL("../../app/page.js", import.meta.url), "utf8");
-const customerIdempotencyMigration = readFileSync(new URL("../../supabase/migrations/20261227120000_customer_write_idempotency.sql", import.meta.url), "utf8");
+const customerIdempotencyMigration = readFileSync(new URL("../../supabase/migrations/20261227090101_customer_write_idempotency.sql", import.meta.url), "utf8");
 
 test("customer workspace authenticates fleet membership and limits commercial master visibility by role", () => {
   assert.match(customerPage,/resolveFleetWorkspace\(supabase,session\.user\.id\)/);
