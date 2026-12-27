@@ -87,5 +87,4 @@ test("automatic trip cost allocation rejects linked delivery stops without cargo
   "   join public.daily_work_stops d on d.fleet_id=a.fleet_id and d.id=a.daily_work_stop_id",
   "   join public.shipment_stop_lines sl"
  ].join("\n");
- assert.ok(source.includes(expectedAnchor),"the migration insertion anchor must exist exactly in the source function");
-}
+ assert.ok(source.includes(expectedAnchor),"the migration insertion anchor must exist exactly in the source function");});
