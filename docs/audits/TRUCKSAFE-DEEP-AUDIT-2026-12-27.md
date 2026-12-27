@@ -128,6 +128,11 @@ The compliance schema has an append-only audit table and trigger for upload, rev
 
 **Remaining:** archived documents are hidden from the active list with no archive browser or restore action; audit pagination/filtering is not implemented; file MIME is still client metadata rather than server-side magic-byte verification; document list/audit queries are not yet paginated for very large fleets. Validate the updated flow on iPhone and verify cleanup behavior against the private storage policy before release.
 
+### P0 — Open feature PRs are stacked on moving bases and are not yet one tested release candidate
+PR #58 (task editing and dashboard loading) is based directly on `release/review-candidate-2026-12`. PRs #59–#66 form a dependency stack whose base chain begins at the task-edit branch; PR #66's Preview currently builds commit `a83c843`, which does not contain the latest task-branch hardening commits. PR #70 (trip dossier) is a separate PR directly against the release candidate. Therefore the individual green CI/Preview results do not yet prove that the combined feature set builds or works together.
+
+**Required action:** refresh the compliance stack against the latest PR #58 base in dependency order, then build a single non-production integration Preview containing the selected stack plus PR #70. Do not merge these PRs into the release candidate or Production as part of this audit without separate explicit release authorization.
+
 ### P1 — Security configuration
 Leaked-password protection is disabled in Supabase Test. Enable and verify it in Test before Production readiness. Do not change Production settings as part of this audit.
 
