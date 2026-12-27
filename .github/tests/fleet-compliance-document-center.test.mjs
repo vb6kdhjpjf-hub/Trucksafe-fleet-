@@ -184,7 +184,7 @@ test("document upload validates metadata bounds and cleans up a failed temporary
  assert.match(docs,/title\.trim\(\)\.length>160/);
  assert.match(docs,/documentNumber\.trim\(\)\.length>128/);
  assert.match(docs,/if\(uploadError\)\{[\s\S]*?storage\.from\(BUCKET\)\.remove\(\[path\]\)/);
- assert.match(docs,/לא ניתן לוודא שנמחק הקובץ הזמני/);
+ assert.match(docs,/לא ניתן לנקות את הקובץ לאחר דחיית השמירה/);
  assert.match(docs,/maxLength=\{160\}/);
  assert.match(docs,/maxLength=\{128\}/);
  assert.match(docs,/maxLength=\{1000\}/);
@@ -197,7 +197,7 @@ test("document upload prevents duplicate submits and verifies ambiguous database
  assert.match(docs,/const uploadLockToken=\{\};uploadInFlightRef\.current=uploadLockToken/);
  assert.match(docs,/select\("id,file_path"\)\.eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
- assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
+ assert.match(docs,/לא ניתן לנקות את הקובץ לאחר דחיית השמירה/);
  assert.match(docs,/finally\{if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
 
@@ -224,7 +224,7 @@ test("upload retries are protected against duplicate submissions and ambiguous i
  assert.match(docs,/busy\|\|uploadInFlightRef\.current/);
  assert.match(docs,/eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
- assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
+ assert.match(docs,/לא ניתן לנקות את הקובץ לאחר דחיית השמירה/);
 });
 test("driver permit and medical certificate expiries are included when such documents exist",()=>{
  assert.match(docs,/\["driver_permit","היתר נהיגה"\]/);
@@ -335,7 +335,7 @@ test("document review and archive actions serialize requests without retaining l
 });
 
 test("ambiguous compliance document inserts retain the uploaded file and block duplicate retry until refresh",()=>{
- assert.match(docs,/let databaseInsertAttempted=false,preserveUploadLock=false/);
+ assert.match(docs,/let storageUploadAttempted=false,databaseInsertAttempted=false,preserveUploadLock=false/);
  assert.match(docs,/databaseInsertAttempted=true/);
  assert.match(docs,/if\(!existing&&!definitiveDatabaseRejection\)/);
  assert.match(docs,/preserveUploadLock=true/);
