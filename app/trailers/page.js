@@ -86,12 +86,25 @@ export default function TrailersPage(){
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
    status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
   };
+  const trailerId=editing?.id||globalThis.crypto.randomUUID();
   saveInFlightRef.current=true;setBusy(true);setMessage("");
   try{
    const result=editing
-    ?await supabase.from("trailers").update(payload).eq("id",editing.id).eq("fleet_id",fleet.id)
-    :await supabase.from("trailers").insert({...payload,fleet_id:fleet.id});
-   if(result.error)throw result.error;
+    ?await supabase.from("trailers").update(payload).eq("id",trailerId).eq("fleet_id",fleet.id).select("id").maybeSingle()
+    :await supabase.from("trailers").insert({...payload,id:trailerId,fleet_id:fleet.id}).select("id").single();
+   if(result.error||!result.data?.id){
+    // A lost response may follow a committed write. Verify the same UUID and
+    // exact update timestamp before telling the user to retry.
+    const {data:existing,error:lookupError}=await supabase.from("trailers")
+      .select("id,updated_at,registration_number").eq("id",trailerId).eq("fleet_id",fleet.id).maybeSingle();
+    const committed=!!existing&&existing.registration_number===payload.registration_number&&
+      (!editing||Date.parse(existing.updated_at)===Date.parse(payload.updated_at));
+    if(lookupError||!committed){
+     if(lookupError)setMessage("לא ניתן לוודא אם הנגרר נשמר. רענן את הרשימה ובדוק לפני ניסיון נוסף.");
+     else throw result.error||new Error("לא התקבל אישור שמירת הנגרר.");
+     return;
+    }
+   }
    if(!isCurrent())return;
    setShowForm(false);setEditing(null);setForm(blank);
    try{
