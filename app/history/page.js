@@ -17,7 +17,7 @@ function summarizeGps(points) {
     Number.isFinite(point.longitude) && point.longitude >= -180 && point.longitude <= 180 &&
     Number.isFinite(point.timestamp)
   );
-  let distanceKm = 0, gaps = 0, segments = 0, previous = null;
+  let distanceKm = 0, gaps = 0, segments = 0, outlierSegments = 0, previous = null;
   const radians = value => value * Math.PI / 180;
   for (const point of valid) {
     if (previous) {
@@ -29,8 +29,13 @@ function summarizeGps(points) {
         const a = Math.sin(dLat / 2) ** 2 +
           Math.cos(radians(previous.latitude)) * Math.cos(radians(point.latitude)) *
           Math.sin(dLon / 2) ** 2;
-        distanceKm += 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
-        segments += 1;
+        const segmentDistanceKm = 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+        const impliedSpeedKmh = segmentDistanceKm / (minutes / 60);
+        if (impliedSpeedKmh > 160) outlierSegments += 1;
+        else {
+          distanceKm += segmentDistanceKm;
+          segments += 1;
+        }
       }
     }
     previous = point;
@@ -42,6 +47,7 @@ function summarizeGps(points) {
     durationMinutes: valid.length > 1 ? Math.max(0, (valid[valid.length - 1].timestamp - valid[0].timestamp) / 60000) : 0,
     gaps,
     segments,
+    outlierSegments,
     truncated: points.length >= 3000
   };
 }
@@ -274,7 +280,7 @@ export default function TripHistoryPage() {
     const isCurrent = () => authGeneration === authGenerationRef.current && gpsRequestGenerationRef.current.get(trip.id) === requestGeneration;
     try {
       const { data, error: pointsError } = await supabase.from("trip_locations")
-        .select("latitude,longitude,recorded_at").eq("fleet_id", fleetId).eq("trip_id", trip.id)
+        .select("latitude,longitude,speed_kmh,recorded_at").eq("fleet_id", fleetId).eq("trip_id", trip.id)
         .order("recorded_at", { ascending: true }).limit(3000);
       if (!isCurrent()) return;
       if (pointsError) setError("לא ניתן לטעון נקודות GPS לנסיעה: " + pointsError.message);
@@ -327,7 +333,7 @@ export default function TripHistoryPage() {
                 <div><b>קואורדינטות התחלה</b><div>{trip.start_lat!=null&&trip.start_lng!=null&&Number.isFinite(Number(trip.start_lat))&&Number.isFinite(Number(trip.start_lng))&&Number(trip.start_lat)>=-90&&Number(trip.start_lat)<=90&&Number(trip.start_lng)>=-180&&Number(trip.start_lng)<=180?<a href={"https://www.google.com/maps?q="+trip.start_lat+","+trip.start_lng} target="_blank" rel="noreferrer">פתח מפה</a>:"לא נשמרו"}</div></div>
                 <div><b>קואורדינטות סיום</b><div>{trip.end_lat!=null&&trip.end_lng!=null&&Number.isFinite(Number(trip.end_lat))&&Number.isFinite(Number(trip.end_lng))&&Number(trip.end_lat)>=-90&&Number(trip.end_lat)<=90&&Number(trip.end_lng)>=-180&&Number(trip.end_lng)<=180?<a href={"https://www.google.com/maps?q="+trip.end_lat+","+trip.end_lng} target="_blank" rel="noreferrer">פתח מפה</a>:"לא נשמרו"}</div></div>
               </div>
-              {gpsSummary&&<div style={detailCard}><h3 style={{marginTop:0}}>סיכום GPS — מרחק משוער</h3><div>נקודות שנשמרו: {gpsSummary.pointCount} · נקודות תקינות: {gpsSummary.validPointCount}</div><div>מרחק משוער: {gpsSummary.distanceKm.toFixed(2)} ק״מ · משך בין נקודה ראשונה לאחרונה: {Math.floor(gpsSummary.durationMinutes/60)} שעות ו־{Math.round(gpsSummary.durationMinutes%60)} דקות</div><small>המרחק מחושב מנקודות GPS בלבד ואינו מד אוץ או מרחק מסלול מאושר.{gpsSummary.gaps>0 ? " נמצאו "+gpsSummary.gaps+" פערי מעקב מעל 15 דקות, ולכן המרחק עשוי להיות חלקי." : ""}{gpsSummary.truncated ? " הוצגו 3,000 נקודות לכל היותר; ייתכנו נקודות נוספות." : ""}</small></div>}
+              {gpsSummary&&<div style={detailCard}><h3 style={{marginTop:0}}>סיכום GPS — מרחק משוער</h3><div>נקודות שנשמרו: {gpsSummary.pointCount} · נקודות תקינות: {gpsSummary.validPointCount}</div><div>מרחק משוער: {gpsSummary.distanceKm.toFixed(2)} ק״מ · משך בין נקודה ראשונה לאחרונה: {Math.floor(gpsSummary.durationMinutes/60)} שעות ו־{Math.round(gpsSummary.durationMinutes%60)} דקות</div><small>המרחק מחושב מנקודות GPS בלבד ואינו מד אוץ או מרחק מסלול מאושר.{gpsSummary.gaps>0 ? " נמצאו "+gpsSummary.gaps+" פערי מעקב מעל 15 דקות, ולכן המרחק עשוי להיות חלקי." : ""}{gpsSummary.outlierSegments>0 ? " הושמטו "+gpsSummary.outlierSegments+" מקטעים שמהירותם המחושבת מעל 160 קמ״ש בגלל חשד לקפיצת GPS." : ""}{gpsSummary.truncated ? " הוצגו 3,000 נקודות לכל היותר; ייתכנו נקודות נוספות." : ""}</small></div>}
               {d.task&&<><h3>משימה מקורית</h3><p><b>{d.task.reference_code||d.task.title}</b> · {d.task.description||"—"}</p><p>{d.task.pickup_address||"—"} ← {d.task.delivery_address||"—"} · {d.task.status} · מועד מתוכנן: {date(d.task.scheduled_at)}</p></>}
               {d.plan&&<><h3>תוכנית חלוקה ומשקל</h3><p>תאריך: {d.plan.work_date} · סטטוס: {d.plan.status} · משקל נוכחי: {d.plan.current_gross_weight_kg??"—"} ק״ג · מגבלת משקל כולל: {d.plan.registered_gross_limit_kg??"—"} ק״ג · מגבלת סרן: {d.plan.registered_axle_limit_kg??"—"} ק״ג</p><p>משקל טרה: {d.plan.tare_weight_kg??"—"} ק״ג · עומס סרן מרבי נמדד: {d.plan.current_heaviest_axle_kg??"—"} ק״ג</p><p>אסמכתת שקילה: {d.plan.measurement_reference||"—"} · מקור: {d.plan.measurement_source||"—"} · נמדד: {date(d.plan.measurement_at)}</p></>}
               {d.stops.length>0&&<><h3>תחנות מסלול העבודה</h3>{d.stops.map(stop=><div key={stop.id} style={detailCard}><b>תחנה {stop.sequence_no} · {stop.operation_kind==="unload"?"פריקה":"איסוף"}</b><div>{stop.address}</div><small>סטטוס: {stop.status} · מתוכנן: {stop.planned_quantity_kg??"—"} ק״ג · בפועל: {stop.actual_quantity_kg??"—"} ק״ג · הושלם: {date(stop.completed_at)}</small>{stop.skipped_reason&&<p>סיבת דילוג: {stop.skipped_reason} · מועד דילוג: {date(stop.skipped_at)}</p>}</div>)}</>}
