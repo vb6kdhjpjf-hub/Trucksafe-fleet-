@@ -15,6 +15,7 @@ test("shipment page loads only assigned tasks in the current fleet for prefill",
   assert.match(shipmentsPage, /\.from\("tasks"\)\.select\("id,title,task_type,status,assigned_driver_id,assigned_vehicle_id"\)\.eq\("fleet_id",currentFleet\.id\)\.eq\("status","assigned"\)/);
   assert.match(shipmentsPage, /new URLSearchParams\(window\.location\.search\)\.get\("taskId"\)/);
   assert.match(shipmentsPage, /task\.id===requestedTaskId/);
+  assert.match(shipmentsPage, /\["cargo_delivery","multi_stop_delivery"\]\.includes\(requestedTask\.task_type\)/);
 });
 
 test("prefill links task, driver and vehicle without inventing customer or cargo data", () => {
