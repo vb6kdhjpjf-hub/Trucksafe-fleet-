@@ -256,6 +256,7 @@ export default function DocumentsPage() {
     const documentId=globalThis.crypto.randomUUID();
     const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
     const uploadLockToken={};uploadInFlightRef.current=uploadLockToken;setBusy(true);setMessage("");
+    let databaseInsertAttempted=false,preserveUploadLock=false;
     try{
       const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
       if(uploadError){
@@ -275,6 +276,7 @@ export default function DocumentsPage() {
         document_number:documentNumber.trim()||null,issued_at:issuedAt||null,expires_at:expiresAt||null,
         uploaded_by:requestingUserId
       };
+      databaseInsertAttempted=true;
       const {error:insertError}=await supabase.from("fleet_compliance_documents").insert(payload);
       if(insertError){
         // A network error can arrive after PostgreSQL committed the insert.
@@ -282,13 +284,21 @@ export default function DocumentsPage() {
         const {data:existing,error:lookupError}=await supabase.from("fleet_compliance_documents")
           .select("id,file_path").eq("id",documentId).eq("fleet_id",fleetId).maybeSingle();
         if(lookupError){
-          if(isCurrent())setMessage("לא ניתן לוודא אם המסמך נשמר. אל תעלה אותו שוב עדיין; רענן את הרשימה ובדוק אם הוא מופיע.");
+          preserveUploadLock=true;
+          if(isCurrent())setMessage("לא ניתן לוודא אם המסמך נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף. אל תעלה אותו שוב עדיין.");
           return;
         }
         if(existing?.file_path!==path){
+          const definitiveDatabaseRejection=typeof insertError.code==="string"&&/^(22|23|42|42501)/.test(insertError.code);
+          if(!existing&&!definitiveDatabaseRejection){
+            preserveUploadLock=true;
+            if(isCurrent())setMessage("תוצאת שמירת המסמך אינה ודאית. הקובץ נשמר מטעמי בטיחות כדי למנוע מסמך ללא קובץ; רענן ובדוק לפני ניסיון נוסף. אל תעלה אותו שוב עדיין.");
+            return;
+          }
           const {error:cleanupError}=await supabase.storage.from(BUCKET).remove([path]);
           if(cleanupError){
-            if(isCurrent())setMessage("שמירת פרטי המסמך נכשלה וגם ניקוי הקובץ הזמני לא הושלם. יש לפנות למנהל המערכת לפני ניסיון נוסף.");
+            preserveUploadLock=true;
+            if(isCurrent())setMessage("שמירת פרטי המסמך נכשלה וגם ניקוי הקובץ הזמני לא הושלם. הקובץ נשמר מטעמי בטיחות; יש לפנות למנהל המערכת לפני ניסיון נוסף.");
             return;
           }
           throw insertError;
@@ -302,8 +312,18 @@ export default function DocumentsPage() {
       } catch (refreshError) {
         if(isCurrent())setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
       }
-    }catch(error){if(isCurrent())setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
-    finally{if(uploadInFlightRef.current===uploadLockToken)uploadInFlightRef.current=null;if(isCurrent())setBusy(false);}
+    }catch(error){
+      if(isCurrent()){
+        if(databaseInsertAttempted){
+          preserveUploadLock=true;
+          setMessage("לא ניתן לאמת את תוצאת שמירת המסמך. הקובץ נשמר מטעמי בטיחות; רענן ובדוק אם המסמך מופיע לפני ניסיון נוסף.");
+        }else setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));
+      }
+    }
+    finally{
+      if(!preserveUploadLock&&uploadInFlightRef.current===uploadLockToken)uploadInFlightRef.current=null;
+      if(!preserveUploadLock&&isCurrent())setBusy(false);
+    }
   }
 
   async function openDocument(doc){
