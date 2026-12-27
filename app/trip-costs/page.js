@@ -16,15 +16,17 @@ export default function TripCostsPage(){
  const router=useRouter();
  const [fleet,setFleet]=useState(null),[trips,setTrips]=useState([]),[entries,setEntries]=useState([]),[allocations,setAllocations]=useState([]),[customers,setCustomers]=useState([]);
  const [form,setForm]=useState(blank),[showForm,setShowForm]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[allocating,setAllocating]=useState(""),[message,setMessage]=useState(""),[error,setError]=useState("");
- const authUserIdRef=useRef(null),requestKeyRef=useRef(null);
+ const authUserIdRef=useRef(null),requestKeyRef=useRef(null),authGenerationRef=useRef(0),loadGenerationRef=useRef(0);
  const canManage=managers.includes(fleet?.role);
  const tripById=useMemo(()=>new Map(trips.map(t=>[t.id,t])),[trips]);
  const customerById=useMemo(()=>new Map(customers.map(c=>[c.id,c.display_name])),[customers]);
  const selectedTripShipments=useMemo(()=>tripById.get(form.trip_id)?.shipments||[],[tripById,form.trip_id]);
  const shipmentById=useMemo(()=>new Map(trips.flatMap(t=>(t.shipments||[]).map(shipment=>[shipment.id,shipment]))),[trips]);
- const load=useCallback(async fleetId=>{
+ const load=useCallback(async (fleetId,authGeneration=authGenerationRef.current)=>{
+  const requestGeneration=++loadGenerationRef.current;
+  const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
   const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await Promise.all([
-   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).not("daily_work_plan_id","is",null).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
+   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
    supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
    supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
    supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name"),
@@ -34,6 +36,7 @@ export default function TripCostsPage(){
    supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId),
    supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId)
   ]);
+  if(!isCurrent())return;
   for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult])if(r.error)throw new Error(r.error.message);
   const vehicleById=new Map((vehicleResult.data||[]).map(v=>[v.id,v]));
   const driverById=new Map((driverResult.data||[]).map(d=>[d.id,d]));
@@ -50,29 +53,41 @@ export default function TripCostsPage(){
  },[]);
  useEffect(()=>{
   let alive=true;
+  const clearPrivateState=()=>{
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;
+   setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);
+   setForm(blank());setShowForm(false);requestKeyRef.current=null;setSaving(false);setAllocating("");setMessage("");setError("");setLoading(true);
+  };
+  const initialAuthGeneration=authGenerationRef.current;
   (async()=>{
    try{
     if(!isSupabaseConfigured)throw new Error("חיבור מסד הנתונים אינו מוגדר");
     const {data:{session},error:authError}=await supabase.auth.getSession();
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(authError||!session){router.replace("/");return;}
     authUserIdRef.current=session.user.id;
     const {data,error:workspaceError}=await resolveFleetWorkspace(supabase,session.user.id);
+    if(!alive||initialAuthGeneration!==authGenerationRef.current)return;
     if(workspaceError)throw new Error(workspaceError.message||workspaceError.code);
-    if(!alive)return;
     setFleet(data.fleet);
     if(!managers.includes(data.fleet.role)){setError("המסך זמין לבעלים ולמנהלי צי בלבד.");setLoading(false);return;}
-    await load(data.fleet.id);if(alive)setLoading(false);
-   }catch(e){if(alive){setError("טעינת הוצאות הנסיעה נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
+    await load(data.fleet.id,initialAuthGeneration);if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
+   }catch(e){if(alive&&initialAuthGeneration===authGenerationRef.current){setError("טעינת הוצאות הנסיעה נכשלה: "+(e?.message||"שגיאה"));setLoading(false);}}
   })();
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
-   if(!session){authUserIdRef.current=null;setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);router.replace("/");return;}
-   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){authUserIdRef.current=session.user.id;setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);router.replace("/");}
+   if(!session){authUserIdRef.current=null;clearPrivateState();router.replace("/");return;}
+   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
+    clearPrivateState();authUserIdRef.current=session.user.id;
+    if(typeof window!=="undefined")window.location.replace("/");
+   }else if(session.user.id)authUserIdRef.current=session.user.id;
   });
-  return()=>{alive=false;subscription.unsubscribe();};
+  return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
  },[router,load]);
- async function refresh(){if(!fleet?.id)return;setError("");try{await load(fleet.id);setMessage("הנתונים עודכנו.");}catch(e){setError("הרענון נכשל: "+e.message);}}
+ async function refresh(){if(!fleet?.id)return;const generation=authGenerationRef.current,userId=authUserIdRef.current;const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;setError("");try{await load(fleet.id,generation);if(isCurrent())setMessage("הנתונים עודכנו.");}catch(e){if(isCurrent())setError("הרענון נכשל: "+e.message);}}
  async function save(e){
   e.preventDefault();if(!canManage||saving)return;
+  const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;
+  const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
   const amount=Number(form.amount);
   if(!tripById.has(form.trip_id)||!Number.isFinite(amount)||amount<=0||amount>100000000||!/^\d+(?:\.\d{1,2})?$/.test(String(form.amount).trim())||form.description.trim().length<3||(form.direct_shipment_id&&(!selectedTripShipments.some(shipment=>shipment.id===form.direct_shipment_id)||form.direct_reason.trim().length<8))){setError("יש לבחור נסיעה, להזין סכום תקין ותיאור של לפחות 3 תווים.");return;}
   setSaving(true);setError("");setMessage("");
@@ -83,22 +98,26 @@ export default function TripCostsPage(){
    const idempotencyKey=requestKeyRef.current.key;
    const {data,error:rpcError}=await supabase.rpc(direct?"create_direct_trip_cost_entry":"create_trip_cost_entry",direct?{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_shipment_id:form.direct_shipment_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_reason:form.direct_reason.trim(),p_idempotency_key:idempotencyKey}:{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_idempotency_key:idempotencyKey});
    if(rpcError)throw rpcError;
+   if(!isCurrent())return;
    requestKeyRef.current=null;setForm(blank());setShowForm(false);
-   try{await load(fleet.id);setMessage(direct?"ההוצאה נשמרה ושויכה ישירות למשלוח שנבחר.":"ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
-   catch(refreshError){setMessage("ההוצאה נשמרה בהצלחה, אך רענון הנתונים נכשל. אין צורך להזין אותה שוב.");}
-  }catch(e){setError("שמירת ההוצאה נכשלה: "+(e?.message||"שגיאה"));}
-  finally{setSaving(false);}
+   try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage(direct?"ההוצאה נשמרה ושויכה ישירות למשלוח שנבחר.":"ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
+   catch(refreshError){if(isCurrent())setMessage("ההוצאה נשמרה בהצלחה, אך רענון הנתונים נכשל. אין צורך להזין אותה שוב.");}
+  }catch(e){if(isCurrent())setError("שמירת ההוצאה נכשלה: "+(e?.message||"שגיאה"));}
+  finally{if(isCurrent())setSaving(false);}
  }
  async function allocate(entry){
   if(!canManage||allocating)return;
+  const actionGeneration=authGenerationRef.current,actionUserId=authUserIdRef.current;
+  const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
   setAllocating(entry.id);setError("");setMessage("");
   try{
    const {data,error:rpcError}=await supabase.rpc("allocate_trip_cost_by_route_distance",{p_fleet_id:fleet.id,p_cost_entry_id:entry.id});
    if(rpcError)throw rpcError;
-   await load(fleet.id);
-   setMessage("ההוצאה חולקה בהצלחה בין "+data.customer_count+" לקוחות, לפי "+km(data.allocated_distance_km)+" ק״מ משוקללים.");
-  }catch(e){try{const {data:latest}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();await load(fleet.id);if(latest?.allocation_status==="allocated"){setMessage("החלוקה כבר נשמרה בהצלחה. הנתונים רועננו.");return;}}catch(refreshError){}setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");}
-  finally{setAllocating("");}
+   if(!isCurrent())return;
+   await load(fleet.id,actionGeneration);
+   if(isCurrent())setMessage("ההוצאה חולקה בהצלחה בין "+data.customer_count+" לקוחות, לפי "+km(data.allocated_distance_km)+" ק״מ משוקללים.");
+  }catch(e){if(!isCurrent())return;try{const {data:latest}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();await load(fleet.id,actionGeneration);if(isCurrent()&&latest?.allocation_status==="allocated"){setMessage("החלוקה כבר נשמרה בהצלחה. הנתונים רועננו.");return;}}catch(refreshError){}if(isCurrent())setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");}
+  finally{if(isCurrent())setAllocating("");}
  }
  const total=entries.reduce((sum,row)=>sum+Number(row.amount||0),0);
  const unallocated=entries.filter(row=>row.allocation_status==="unallocated").reduce((sum,row)=>sum+Number(row.amount||0),0);
@@ -133,7 +152,7 @@ export default function TripCostsPage(){
      <td>{categories.find(c=>c[0]===entry.category)?.[1]||entry.category}</td><td>{entry.description}</td><td>{money(entry.amount)}</td>
      <td>{entry.allocation_status==="allocated"?"חולק":"ממתין לחלוקה"}</td>
      <td>{parts.length?parts.map(part=><div key={part.id}>{customerById.get(part.customer_id)||"לקוח"} · {money(part.amount)} · {part.allocation_method==="direct_to_shipment"?"שיוך ישיר · "+(shipmentById.get(part.shipment_id)?.delivery_reference||"משלוח"):km(part.allocated_distance_km)+" ק״מ"}</div>):"—"}</td>
-     <td>{entry.allocation_status==="unallocated"?(trip?.status==="completed"?<button className="secondary-btn" disabled={Boolean(allocating)} onClick={()=>allocate(entry)}>{allocating===entry.id?"מחשב...":"חלוקה לפי GPS"}</button>:<span>לאחר סיום הנסיעה</span>):<span>הושלם</span>}</td>
+     <td>{entry.allocation_status==="unallocated"?(trip?.status!=="completed"?<span>לאחר סיום הנסיעה</span>:trip?.shipments?.length>0?<button className="secondary-btn" disabled={Boolean(allocating)} onClick={()=>allocate(entry)}>{allocating===entry.id?"מחשב...":"חלוקה לפי GPS"}</button>:<span>אין משלוחים משויכים לנסיעה — לא ניתן לחלק ללקוחות</span>):<span>הושלם</span>}</td>
     </tr>;})}
     </tbody></table></div>}
   </section>
