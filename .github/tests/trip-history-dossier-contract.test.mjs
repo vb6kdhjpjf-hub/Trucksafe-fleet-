@@ -92,3 +92,9 @@ test("shipment-level cost allocations retain their source cost category and curr
   assert.match(history, /costById\.get\(allocation\.cost_entry_id\)/);
   assert.match(history, /sourceCost\?\.currency\|\|"ILS"/);
 });
+
+test("trip dossier exposes full audit payloads without flattening or discarding event details",()=>{
+  assert.match(history,/event\.raw&&<details>/);
+  assert.match(history,/JSON\.stringify\(event\.raw,null,2\)/);
+  assert.match(history,/פרטים מלאים/);
+});
