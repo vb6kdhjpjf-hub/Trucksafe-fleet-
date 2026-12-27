@@ -87,7 +87,7 @@ export default function TasksPage() {
         if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
         setTrackingTripId(null);
-        setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
+        setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
         setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null);
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
