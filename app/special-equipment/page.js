@@ -7,18 +7,19 @@ import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mj
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
 const num=v=>v.trim()===""?null:Number(v);
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const empty={vehicle_id:"",equipment_kind:"crane",manufacturer:"",model:"",serial_number:"",travel_height_cm:"",travel_width_cm:"",travel_length_cm:"",working_height_cm:"",working_width_cm:"",working_length_cm:"",max_outreach_cm:"",max_lifting_capacity_kg:"",axle_configuration:""};
 
 export default function SpecialEquipmentPage(){
  const [fleet,setFleet]=useState(null),[vehicles,setVehicles]=useState([]),[rows,setRows]=useState([]),[form,setForm]=useState(empty),[chart,setChart]=useState(null),[manual,setManual]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[notes,setNotes]=useState({}),[loading,setLoading]=useState(true);
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),saveInFlightRef=useRef(false),reviewInFlightRef=useRef(false);
  const clearPrivateState=useCallback(()=>{
   authGenerationRef.current+=1;
-  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);setMessage("");setLoading(false);
+  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);saveInFlightRef.current=false;reviewInFlightRef.current=false;setMessage("");setLoading(false);
  },[]);
  const load=useCallback(async(authGeneration=authGenerationRef.current)=>{
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  const {data:{session},error:sessionError}=await supabase.auth.getSession();
+  const {data:{session},error:sessionError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
   if(!isCurrent())return;
   if(sessionError||!session?.user?.id){
    setFleet(null);setVehicles([]);setRows([]);
@@ -31,7 +32,7 @@ export default function SpecialEquipmentPage(){
    if(typeof window!=="undefined")window.location.reload();
    return;
   }
-  const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,userId);
+  const {data:workspace,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,userId),12000,"טעינת סביבת החברה ארכה יותר מדי.");
   if(!isCurrent())return;
   if(workspaceError||!workspace){
    setFleet(null);setVehicles([]);setRows([]);
@@ -46,14 +47,14 @@ export default function SpecialEquipmentPage(){
    return;
   }
   setFleet({...workspace.fleet,role});
-  const [v,e]=await Promise.all([
+  const [v,e]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,body_type,is_demo,registration_verification_status").eq("fleet_id",workspace.fleet.id).order("registration_number"),
    supabase.from("vehicle_special_equipment").select("*").eq("fleet_id",workspace.fleet.id).order("updated_at",{ascending:false})
   ]);
   if(!isCurrent())return;
   if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return;}
   setVehicles(v.data||[]);
-  const rowsWithChartLinks=await Promise.all((e.data||[]).map(async row=>{
+  const rowsWithChartLinks=await withTimeout(Promise.all((e.data||[]).map(async row=>{
    const [chartResult,manualResult]=await Promise.all([
     row.lifting_chart_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.lifting_chart_document_path,300):Promise.resolve({data:null,error:null}),
     row.operating_manual_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.operating_manual_document_path,300):Promise.resolve({data:null,error:null})
