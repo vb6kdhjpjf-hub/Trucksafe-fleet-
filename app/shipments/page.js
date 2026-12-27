@@ -332,7 +332,7 @@ export default function ShipmentsPage(){
       if(requestedTaskId){
         shipmentPrefillHandledRef.current=true;
         const requestedTask=(taskRows.data||[]).find(task=>task.id===requestedTaskId);
-        if(requestedTask&&requestedTask.assigned_driver_id&&requestedTask.assigned_vehicle_id){
+        if(requestedTask&&["cargo_delivery","multi_stop_delivery"].includes(requestedTask.task_type)&&requestedTask.assigned_driver_id&&requestedTask.assigned_vehicle_id){
           setForm({...emptyForm(),task_id:requestedTask.id,assigned_driver_id:requestedTask.assigned_driver_id,assigned_vehicle_id:requestedTask.assigned_vehicle_id});
           setShowForm(true);
           notify("המשימה קושרה מראש. יש להשלים לקוח, פריטי מטען ותחנות מסירה.","info");
