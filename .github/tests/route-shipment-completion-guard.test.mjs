@@ -21,7 +21,8 @@ test("route completion validates every directly attached shipment, not only task
   assert.match(migration, /s\.assigned_driver_id is distinct from new\.driver_id/i);
   assert.match(migration, /s\.assigned_vehicle_id is distinct from new\.vehicle_id/i);
   assert.match(migration, /s\.status not in \('delivered','partially_delivered'\)/i);
-  assert.match(migration, /st\.stop_type is distinct from 'delivery'/i);
+  assert.match(migration, /and st\.stop_type='delivery'/i);
+  assert.doesNotMatch(migration, /st\.stop_type is distinct from 'delivery'/i);
   assert.match(migration, /st\.status not in \('completed','partially_completed'\)/i);
   assert.match(migration, /dp\.id is null/i);
   assert.match(migration, /dn\.id is null/i);
