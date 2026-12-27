@@ -55,3 +55,11 @@ test("stale special-equipment requests cannot release a newer account's save or 
  assert.match(page,/if\(reviewInFlightRef\.current===reviewLockToken\)reviewInFlightRef\.current=null/);
  assert.match(page,/saveInFlightRef\.current=null;reviewInFlightRef\.current=null/);
 });
+
+test("ambiguous special-equipment upserts retain uploaded evidence instead of risking dangling document paths",()=>{
+ const writeErrorIndex=page.indexOf("if(writeError)");
+ const preserveIndex=page.indexOf("uploadedPaths.length=0",writeErrorIndex);
+ const verifyIndex=page.indexOf('select("fleet_id,vehicle_id,equipment_kind',writeErrorIndex);
+ assert.ok(writeErrorIndex>=0&&preserveIndex>writeErrorIndex&&preserveIndex<verifyIndex);
+ assert.match(page,/המסמכים שהועלו נשמרו מטעמי בטיחות/);
+});
