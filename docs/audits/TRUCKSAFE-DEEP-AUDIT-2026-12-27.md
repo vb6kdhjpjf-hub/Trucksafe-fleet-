@@ -119,6 +119,11 @@ The Test `fleet_compliance_documents_read_scoped` policy contains the tautology 
 ### P2 — Dashboard live-location reads were N+1 queries
 The dashboard originally loaded active trips and then issued one latest-GPS query per trip, both at initial load and on refresh. The database already has a fleet-scoped `get_latest_trip_locations` RPC backed by the `(trip_id, recorded_at DESC)` index. PR #58 now uses that RPC for both initial and refresh reads, returning driver and vehicle labels in one call. Automated contract coverage was added; actual mobile freshness and role-scope behavior still require Preview acceptance.
 
+### P1 — Fuel ledger is fleet-level, not yet trip-reconciled
+The fuel ledger has owner/fleet-manager-only RLS, bounded list sizes (250 entries/100 efficiency periods), immutable read/insert-only records, positive-volume and price limits, full/partial tank classification, and a stable request UUID with duplicate-retry verification. The full-to-full efficiency model preserves empty intervals and flags unclassified fills/out-of-range odometer readings. The fuel page now has bounded authentication, workspace, read and write waits.
+
+**Remaining:** `fuel_entries` has no `trip_id`, and no per-trip fuel allocation/reconciliation model exists. The UI also does not capture receipts, fuel-card/provider transactions, station discounts or price agreements. Odometer chronology is not rejected at entry; anomalies are surfaced by the efficiency data-quality model instead. The fuel ledger must be linked to the trip/route cost model before promising per-trip profitability or accurate fuel cost per customer.
+
 ### P1 — Task management needed duplicate-submit and post-save recovery protection
 The task editor already rechecks task status and linked trips immediately before updating, and its database update is conditional on the task still being `pending` or `assigned`, which protects against a concurrent trip start. The original save flow could nevertheless report “save failed” after the database had committed if the subsequent list refresh failed; for new tasks this could prompt a duplicate insert. PR #58 now adds an in-flight guard, distinguishes committed saves from refresh failures, and bounds authentication, workspace, task, trip, vehicle, driver and inspection loading.
 
