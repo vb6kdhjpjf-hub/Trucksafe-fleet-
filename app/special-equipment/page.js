@@ -138,16 +138,16 @@ export default function SpecialEquipmentPage(){
     writeError=result.error;
    }catch(error){writeError=error;}
    if(writeError){
+    // The original upsert may still commit after a client timeout or lost response.
+    // Keep newly uploaded evidence until the database outcome is unambiguous.
+    uploadedPaths.length=0;
     const {data:stored,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
       .select("fleet_id,vehicle_id,equipment_kind,manufacturer,model,serial_number,travel_height_cm,travel_width_cm,travel_length_cm,working_height_cm,working_width_cm,working_length_cm,max_outreach_cm,max_lifting_capacity_kg,axle_configuration,lifting_chart_document_path,operating_manual_document_path")
       .eq("fleet_id",fleet.id).eq("vehicle_id",vehicle.id).maybeSingle(),12000,"לא ניתן לאמת אם פרופיל הציוד נשמר.");
-    if(verifyError){
-      uploadedPaths.length=0;
-      throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים הזמניים נשמרו כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");
-    }
+    if(verifyError)throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים שהועלו נשמרו מטעמי בטיחות כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");
     const committed=!!stored&&Object.entries(payload).every(([key,value])=>
       value==null?stored[key]==null:String(stored[key])===String(value));
-    if(!committed)throw writeError;
+    if(!committed)throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
    }
    uploadedPaths.length=0;
    if(!isCurrent())return;
