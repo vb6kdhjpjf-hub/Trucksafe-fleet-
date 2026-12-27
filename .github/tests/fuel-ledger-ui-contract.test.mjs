@@ -24,3 +24,12 @@ test("fuel page clears tenant data and ignores stale reads after account switche
  assert.match(s,/clearPrivateState/);
  assert.match(s,/if\(!isCurrent\(\)\)return/);
 });
+
+test("fuel ledger authentication, workspace, data reads and idempotent writes have bounded waits",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/function withTimeout\(promise,ms,message\)/);
+ assert.match(s,/supabase\.auth\.getSession\(\),10000/);
+ assert.match(s,/resolveFleetWorkspace\(supabase,session\.user\.id\),12000/);
+ assert.match(s,/טעינת ספר הדלק ארכה יותר מדי/);
+ assert.match(s,/שמירת רישום הדלק ארכה יותר מדי/);
+});
