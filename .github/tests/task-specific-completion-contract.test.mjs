@@ -29,6 +29,9 @@ test("driver UI prevents starting unsupported tasks or deliveries without linked
   assert.ok(taskPage.includes('if (!linkedShipments?.length)'));
   assert.ok(taskPage.includes('new Set(linkedShipments.map(shipment => shipment.customer_id)).size < 2'));
   assert.ok(taskPage.includes('shipment_stops'));
+  assert.ok(taskPage.includes("תהליך ההשלמה לסוג משימה זה עדיין אינו פעיל"));
+  assert.ok(taskPage.includes('disabled={busy||!["general_transport","cargo_delivery","multi_stop_delivery"].includes(task.task_type||"general_transport")}'));
+
   assert.ok(shipmentPage.includes('tasks.filter(t=>t.status==="assigned"&&["cargo_delivery","multi_stop_delivery"].includes(t.task_type)'));
 });
 
