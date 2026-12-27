@@ -27,7 +27,7 @@ export default function DriversPage() {
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
-  const saveInFlightRef = useRef(false), createRequestRef = useRef(null), statusInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false), createRequestRef = useRef(null), statusInFlightRef = useRef(false), inviteInFlightRef = useRef(false), recoveryInFlightRef = useRef(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
@@ -38,7 +38,7 @@ export default function DriversPage() {
       if (nextUserId && authUserIdRef.current && nextUserId !== authUserIdRef.current) {
         authGenerationRef.current += 1;
         setSession(null); setFleet(null); setDrivers([]);
-        setEditing(null); setShowForm(false); setForm(emptyForm); saveInFlightRef.current=false; createRequestRef.current=null; statusInFlightRef.current=false; setMessage("");
+        setEditing(null); setShowForm(false); setForm(emptyForm); saveInFlightRef.current=false; createRequestRef.current=null; statusInFlightRef.current=false;inviteInFlightRef.current=false;recoveryInFlightRef.current=false; setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
         return;
@@ -159,15 +159,15 @@ export default function DriversPage() {
     const isCurrentSession = () => generation === authGenerationRef.current
       && Boolean(requestingUserId) && requestingUserId === authUserIdRef.current
       && requestingUserId === session?.user?.id;
-    if (!isCurrentSession()) return;
+    if (!isCurrentSession() || busy || statusInFlightRef.current) return;
     if (!canManageDrivers) { setMessage("אין לך הרשאה לניהול נהגים."); return; }
     if (!fleet || !driver?.id) return;
     const nextStatus = driver.status === "active" ? "off_duty" : "active";
-    setBusy(true); setMessage("");
+    statusInFlightRef.current=true;setBusy(true); setMessage("");
     try {
       if (nextStatus === "off_duty") {
-        const { data: reservedTrips, error: tripError } = await supabase.from("trips")
-          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1);
+        const { data: reservedTrips, error: tripError } = await withTimeout(supabase.from("trips")
+          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1),10000,"בדיקת נסיעות משויכות ארכה יותר מדי.");
         if (!isCurrentSession()) return;
         if (tripError) { setMessage("לא ניתן לבדוק נסיעות מתוכננות או פעילות: " + tripError.message); return; }
         if (reservedTrips?.length) {
@@ -175,8 +175,8 @@ export default function DriversPage() {
           return;
         }
 
-        const { data: reservedTasks, error: taskError } = await supabase.from("tasks")
-          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id).in("status", ["assigned", "in_progress"]).limit(1);
+        const { data: reservedTasks, error: taskError } = await withTimeout(supabase.from("tasks")
+          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id).in("status", ["assigned", "in_progress"]).limit(1),10000,"בדיקת משימות משויכות ארכה יותר מדי.");
         if (!isCurrentSession()) return;
         if (taskError) { setMessage("לא ניתן לבדוק משימות משובצות: " + taskError.message); return; }
         if (reservedTasks?.length) {
@@ -184,8 +184,8 @@ export default function DriversPage() {
           return;
         }
 
-        const { data: reservedPlans, error: planError } = await supabase.from("daily_work_plans")
-          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1);
+        const { data: reservedPlans, error: planError } = await withTimeout(supabase.from("daily_work_plans")
+          .select("id").eq("fleet_id", fleet.id).eq("driver_id", driver.id).in("status", ["planned", "active"]).limit(1),10000,"בדיקת תוכניות עבודה משויכות ארכה יותר מדי.");
         if (!isCurrentSession()) return;
         if (planError) {
           setMessage("לא ניתן לבדוק תוכניות עבודה מתוכננות או פעילות: " + planError.message);
@@ -196,9 +196,9 @@ export default function DriversPage() {
           return;
         }
 
-        const { data: openShipments, error: shipmentError } = await supabase.from("shipments")
+        const { data: openShipments, error: shipmentError } = await withTimeout(supabase.from("shipments")
           .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id)
-          .in("status", ["planned", "assigned", "in_transit", "partially_delivered", "delivery_exception"]).limit(1);
+          .in("status", ["planned", "assigned", "in_transit", "partially_delivered", "delivery_exception"]).limit(1),10000,"בדיקת משלוחים פתוחים ארכה יותר מדי.");
         if (!isCurrentSession()) return;
         if (shipmentError) { setMessage("לא ניתן לבדוק משלוחים פתוחים: " + shipmentError.message); return; }
         if (openShipments?.length) {
@@ -207,15 +207,15 @@ export default function DriversPage() {
         }
       }
       if (!isCurrentSession()) return;
-      const { error } = await supabase.from("drivers").update({ status: nextStatus })
-        .eq("id", driver.id).eq("fleet_id", fleet.id);
+      const { error } = await withTimeout(supabase.from("drivers").update({ status: nextStatus })
+        .eq("id", driver.id).eq("fleet_id", fleet.id),15000,"עדכון סטטוס הנהג ארך יותר מדי.");
       if (!isCurrentSession()) return;
       if (error) { setMessage("לא הצלחנו לעדכן את סטטוס הנהג: " + error.message); return; }
       await loadDrivers(fleet.id, generation);
       if (isCurrentSession()) setMessage(nextStatus === "active" ? "הנהג סומן כפעיל." : "הנהג סומן כלא פעיל.");
     } catch (error) {
       if (isCurrentSession()) setMessage("עדכון סטטוס הנהג נכשל: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { if (isCurrentSession()) setBusy(false); }
+    } finally { statusInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverInvite(e) {
@@ -225,28 +225,28 @@ export default function DriversPage() {
     const isCurrentSession = () => generation === authGenerationRef.current
       && Boolean(requestingUserId) && requestingUserId === authUserIdRef.current
       && requestingUserId === session?.user?.id;
-    if (!isCurrentSession() || !canManageDrivers || !inviteTarget || !fleet) return;
+    if (!isCurrentSession() || !canManageDrivers || !inviteTarget || !fleet || busy || inviteInFlightRef.current) return;
     const normalizedEmail = inviteEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setMessage("יש להזין כתובת מייל תקינה.");
       return;
     }
-    setBusy(true); setMessage("");
+    inviteInFlightRef.current=true;setBusy(true); setMessage("");
     try {
-      const { data, error } = await supabase.functions.invoke("invite-driver", {
+      const { data, error } = await withTimeout(supabase.functions.invoke("invite-driver", {
         body: { driver_id: inviteTarget.id, email: normalizedEmail }
-      });
+      }),20000,"שליחת ההזמנה ארכה יותר מדי. בדוק את מצב הנהג לפני ניסיון נוסף.");
       if (!isCurrentSession()) return;
       if (error || data?.error) {
         setMessage("שליחת ההזמנה נכשלה: " + (data?.error || error?.message || "שגיאה לא ידועה"));
         return;
       }
       setInviteTarget(null); setInviteEmail("");
-      await loadDrivers(fleet.id, generation);
-      if (isCurrentSession()) setMessage("הזמנת ההתחברות נשלחה לכתובת " + normalizedEmail + ". הנהג יקבע סיסמה דרך הקישור במייל.");
+      try{await loadDrivers(fleet.id, generation);if (isCurrentSession()) setMessage("הזמנת ההתחברות נשלחה לכתובת " + normalizedEmail + ". הנהג יקבע סיסמה דרך הקישור במייל.");}
+      catch(refreshError){if(isCurrentSession())setMessage("ההזמנה נשלחה, אך רשימת הנהגים לא התרעננה. רענן את הרשימה.");}
     } catch (error) {
       if (isCurrentSession()) setMessage("שליחת ההזמנה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { if (isCurrentSession()) setBusy(false); }
+    } finally { inviteInFlightRef.current=false;if (isCurrentSession()) setBusy(false); }
   }
 
   async function sendDriverRecovery(e) {
@@ -256,17 +256,16 @@ export default function DriversPage() {
     const isCurrentSession = () => generation === authGenerationRef.current
       && Boolean(requestingUserId) && requestingUserId === authUserIdRef.current
       && requestingUserId === session?.user?.id;
-    if (!isCurrentSession() || !canManageDrivers || !recoveryTarget || !fleet) return;
+    if (!isCurrentSession() || !canManageDrivers || !recoveryTarget || !fleet || busy || recoveryInFlightRef.current) return;
     const normalizedEmail = recoveryEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setMessage("יש להזין כתובת מייל תקינה.");
       return;
     }
-    setBusy(true); setMessage("");
+    recoveryInFlightRef.current=true;setBusy(true); setMessage("");
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: "https://trucksafe-fleet-v1.vercel.app/?reset=1"
-      });
+      const redirectTo = typeof window!=="undefined" ? new URL("/?reset=1",window.location.origin).toString() : undefined;
+      const { error } = await withTimeout(supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo }),20000,"שליחת קישור איפוס הסיסמה ארכה יותר מדי.");
       if (!isCurrentSession()) return;
       if (error) {
         setMessage("לא הצלחנו לשלוח קישור התחברות מחדש: " + error.message);
