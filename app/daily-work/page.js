@@ -76,11 +76,11 @@ export default function DailyWorkPage() {
     const requestGeneration=++loadRequestGenerationRef.current;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
     const { data, error } = await withTimeout(resolveFleetWorkspace(supabase, user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
       else notify("לא הצלחנו לאמת את סביבת העבודה: " + error.message, "error");
-      return;
+      return false;
     }
     const current = data.fleet;
     setFleet(current);
@@ -101,10 +101,10 @@ export default function DailyWorkPage() {
     else setShipmentStops(shipmentStopResult.data || []);
     if (assignmentResult.error) notify("שגיאה בטעינת שיוכי המשלוחים לנסיעות: " + assignmentResult.error.message, "error");
     else setRunStopAssignments(assignmentResult.data || []);
-    if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); setTripsByPlan({}); return; }
+    if (p.error) { notify("שגיאה בטעינת תוכניות העבודה: " + p.error.message, "error"); setPlans([]); setStopsByPlan({}); setTripsByPlan({}); return false; }
     const rows = p.data || [];
     setPlans(rows);
-    if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return; }
+    if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return true; }
     const [stopResult, tripResult] = await withTimeout(Promise.all([
       supabase.from("daily_work_stops")
         .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at,skipped_by")
@@ -126,6 +126,7 @@ export default function DailyWorkPage() {
       for (const trip of tripResult.data || []) (groupedTrips[trip.daily_work_plan_id] ||= []).push(trip);
       setTripsByPlan(groupedTrips);
     }
+    return !d.error&&!v.error&&!shipmentResult.error&&!shipmentStopResult.error&&!assignmentResult.error&&!stopResult.error&&!tripResult.error;
   }, [router]);
 
   useEffect(() => {
