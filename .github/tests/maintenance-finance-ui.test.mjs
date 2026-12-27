@@ -39,3 +39,28 @@ test("maintenance refreshes invalidate older in-flight reads and account changes
  assert.match(page,/authGeneration===authGenerationRef\.current&&requestGeneration===loadRequestGenerationRef\.current/);
  assert.match(page,/loadRequestGenerationRef\.current\+=1/);
 });
+
+test("maintenance auth and data loads are bounded",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/function withTimeout\(promise,ms,message\)/);
+ assert.match(page,/supabase\.auth\.getSession\(\),10000/);
+ assert.match(page,/resolveFleetWorkspace\(supabase,data\.session\.user\.id\),12000/);
+ assert.match(page,/טעינת נתוני התחזוקה ארכה יותר מדי/);
+});
+test("maintenance record creation uses a stable UUID and verifies ambiguous insert outcomes",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/createRequestRef=useRef\(null\)/);
+ assert.match(page,/createRequestRef\.current=\{payload:requestPayload,id:globalThis\.crypto\.randomUUID\(\)\}/);
+ assert.match(page,/insert\(\{\.\.\.payload,id:createRequestRef\.current\.id\}\)/);
+ assert.match(page,/אימות שמירת הטיפול ארך יותר מדי/);
+ assert.match(page,/לא ניתן לוודא אם רישום התחזוקה נשמר/);
+ assert.match(page,/saveInFlightRef\.current=false/);
+});
+test("a maintenance record remains saved when its separate financial RPC fails or times out",async()=>{
+ const page=await read("app/maintenance/page.js");
+ assert.match(page,/רישום הטיפול נשמר, אך הנתון הכספי עדיין לא אומת/);
+ assert.match(page,/key:globalThis\.crypto\.randomUUID\(\)/);
+ assert.match(page,/p_idempotency_key:pending\.key/);
+ assert.match(page,/אל תיצור טיפול נוסף/);
+ assert.match(page,/return true;/);
+});
