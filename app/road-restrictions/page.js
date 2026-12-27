@@ -34,7 +34,7 @@ export default function RoadRestrictionsPage() {
   const authUserIdRef = useRef(null);
   const loadGenerationRef=useRef(0);
   const restrictionCreateRequestRef=useRef(null);
-  const restrictionSaveInFlightRef=useRef(false);
+  const restrictionSaveInFlightRef=useRef(null);
 
   async function load(id, authGeneration = authGenerationRef.current) {
     const requestGeneration=++loadGenerationRef.current;
@@ -50,7 +50,7 @@ export default function RoadRestrictionsPage() {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
     let alive = true;
     const clearPrivateState = () => {
-      authGenerationRef.current += 1;loadGenerationRef.current+=1;restrictionCreateRequestRef.current=null;restrictionSaveInFlightRef.current=false;
+      authGenerationRef.current += 1;loadGenerationRef.current+=1;restrictionCreateRequestRef.current=null;restrictionSaveInFlightRef.current=null;
       setSession(null); setFleet(null); setRows([]); setForm(blank); setShowForm(false);
       setReviewNotes({}); setReviewBusy(null); setBusy(false); setMessage("");
     };
@@ -128,7 +128,7 @@ export default function RoadRestrictionsPage() {
     if (form.expires_at && Number.isNaN(Date.parse(form.expires_at))) {
       setMessage("תאריך התפוגה אינו תקין."); return;
     }
-    restrictionSaveInFlightRef.current=true;setBusy(true);setMessage("");
+    const restrictionLockToken={};restrictionSaveInFlightRef.current=restrictionLockToken;setBusy(true);setMessage("");
     let requestStarted=false,preserveLock=false;
     try {
       const numeric = value => value === "" ? null : Number(value);
@@ -212,7 +212,7 @@ export default function RoadRestrictionsPage() {
     }catch(error){
       if(isCurrent()){preserveLock=requestStarted;setMessage("שמירת מגבלת הדרך לא קיבלה אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; רענן לפני ניסיון חוזר.");}
     }finally{
-      if(!preserveLock)restrictionSaveInFlightRef.current=false;
+      if(!preserveLock&&restrictionSaveInFlightRef.current===restrictionLockToken)restrictionSaveInFlightRef.current=null;
       if(isCurrent())setBusy(false);
     }
   }
