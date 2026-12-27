@@ -1,0 +1,202 @@
+name: TruckSafe multi-task daily route local database validation
+
+on:
+  push:
+    branches:
+      - feature/multi-task-daily-route-2026-12-27
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-multi-task-route-local-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  local-database-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+    steps:
+      - name: Check out candidate branch
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify schema source is dedicated Test only
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ.get("SUPABASE_TEST_DB_URL", "").strip()
+          if not raw:
+              raise SystemExit("Missing SUPABASE_TEST_DB_URL repository secret.")
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL connection URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing schema export: source is not the dedicated TruckSafe Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing schema export: Production project detected.")
+          print("Confirmed schema-only source: dedicated Test project.")
+          PY
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.3.0
+
+      - name: Start disposable local Supabase without replaying migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup_dir="$(mktemp -d)"
+          mv supabase/migrations "$backup_dir/migrations"
+          mkdir -p supabase/migrations
+          restore_migrations() {
+            rm -rf supabase/migrations
+            mv "$backup_dir/migrations" supabase/migrations
+          }
+          trap restore_migrations EXIT
+          supabase start
+          restore_migrations
+          trap - EXIT
+
+      - name: Export schema-only snapshot from Test and restore locally
+        shell: bash
+        run: |
+          set +x
+          supabase db dump --db-url "$SUPABASE_TEST_DB_URL" --schema public,private --file /tmp/trucksafe-test-schema.sql
+          python3 - <<'PY'
+          import pathlib
+          path = pathlib.Path("/tmp/trucksafe-test-schema.sql")
+          sql = path.read_text()
+          if len(sql) < 1000 or "road_restrictions" not in sql or "CREATE TABLE" not in sql:
+              raise SystemExit("Schema-only export is incomplete.")
+          if any(line.lstrip().upper().startswith("COPY ") and " FROM STDIN" in line.upper() for line in sql.splitlines()):
+              raise SystemExit("Refusing restore: schema dump unexpectedly contains table data.")
+          lines = [
+              line for line in sql.splitlines()
+              if line.strip() not in ("CREATE SCHEMA public;", 'CREATE SCHEMA "public";')
+              and not line.strip().startswith(("ALTER SCHEMA public OWNER TO ", 'ALTER SCHEMA "public" OWNER TO '))
+          ]
+          path.write_text("\n".join(lines) + "\n")
+          PY
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
+
+      - name: Apply candidate prerequisite migrations and multi-task route migration locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          for migration in \
+            supabase/migrations/20261227101551_fix_driver_vehicle_task_assignment_guard.sql \
+            supabase/migrations/20261227101558_add_task_type_to_tasks.sql \
+            supabase/migrations/20261227101606_link_task_shipments_and_guard_trip_completion.sql \
+            supabase/migrations/20261227130000_add_multi_task_daily_route.sql
+          do
+            test -s "$migration"
+            echo "Applying locally: $(basename "$migration")"
+            docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration"
+          done
+
+      - name: Verify route schema, constraints, RLS and guarded RPC definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            route_table regclass;
+            rls_enabled boolean;
+            policy_count integer;
+            attach_rpc regprocedure;
+            start_rpc regprocedure;
+            finish_rpc regprocedure;
+            finish_definition text;
+            constraint_count integer;
+          BEGIN
+            route_table := to_regclass('public.daily_work_plan_tasks');
+            IF route_table IS NULL THEN RAISE EXCEPTION 'daily_work_plan_tasks relation is missing'; END IF;
+            SELECT relrowsecurity INTO rls_enabled FROM pg_class WHERE oid=route_table;
+            IF NOT coalesce(rls_enabled,false) THEN RAISE EXCEPTION 'RLS is not enabled on daily_work_plan_tasks'; END IF;
+            SELECT count(*) INTO policy_count FROM pg_policies
+              WHERE schemaname='public' AND tablename='daily_work_plan_tasks' AND cmd='SELECT';
+            IF policy_count <> 1 THEN RAISE EXCEPTION 'Expected one scoped SELECT policy, found %',policy_count; END IF;
+            SELECT count(*) INTO constraint_count FROM pg_constraint
+              WHERE conrelid=route_table AND contype='f';
+            IF constraint_count < 2 THEN RAISE EXCEPTION 'Expected fleet-scoped plan and task foreign keys'; END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=route_table
+              AND conname='daily_work_plan_tasks_unique_task') THEN
+              RAISE EXCEPTION 'Unique fleet/plan/task constraint is missing';
+            END IF;
+            attach_rpc := to_regprocedure('public.attach_daily_work_plan_tasks(uuid,uuid,uuid[])');
+            start_rpc := to_regprocedure('public.start_daily_work_plan_trip(uuid,uuid,jsonb)');
+            finish_rpc := to_regprocedure('public.finish_trip(uuid,uuid)');
+            IF attach_rpc IS NULL OR start_rpc IS NULL OR finish_rpc IS NULL THEN
+              RAISE EXCEPTION 'One or more route lifecycle RPCs are missing';
+            END IF;
+            SELECT pg_get_functiondef(finish_rpc) INTO finish_definition;
+            IF position('daily_work_plan_tasks' in finish_definition)=0
+               OR position('delivery_proofs' in finish_definition)=0
+               OR position('delivery_notes' in finish_definition)=0 THEN
+              RAISE EXCEPTION 'finish_trip does not validate all route task delivery evidence';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger t
+              JOIN pg_class c ON c.oid=t.tgrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace
+              JOIN pg_proc p ON p.oid=t.tgfoid
+              WHERE n.nspname='public' AND c.relname='daily_work_plans'
+                AND NOT t.tgisinternal AND p.proname='reject_daily_plan_if_other_work_active'
+            ) THEN
+              RAISE EXCEPTION 'Daily plan activation guard trigger is missing';
+            END IF;
+          END $$;
+          SELECT 'route_task_table=' || to_regclass('public.daily_work_plan_tasks');
+          SELECT 'route_task_rls=' || relrowsecurity FROM pg_class WHERE oid='public.daily_work_plan_tasks'::regclass;
+          SELECT 'route_lifecycle_rpc=verified';
+          SQL
+
+      - name: Run cargo and multi-task route contract tests
+        run: npm run test:cargo
+
+      - name: Run full application and safety test suite
+        run: npm run test:ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build Next.js application
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-placeholder-anon-key"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+        run: npx next build
+
+      - name: Stop and destroy disposable local Supabase
+        if: always()
+        run: supabase stop --no-backup
