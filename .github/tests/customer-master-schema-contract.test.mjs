@@ -94,3 +94,13 @@ test("legacy non-idempotent customer creation RPCs are not directly executable b
   assert.match(revoke,/revoke all on function public\.create_customer\(uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
   assert.match(revoke,/revoke all on function public\.create_customer_site\(uuid,uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
 });
+
+test("idempotent customer and site replays revalidate active fleet-manager authorization",()=>{
+ const customerFn=writeIdempotency.slice(writeIdempotency.indexOf("create or replace function public.create_customer_idempotent"),writeIdempotency.indexOf("create or replace function public.create_customer_site_idempotent"));
+ const siteFn=writeIdempotency.slice(writeIdempotency.indexOf("create or replace function public.create_customer_site_idempotent"));
+ for(const fn of [customerFn,siteFn]){
+  assert.match(fn,/v_actor is null or p_request_id is null/);
+  assert.match(fn,/not private\.has_fleet_role\(p_fleet_id,array\['owner','fleet_manager','dispatcher'\]::text\[\]\)/);
+  assert.ok(fn.indexOf("has_fleet_role")<fn.indexOf("from private.customer_write_idempotency"));
+ }
+});
