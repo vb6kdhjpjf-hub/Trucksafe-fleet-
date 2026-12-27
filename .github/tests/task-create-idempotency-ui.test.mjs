@@ -23,3 +23,12 @@ test("task create retry state is cleared only after a confirmed save or tenant r
   assert.match(page,/שמירת המשימה ארכה יותר מדי/);
   assert.match(page,/המשימה נשמרה, אך הרשימה לא התרעננה/);
 });
+
+test("task workspace reads are bounded and newer requests invalidate older ones",()=>{
+  assert.match(page,/loadRequestGenerationRef=useRef\(0\)/);
+  assert.match(page,/requestGeneration=\+\+loadRequestGenerationRef\.current/);
+  assert.match(page,/authGeneration===authGenerationRef\.current&&requestGeneration===loadRequestGenerationRef\.current/);
+  assert.match(page,/טעינת סביבת הצי ארכה יותר מדי/);
+  assert.match(page,/טעינת נתוני המשימות והצי ארכה יותר מדי/);
+  assert.match(page,/טעינת בדיקות הרכב ארכה יותר מדי/);
+});
