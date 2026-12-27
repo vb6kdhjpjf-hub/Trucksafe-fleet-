@@ -6,7 +6,7 @@ const page=readFileSync(new URL("../../app/tasks/page.js",import.meta.url),"utf8
 
 test("task creation reuses a stable session request ID after an ambiguous network retry",()=>{
   assert.match(page,/taskCreateRequestRef=useRef\(null\)/);
-  assert.match(page,/taskSaveInFlightRef=useRef\(false\)/);
+  assert.match(page,/taskSaveInFlightRef=useRef\(null\)/);
   assert.match(page,/trucksafe:task-create:/);
   assert.match(page,/window\.sessionStorage\.getItem\(storageKey\)/);
   assert.match(page,/window\.sessionStorage\.setItem\(storageKey/);
@@ -19,7 +19,7 @@ test("task creation reuses a stable session request ID after an ambiguous networ
 test("task create retry state is cleared only after a confirmed save or tenant reset",()=>{
   assert.match(page,/window\.sessionStorage\.removeItem\(storageKey\)/);
   assert.match(page,/taskCreateRequestRef\.current=null/);
-  assert.match(page,/taskSaveInFlightRef\.current=false/);
+  assert.match(page,/taskSaveInFlightRef\.current=null/);
   assert.match(page,/שמירת המשימה ארכה יותר מדי/);
   assert.match(page,/המשימה נשמרה, אך הרשימה לא התרעננה/);
 });
@@ -48,4 +48,9 @@ test("task create ambiguity holds the in-flight lock and checks old attempts bef
   assert.match(page,/ageMs<30000/);
   assert.match(page,/בדיקת המשימה הקודמת ארכה יותר מדי/);
   assert.match(page,/המשימה הקודמת כבר נשמרה/);
+});
+
+test("task save lock cannot be released by a stale request from another account",()=>{
+ assert.match(page,/const taskSaveLockToken=\{\};taskSaveInFlightRef\.current=taskSaveLockToken/);
+ assert.match(page,/if\(!preserveLock&&taskSaveInFlightRef\.current===taskSaveLockToken\)taskSaveInFlightRef\.current=null/);
 });
