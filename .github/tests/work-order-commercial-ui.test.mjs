@@ -61,3 +61,11 @@ test("work orders are discoverable from the main commercial workspace navigation
   assert.match(customers,/href="\/work-orders"/);
   assert.match(shipments,/href="\/work-orders"/);
 });
+
+test("work-order reads and mutations are guarded against stale tenant state",()=>{
+  assert.match(page,/authGenerationRef=useRef\(0\)/);
+  assert.match(page,/loadGenerationRef=useRef\(0\)/);
+  assert.match(page,/captureAuthContext/);
+  assert.match(page,/clearPrivateState/);
+  assert.match(page,/if\(!authContext\.isCurrent\(\)\)return/);
+});
