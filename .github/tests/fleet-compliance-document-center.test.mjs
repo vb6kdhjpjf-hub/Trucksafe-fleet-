@@ -319,3 +319,17 @@ test("a stale compliance upload cannot release a newer account's in-flight lock"
  assert.match(docs,/const uploadLockToken=\{\};uploadInFlightRef\.current=uploadLockToken/);
  assert.match(docs,/if\(uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
+
+test("document review and archive actions serialize requests without retaining locks after validation or cancellation",()=>{
+ const reviewStart=docs.indexOf("async function reviewDocument(doc,status)");
+ const archiveStart=docs.indexOf("async function archiveDocument(doc)",reviewStart);
+ const end=docs.indexOf("if(loading)",archiveStart);
+ const review=docs.slice(reviewStart,archiveStart);
+ const archive=docs.slice(archiveStart,end);
+ assert.match(review,/busy\|\|documentActionInFlightRef\.current/);
+ assert.ok(review.indexOf("const actionLockToken={}")>review.indexOf('if(status==="rejected"&&note.length<5)'));
+ assert.match(review,/finally\{if\(documentActionInFlightRef\.current===actionLockToken\)documentActionInFlightRef\.current=null/);
+ assert.match(archive,/if\(!window\.confirm/);
+ assert.match(archive,/documentActionInFlightRef\.current===actionLockToken\)documentActionInFlightRef\.current=null/);
+ assert.match(archive,/finally\{if\(documentActionInFlightRef\.current===actionLockToken\)documentActionInFlightRef\.current=null/);
+});
