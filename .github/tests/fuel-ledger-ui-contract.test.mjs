@@ -70,3 +70,11 @@ test("fuel ledger exposes the full history through bounded 250-row pagination",a
  assert.match(s,/טען 250 תדלוקים נוספים/);
  assert.match(s,/limit\(500\)/);
 });
+
+test("fuel pagination pins a created-at snapshot so new rows cannot shift later pages",async()=>{
+ const s=await readFile(new URL("../../app/fuel/page.js",import.meta.url),"utf8");
+ assert.match(s,/snapshotAt=new Date\(\)\.toISOString\(\)/);
+ assert.match(s,/\.lte\("created_at",snapshotAt\)/);
+ assert.match(s,/fuelSnapshotAtRef\.current=snapshotAt/);
+ assert.match(s,/\.lte\("created_at",fuelSnapshotAtRef\.current\)/);
+});
