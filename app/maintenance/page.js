@@ -97,14 +97,24 @@ export default function MaintenancePage() {
       }
       const createdRecord=created||{id:createRequestRef.current.id};
       createRequestRef.current=null;
+      setForm(blank);setShowForm(false);
       if(form.cost_kind!=="none"){
         const pending={recordId:createdRecord.id,kind:form.cost_kind,amount:Number(form.financial_amount),basis:form.cost_kind==="planned_service"?Number(form.basis_odometer_km):null,target:form.cost_kind==="planned_service"?Number(form.target_odometer_km):null,key:globalThis.crypto.randomUUID()};
         setFinanceRetry(pending);
-        const {error:financialError}=await withTimeout(supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:pending.recordId,p_cost_kind:pending.kind,p_amount:pending.amount,p_basis_odometer_km:pending.basis,p_target_odometer_km:pending.target,p_idempotency_key:pending.key}),15000,"שמירת הנתון הכספי ארכה יותר מדי.");
-        if(financialError){await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("רישום הטיפול נשמר, אך הנתון הכספי לא נשמר. אפשר לנסות שוב בלי ליצור רישום טיפול כפול.");return;}
+        let financialError=null;
+        try{
+          const result=await withTimeout(supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:pending.recordId,p_cost_kind:pending.kind,p_amount:pending.amount,p_basis_odometer_km:pending.basis,p_target_odometer_km:pending.target,p_idempotency_key:pending.key}),15000,"שמירת הנתון הכספי ארכה יותר מדי.");
+          financialError=result.error;
+        }catch(error){financialError=error;}
+        if(financialError){
+          await load(fleet.id,authGenerationRef.current,canManageMaintenance);
+          setMessage("רישום הטיפול נשמר, אך הנתון הכספי עדיין לא אומת. השתמש בכפתור ניסיון חוזר לנתון הכספי; אל תיצור טיפול נוסף.");
+          return;
+        }
         setFinanceRetry(null);
       }
-      setForm(blank);setShowForm(false);const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"רישום התחזוקה נשמר בהצלחה.":"רישום התחזוקה נשמר, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
+      const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);
+      setMessage(refreshed?"רישום התחזוקה נשמר בהצלחה.":"רישום התחזוקה נשמר, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
     }catch(error){setMessage("שמירת רישום התחזוקה נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
     finally{saveInFlightRef.current=false;setBusy(false);}
   }
@@ -114,7 +124,7 @@ export default function MaintenancePage() {
     try{
       const {error}=await withTimeout(supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:financeRetry.recordId,p_cost_kind:financeRetry.kind,p_amount:financeRetry.amount,p_basis_odometer_km:financeRetry.basis,p_target_odometer_km:financeRetry.target,p_idempotency_key:financeRetry.key}),15000,"שמירת הנתון הכספי ארכה יותר מדי.");
       if(error)throw error;
-      setFinanceRetry(null);setForm(blank);setShowForm(false);await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הנתון הכספי נשמר בהצלחה.");
+      setFinanceRetry(null);setForm(blank);setShowForm(false);const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"הנתון הכספי נשמר בהצלחה.":"הנתון הכספי נשמר, אך הרשימה לא התרעננה. רענן את המסך.");
     }catch(error){setMessage("שמירת הנתון הכספי עדיין נכשלה: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
   }
@@ -126,7 +136,7 @@ export default function MaintenancePage() {
     try{
       const {error}=await withTimeout(supabase.rpc("void_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_financial_id:financial.id,p_reason:reason}),15000,"ביטול הנתון הכספי ארך יותר מדי.");
       if(error)throw error;
-      setFinancialVoidId("");setFinancialVoidReason("");await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הנתון הכספי בוטל ונשמר ביומן הביקורת.");
+      setFinancialVoidId("");setFinancialVoidReason("");const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"הנתון הכספי בוטל ונשמר ביומן הביקורת.":"הנתון הכספי בוטל, אך הרשימה לא התרעננה. רענן את המסך.");
     }catch(error){setMessage("ביטול הנתון הכספי נכשל: "+(error?.message||"שגיאה"));}
     finally{setBusy(false);}
   }
@@ -138,7 +148,7 @@ export default function MaintenancePage() {
       const values=compliance[vehicle.id]||{};
       const {error}=await withTimeout(supabase.from("vehicles").update({test_due_at:values.test_due_at||null,insurance_due_at:values.insurance_due_at||null,registration_due_at:values.registration_due_at||null}).eq("id",vehicle.id).eq("fleet_id",fleet.id),15000,"שמירת תאריכי הרכב ארכה יותר מדי.");
       if(error){setMessage("לא הצלחנו לשמור את תאריכי הרכב: "+error.message);return;}
-      await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("תאריכי הרכב נשמרו.");
+      const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"תאריכי הרכב נשמרו.":"תאריכי הרכב נשמרו, אך הרשימה לא התרעננה.");
     }catch(error){setMessage("שמירת תאריכי הרכב נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
     finally{setBusy(false);}
   }
@@ -157,7 +167,7 @@ export default function MaintenancePage() {
     try{
       const {error}=await withTimeout(supabase.from("maintenance_records").update({status:"completed",completed_at:getIsraelCalendarDate()}).eq("id",record.id).eq("fleet_id",fleet.id),15000,"עדכון הטיפול ארך יותר מדי.");
       if(error){setMessage("לא הצלחנו לעדכן: "+error.message);return;}
-      await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הטיפול סומן כהושלם.");
+      const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"הטיפול סומן כהושלם.":"הטיפול סומן כהושלם, אך הרשימה לא התרעננה.");
     }catch(error){setMessage("עדכון הטיפול נכשל: "+(error?.message||"שגיאה לא ידועה"));}
     finally{setBusy(false);}
   }
@@ -168,7 +178,7 @@ export default function MaintenancePage() {
     try{
       const {error}=await withTimeout(supabase.from("maintenance_records").update({status:"in_progress"}).eq("id",record.id).eq("fleet_id",fleet.id),15000,"עדכון הטיפול ארך יותר מדי.");
       if(error){setMessage("לא הצלחנו לעדכן: "+error.message);return;}
-      await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage("הטיפול סומן כבתהליך.");
+      const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);setMessage(refreshed?"הטיפול סומן כבתהליך.":"הטיפול עודכן, אך הרשימה לא התרעננה.");
     }catch(error){setMessage("עדכון הטיפול נכשל: "+(error?.message||"שגיאה לא ידועה"));}
     finally{setBusy(false);}
   }
