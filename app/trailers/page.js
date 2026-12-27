@@ -6,6 +6,10 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { Truck, ArrowRight, Plus, Pencil, RefreshCw } from "lucide-react";
 
+function withTimeout(promise,ms,message){
+ return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))]);
+}
+
 const blank={registration_number:"",make:"",model:"",year:"",trailer_type:"general",assigned_vehicle_id:"",gross_weight_kg:"",tare_weight_kg:"",length_cm:"",width_cm:"",height_cm:"",axle_count:"",test_due_at:"",insurance_due_at:"",registration_due_at:"",status:"available",notes:""};
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const fields=[
@@ -19,7 +23,7 @@ export default function TrailersPage(){
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [fleet,setFleet]=useState(null),[trailers,setTrailers]=useState([]),[vehicles,setVehicles]=useState([]);
  const [form,setForm]=useState(blank),[editing,setEditing]=useState(null),[showForm,setShowForm]=useState(false),[message,setMessage]=useState("");
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0),saveInFlightRef=useRef(false);
  const canManage=["owner","fleet_manager"].includes(fleet?.role);
  async function load(id,authGeneration=authGenerationRef.current){
   const requestGeneration=++loadGenerationRef.current;
@@ -36,7 +40,7 @@ export default function TrailersPage(){
   if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
   let alive=true;
   const clearPrivateState=()=>{
-   authGenerationRef.current+=1;loadGenerationRef.current+=1;
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;saveInFlightRef.current=false;
    setFleet(null);setTrailers([]);setVehicles([]);setForm(blank);setEditing(null);setShowForm(false);setBusy(false);setMessage("");
   };
   const initialAuthGeneration=authGenerationRef.current;
@@ -64,7 +68,7 @@ export default function TrailersPage(){
  function startAdd(){setEditing(null);setForm(blank);setShowForm(true);setMessage("");}
  function startEdit(item){setEditing(item);setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,item[k]==null?"":String(item[k])] )));setShowForm(true);setMessage("");}
  async function save(e){
-  e.preventDefault();if(!fleet||!canManage||busy)return;
+  e.preventDefault();if(!fleet||!canManage||busy||saveInFlightRef.current)return;
   const authGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
   if(!form.registration_number.trim()){setMessage("יש להזין מספר רישוי לנגרר.");return;}
@@ -86,17 +90,22 @@ export default function TrailersPage(){
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
    status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
   };
-  setBusy(true);setMessage("");
+  saveInFlightRef.current=true;setBusy(true);setMessage("");
   try{
    const result=editing
     ?await supabase.from("trailers").update(payload).eq("id",editing.id).eq("fleet_id",fleet.id)
     :await supabase.from("trailers").insert({...payload,fleet_id:fleet.id});
    if(result.error)throw result.error;
    if(!isCurrent())return;
-   setShowForm(false);setEditing(null);setForm(blank);await load(fleet.id,authGeneration);
-   if(isCurrent())setMessage(editing?"פרטי הנגרר עודכנו.":"הנגרר נוסף לצי.");
+   setShowForm(false);setEditing(null);setForm(blank);
+   try{
+    await load(fleet.id,authGeneration);
+    if(isCurrent())setMessage(editing?"פרטי הנגרר עודכנו.":"הנגרר נוסף לצי.");
+   }catch(refreshError){
+    if(isCurrent())setMessage("הנגרר נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
+   }
   }catch(error){if(isCurrent())setMessage("שמירת הנגרר נכשלה: "+(error?.message||"שגיאה"));}
-  finally{if(isCurrent())setBusy(false);}
+  finally{saveInFlightRef.current=false;if(isCurrent())setBusy(false);}
  }
  const vehicleName=id=>{const v=vehicles.find(x=>x.id===id);return v?[v.registration_number,v.make,v.model].filter(Boolean).join(" · "):"לא משויך";};
  const date=value=>value?new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(value+"T12:00:00.000Z")):"לא הוזן";
@@ -110,7 +119,7 @@ export default function TrailersPage(){
     <h3>{editing?"עריכת נגרר":"הוספת נגרר לצי"}</h3>
     <form className="driver-form" onSubmit={save}>
      <div className="driver-form-grid">
-      {fields.map(([key,label])=><label key={key}>{label}<input type={key.endsWith("_at")?"date":"text"} inputMode={["year","axle_count"].includes(key)?"numeric":["gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm"].includes(key)?"decimal":"text"} value={form[key]} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>)}
+      {fields.map(([key,label])=><label key={key}>{label}<input type={key.endsWith("_at")?"date":"text"} inputMode={["year","axle_count"].includes(key)?"numeric":["gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm"].includes(key)?"decimal":"text"} value={form[key]} maxLength={key==="registration_number"?32:undefined} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>)}
       <label>סוג נגרר<select value={form.trailer_type} onChange={e=>setForm(p=>({...p,trailer_type:e.target.value}))}><option value="general">כללי</option><option value="flatbed">משטח</option><option value="refrigerated">קירור</option><option value="low_loader">מוביל נמוך</option><option value="tanker">מכלית</option><option value="container">מכולה</option><option value="other">אחר</option></select></label>
       <label>רכב גורר משויך<select value={form.assigned_vehicle_id} onChange={e=>setForm(p=>({...p,assigned_vehicle_id:e.target.value}))}><option value="">ללא שיוך קבוע</option>{vehicles.map(v=><option key={v.id} value={v.id}>{[v.registration_number,v.make,v.model].filter(Boolean).join(" · ")}</option>)}</select></label>
       <label>סטטוס<select value={form.status} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="available">זמין</option><option value="assigned">משויך</option><option value="in_use">בשימוש</option><option value="maintenance">בתחזוקה</option><option value="inactive">לא פעיל</option></select></label>
