@@ -12,7 +12,7 @@ test("trailer form validates registration, weights and nonnegative dimensions",(
  assert.match(source,/Number\(form\[key\]\)<=0/);
 });
 test("trailer updates are fleet scoped and status changes are explicit",()=>{
- assert.match(source,/\.eq\("id",editing\.id\)\.eq\("fleet_id",fleet\.id\)/);
+ assert.match(source,/\.eq\("id",trailerId\)\.eq\("fleet_id",fleet\.id\)/);
  assert.match(source,/value="inactive"/);
  assert.match(source,/לא פעיל/);
 });
@@ -31,4 +31,14 @@ test("trailer page bounds session workspace and list loading on slow mobile netw
  assert.match(source,/טעינת הנגררים ארכה יותר מדי/);
  assert.match(source,/בדיקת ההתחברות ארכה יותר מדי/);
  assert.match(source,/טעינת סביבת החברה ארכה יותר מדי/);
+});
+
+test("trailer create and update writes use stable IDs and verify ambiguous commit outcomes",()=>{
+ assert.match(source,/const trailerId=editing\?\.id\|\|globalThis\.crypto\.randomUUID\(\)/);
+ assert.match(source,/\.insert\(\{\.\.\.payload,id:trailerId,fleet_id:fleet\.id\}\)\.select\("id"\)\.single\(\)/);
+ assert.match(source,/\.update\(payload\).*\.select\("id"\)\.maybeSingle\(\)/);
+ assert.match(source,/select\("id,updated_at,registration_number"\)/);
+ assert.match(source,/Date\.parse\(existing\.updated_at\)===Date\.parse\(payload\.updated_at\)/);
+ assert.match(source,/לא ניתן לוודא אם הנגרר נשמר/);
+ assert.match(source,/saveInFlightRef\.current\)return/);
 });
