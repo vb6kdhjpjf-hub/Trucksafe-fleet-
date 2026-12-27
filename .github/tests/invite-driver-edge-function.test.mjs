@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source=readFileSync(new URL("../../supabase/functions/invite-driver/index.ts",import.meta.url),"utf8");
-const migration=readFileSync(new URL("../../supabase/migrations/20261227140000_driver_invitation_rate_limits_and_audit.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../supabase/migrations/20261227150000_driver_invitation_rate_limits_and_audit.sql",import.meta.url),"utf8");
 
 test("driver invitation requires a bounded JSON request and bounded bearer token",()=>{
  assert.match(source,/token\.length > 8192/);
@@ -54,4 +54,20 @@ test("driver invitations use durable actor/email quotas and append-only privacy-
  assert.match(migration,/revoke all on function public\.consume_driver_invitation_quota/);
  assert.match(migration,/grant execute on function public\.consume_driver_invitation_quota\(uuid,uuid,text\) to service_role/);
  assert.doesNotMatch(migration,/grant .*driver_invitation_audit to authenticated/i);
+});
+
+test("driver invitation CORS is restricted to TruckSafe app origins",()=>{
+ assert.doesNotMatch(source,/Access-Control-Allow-Origin": "\*"/);
+ assert.match(source,/trucksafe-fleet-v1\.vercel\.app/);
+ assert.match(source,/trucksafe-fleet-v1-\[a-z0-9-\]\+\\\.vercel\\\.app/);
+ assert.match(source,/Origin not allowed/);
+ assert.match(source,/Vary": "Origin"/);
+});
+
+test("driver invitation quota migration is complete, syntactically balanced and uniquely versioned",()=>{
+ assert.match(migration,/p_email_hash !~ '\^\[0-9a-f\]\{64\}\$' then/);
+ assert.equal((migration.match(/\\bbegin;/g)||[]).length,1);
+ assert.equal((migration.match(/\\bcommit;/g)||[]).length,1);
+ assert.ok(migration.trimEnd().endsWith("commit;"));
+ assert.doesNotMatch(migration,/^ then$/m);
 });
