@@ -131,12 +131,12 @@ export default function DailyWorkPage() {
     setPlans(rows);
     if (!rows.length) { setStopsByPlan({}); setTripsByPlan({}); return true; }
     const [stopResult, tripResult] = await withTimeout(Promise.all([
-      supabase.from("daily_work_stops")
+      loadAllRows(()=>supabase.from("daily_work_stops")
         .select("id,fleet_id,plan_id,sequence_no,operation_kind,address,planned_quantity_kg,status,actual_quantity_kg,completed_at,skipped_reason,skipped_at,skipped_by")
-        .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no"),
-      supabase.from("trips")
+        .eq("fleet_id", current.id).in("plan_id", rows.map(row => row.id)).order("sequence_no").order("id"),{message:"טעינת תחנות קווי החלוקה נכשלה."}),
+      loadAllRows(()=>supabase.from("trips")
         .select("id,fleet_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at")
-        .eq("fleet_id", current.id).in("daily_work_plan_id", rows.map(row => row.id)).order("created_at", { ascending: false })
+        .eq("fleet_id", current.id).in("daily_work_plan_id", rows.map(row => row.id)).order("created_at", { ascending: false }).order("id"),{message:"טעינת נסיעות קווי החלוקה נכשלה."})
     ]),15000,"טעינת תחנות ונסיעות קווי החלוקה ארכה יותר מדי.");
     if (!isCurrent()) return;
     if (stopResult.error) notify("שגיאה בטעינת תחנות העבודה: " + stopResult.error.message, "error");
