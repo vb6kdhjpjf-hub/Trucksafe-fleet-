@@ -314,3 +314,8 @@ test("trailer creation keeps the same idempotency UUID across uncertain retries"
  assert.match(trailers,/שמירת הנגרח ארכה יותר מדי|שמירת הנגרר ארכה יותר מדי/);
  assert.match(trailers,/אימות שמירת הנגרר ארך יותר מדי/);
 });
+
+test("a stale compliance upload cannot release a newer account's in-flight lock",()=>{
+ assert.match(docs,/const uploadLockToken=\{\};uploadInFlightRef\.current=uploadLockToken/);
+ assert.match(docs,/if\(uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
+});
