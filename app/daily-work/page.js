@@ -656,6 +656,7 @@ export default function DailyWorkPage() {
                     const shipmentStop = shipmentStops.find(item => item.id === link.shipment_stop_id);
                     return <div className="daily-linked-shipment" key={link.id}>
                       <span>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנה {shipmentStop?.sequence_no || "—"}</span>
+                      {shipment && <a className="nav-link" href={"/shipments#shipment-" + shipment.id}>פתיחת המשלוח ותעודת המסירה</a>}
                       {canManage && ["planned","cancelled","completed"].includes(plan.status) && ["pending","skipped","delivery_exception"].includes(shipmentStop?.status) && <button type="button" className="secondary-btn" disabled={busy} onClick={() => detachShipmentStop(plan, link)}>הסרה מהקו</button>}
                     </div>;
                   })}
@@ -672,7 +673,7 @@ export default function DailyWorkPage() {
                     </select>
                   </label>
                   <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
-                  {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} המשלוחים בכתובת זו</button>}
+                  {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} תחנות המשלוח בכתובת זו</button>}
                   {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב, שתאריך האספקה תואם לתאריך הקו ושהכתובת תואמת.</small>}
                 </div>}
                 {plan.status === "active" && stop.status === "pending" && <div className="daily-measurement-form">
