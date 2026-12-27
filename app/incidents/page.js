@@ -267,22 +267,21 @@ export default function IncidentsPage() {
     const resolutionNote=(resolutionNotes[incident.id]||"").trim();
     if(resolutionNote.length<5){setMessage("יש לתעד את אופן הטיפול באירוע (לפחות 5 תווים).");return;}
     if(resolutionNote.length>1000){setMessage("תיעוד הטיפול מוגבל ל-1,000 תווים.");return;}
-    const actionAuthGeneration = authGenerationRef.current;
+    const actionAuthGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current;
+    const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     setBusy(true); setMessage("");
     try {
-      const {error} = await supabase.from("incidents").update({status:"resolved",resolution_notes:resolutionNote}).eq("id",incident.id).eq("fleet_id",fleet.id);
-      if (actionAuthGeneration !== authGenerationRef.current) return;
-      if (error) setMessage("לא הצלחנו לעדכן את האירוע: "+error.message);
-      else {
-        await loadIncidents(fleet.id, actionAuthGeneration);
-        if (actionAuthGeneration === authGenerationRef.current) {
-          setResolutionNotes(current=>({...current,[incident.id]:""}));
-          setMessage("האירוע סומן כטופל ותיעוד הטיפול נשמר.");
-        }
+      const {error} = await withTimeout(supabase.from("incidents").update({status:"resolved",resolution_notes:resolutionNote}).eq("id",incident.id).eq("fleet_id",fleet.id),12000,"עדכון האירוע ארך יותר מדי.");
+      if(!isCurrent())return;
+      if(error)throw error;
+      const refreshed=await loadIncidents(fleet.id,actionAuthGeneration);
+      if(isCurrent()){
+        setResolutionNotes(current=>({...current,[incident.id]:""}));
+        setMessage(refreshed?"האירוע סומן כטופל ותיעוד הטיפול נשמר.":"האירוע סומן כטופל, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
       }
     } catch(error) {
-      if (actionAuthGeneration === authGenerationRef.current) setMessage("עדכון האירוע נכשל: "+(error?.message||"שגיאה לא ידועה"));
-    } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
+      if(isCurrent())setMessage("עדכון האירוע לא קיבל אישור: "+(error?.message||"שגיאה לא ידועה"));
+    } finally { if(isCurrent())setBusy(false); }
   }
 
   async function signOut() { await supabase.auth.signOut(); router.replace("/"); }
