@@ -74,7 +74,10 @@ export default function CustomersPage(){
         return;
       }
       if(authUserIdRef.current && session.user.id!==authUserIdRef.current){
-        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setSites([]);router.replace("/");
+        authUserIdRef.current=session.user.id;setFleet(null);setCustomers([]);setSites([]);
+        setCustomerForm(emptyCustomer());setSiteForm(emptySite());setSelectedCustomerId("");
+        setShowCustomerForm(false);setShowSiteForm(false);setSaving(false);
+        if(typeof window!=="undefined")window.location.replace("/");
       }
     });
     return ()=>{alive=false;subscription.unsubscribe();};
