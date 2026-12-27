@@ -19,7 +19,7 @@ export default function TrailersPage(){
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [fleet,setFleet]=useState(null),[trailers,setTrailers]=useState([]),[vehicles,setVehicles]=useState([]);
  const [form,setForm]=useState(blank),[editing,setEditing]=useState(null),[showForm,setShowForm]=useState(false),[message,setMessage]=useState("");
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0),saveInFlightRef=useRef(false),createRequestRef=useRef(null);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),loadGenerationRef=useRef(0),saveInFlightRef=useRef(null),createRequestRef=useRef(null);
  const canManage=["owner","fleet_manager"].includes(fleet?.role);
  async function load(id,authGeneration=authGenerationRef.current){
   const requestGeneration=++loadGenerationRef.current;
@@ -36,7 +36,7 @@ export default function TrailersPage(){
   if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
   let alive=true;
   const clearPrivateState=()=>{
-   authGenerationRef.current+=1;loadGenerationRef.current+=1;saveInFlightRef.current=false;createRequestRef.current=null;
+   authGenerationRef.current+=1;loadGenerationRef.current+=1;saveInFlightRef.current=null;createRequestRef.current=null;
    setFleet(null);setTrailers([]);setVehicles([]);setForm(blank);setEditing(null);setShowForm(false);setBusy(false);setMessage("");
   };
   const initialAuthGeneration=authGenerationRef.current;
@@ -91,7 +91,7 @@ export default function TrailersPage(){
    createRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
   }
   const trailerId=editing?.id||createRequestRef.current.id;
-  saveInFlightRef.current=true;setBusy(true);setMessage("");
+  const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
   try{
    const result=editing
     ?await withTimeout(supabase.from("trailers").update(payload).eq("id",trailerId).eq("fleet_id",fleet.id).select("id").maybeSingle(),15000,"שמירת פרטי הנגרר ארכה יותר מדי.")
@@ -119,7 +119,7 @@ export default function TrailersPage(){
     if(isCurrent())setMessage("הנגרר נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
    }
   }catch(error){if(isCurrent())setMessage("שמירת הנגרר נכשלה: "+(error?.message||"שגיאה"));}
-  finally{saveInFlightRef.current=false;if(isCurrent())setBusy(false);}
+  finally{if(saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(isCurrent())setBusy(false);}
  }
  const vehicleName=id=>{const v=vehicles.find(x=>x.id===id);return v?[v.registration_number,v.make,v.model].filter(Boolean).join(" · "):"לא משויך";};
  const date=value=>value?new Intl.DateTimeFormat("he-IL",{timeZone:"Asia/Jerusalem"}).format(new Date(value+"T12:00:00.000Z")):"לא הוזן";
