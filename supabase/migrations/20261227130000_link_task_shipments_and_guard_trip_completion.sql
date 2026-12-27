@@ -243,7 +243,7 @@ begin
             or s.assigned_vehicle_id is distinct from v_trip.vehicle_id
           )
       ) then
-        raise exception 'לא ניתן לסיים: חסרים אישורי איסוף/מסירה, תעודות משלוח או התאמת שיבוץ באחת התחנות';
+        raise exception 'לא ניתן לסיים: חסרים אישורי מסירה או תעודות משלוח או התאמת שיבוץ באחת התחנות';
       end if;
     elsif v_task_type in ('branch_transfer','maintenance','inspection','vehicle_transfer','other') then
       raise exception 'תהליך ההשלמה לסוג משימה זה עדיין אינו פעיל. הנסיעה נשארה פתוחה כדי למנוע סגירה ללא תיעוד.';
