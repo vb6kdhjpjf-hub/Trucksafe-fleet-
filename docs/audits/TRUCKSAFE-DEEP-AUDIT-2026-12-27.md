@@ -20,10 +20,10 @@ Evidence gathered so far:
 
 **Change in PR #70:** add a separate full-dossier action; follow the verified relationship `trips.daily_work_plan_id → daily_work_plans → daily_work_stops → daily_work_stop_shipment_stops → shipment_stops/shipments`; show cargo quantities, proof metadata, delivery-note metadata, trip costs, inspections and incidents; expose private proof files only through 5-minute signed URLs; keep GPS expansion separate; add print / Save as PDF. Add a contract test. Pending GitHub CI and Preview deployment; do not call this verified until both pass and an iPhone test is completed.
 
-### P1 — Price-list account-switch isolation
-**Confirmed weakness in current UI code.** The price-list screen cleared only the fleet on sign-out and did not handle a direct signed-in account change, unlike the stronger auth-generation pattern used by other pages. This could leave old workspace data visible in the mounted UI during an account transition.
+### P1 — Account-switch isolation across operational screens
+**Confirmed weakness in current UI code.** The price-list screen did not clear all tenant data on account switch. Several other operational screens cleared primary lists but left form/selection/action state behind and relied only on client-side route navigation.
 
-**Change in PR #70:** clear all tenant-specific lists, entries, forms and selection on sign-out/account switch; invalidate in-flight reads/writes; reload on account change. Add a contract test. Pending CI.
+**Change in PR #70:** clear tenant-specific data and active forms on account switch in customers, price lists, trip costs, vehicle usage, work orders and fuel; force a fresh workspace load; add auth-generation guards to price-list reads/writes; add contract tests. Pending CI.
 
 ### P1 — Enterprise migration is not yet a one-action migration
 The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
