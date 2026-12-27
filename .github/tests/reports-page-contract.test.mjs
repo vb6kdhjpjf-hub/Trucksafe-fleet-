@@ -28,3 +28,14 @@ test("report distances are explicitly labeled as GPS estimates, not road or odom
  assert.match(page,/לא לפי כבישים או מד-אוץ/);
  assert.match(page,/אין להשתמש בו כמרחק חשבונאי או משפטי/);
 });
+
+test("enterprise reports paginate trips, maintenance and incidents instead of silently truncating at 500",()=>{
+ assert.match(page,/async function loadAllReportRows\(buildQuery,\{pageSize=500,maxRows=10000/);
+ assert.match(page,/\.range\(offset,Math\.min\(offset\+pageSize,maxRows\)-1\)/);
+ assert.match(page,/\.range\(maxRows,maxRows\)/);
+ assert.match(page,/מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצג דוח חלקי/);
+ assert.match(page,/\.order\("started_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
+ assert.match(page,/\.order\("completed_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
+ assert.match(page,/\.order\("reported_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
+ assert.doesNotMatch(page,/\.limit\(500\)/);
+});
