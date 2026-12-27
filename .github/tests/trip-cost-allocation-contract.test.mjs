@@ -96,7 +96,8 @@ test("automatic trip cost allocation fails closed when a GPS segment crosses a c
  assert.match(migration,/lag\(recorded_at\) over\(order by recorded_at,id\)/);
  assert.match(migration,/p\.previous_at<d\.completed_at and p\.recorded_at>d\.completed_at/);
  assert.match(migration,/GPS segment crosses a customer-stop boundary/);
- assert.match(migration,/Could not locate GPS coverage guard/);
+ assert.match(migration,/regexp_count\(v_definition/);
+ assert.match(migration,/v_anchor_count<>1/);
  const ui=await read("app/trip-costs/page.js");
  assert.match(ui,/allocationErrorMessage/);
  assert.match(ui,/נקודת GPS חצתה את זמן סיום אחת מתחנות הלקוח/);
