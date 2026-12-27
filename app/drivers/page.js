@@ -48,7 +48,7 @@ export default function DriversPage() {
         authUserIdRef.current = null;
         authGenerationRef.current += 1;
         setSession(null); setFleet(null); setDrivers([]);
-        setEditing(null); setShowForm(false); setForm(emptyForm); setBusy(false); saveInFlightRef.current=null; createRequestRef.current=null; statusInFlightRef.current=null; setMessage("");
+        setEditing(null); setShowForm(false); setForm(emptyForm); setBusy(false); saveInFlightRef.current=null; createRequestRef.current=null; statusInFlightRef.current=null; inviteInFlightRef.current=null; recoveryInFlightRef.current=null; setMessage("");
         router.replace("/");
       }
     });
