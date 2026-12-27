@@ -31,6 +31,15 @@ Evidence gathered so far:
 
 **Change in PR #70:** clear tenant-specific data and active forms on account switch in customers, price lists, trip costs, vehicle usage, work orders and fuel; force a fresh workspace load; add auth-generation guards to price-list reads/writes; add contract tests. Pending CI.
 
+### P1 — Important feature branches are still unintegrated
+The release candidate still has a dependency stack of open PRs:
+- #57 authentication/workspace loading timeouts and #58 safe task editing are open against the release candidate; their recorded CI checks are green, but neither is merged.
+- #59–#66 contain the compliance document center, trailer management, non-expiring document review, compliance indexes, proactive alerts, document-integrity hardening and mobile/network resilience. These are stacked on one another; their current checks mostly show only Vercel feedback status, not the full CI/build suite.
+- #67 is marked dirty / not mergeable. #68 is a separate Turnstile retry/diagnostics PR directly against the release candidate; its recorded CI checks are green.
+- The current review branch does not contain the `/documents` or `/trailers` pages from #59, so those features are not part of the currently tested UI.
+
+**Required action:** review the stack in dependency order, create one integration candidate, run the full test/build suite on the combined result, verify all associated migrations against the hosted Test schema ledger, then perform iPhone acceptance. Do not merge individual dependent PRs out of order.
+
 ### P1 — Enterprise migration is not yet a one-action migration
 The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
 
