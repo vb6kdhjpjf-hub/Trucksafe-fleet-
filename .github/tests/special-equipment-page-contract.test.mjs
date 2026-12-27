@@ -15,8 +15,8 @@ test("special equipment authentication, fleet reads and signed evidence URLs are
 });
 
 test("special equipment uploads and review actions prevent duplicate submissions",()=>{
- assert.match(page,/saveInFlightRef=useRef\(false\)/);
- assert.match(page,/reviewInFlightRef=useRef\(false\)/);
+ assert.match(page,/saveInFlightRef=useRef\(null\)/);
+ assert.match(page,/reviewInFlightRef=useRef\(null\)/);
  assert.match(page,/busy\|\|saveInFlightRef\.current/);
  assert.match(page,/busy\|\|reviewInFlightRef\.current/);
  assert.match(page,/העלאת מסמך הציוד ארכה יותר מדי/);
@@ -46,4 +46,12 @@ test("special equipment review verifies persisted decision after timeout or lost
  assert.match(page,/current\.evidence_status===decision/);
  assert.match(page,/current\.evidence_verified_by===authUserIdRef\.current/);
  assert.match(page,/לא ניתן לוודא אם בדיקת הציוד נשמרה/);
+});
+
+test("stale special-equipment requests cannot release a newer account's save or review lock",()=>{
+ assert.match(page,/const saveLockToken=\{\};saveInFlightRef\.current=saveLockToken/);
+ assert.match(page,/if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
+ assert.match(page,/const reviewLockToken=\{\};reviewInFlightRef\.current=reviewLockToken/);
+ assert.match(page,/if\(reviewInFlightRef\.current===reviewLockToken\)reviewInFlightRef\.current=null/);
+ assert.match(page,/saveInFlightRef\.current=null;reviewInFlightRef\.current=null/);
 });
