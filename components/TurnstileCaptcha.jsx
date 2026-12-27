@@ -3,11 +3,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+const SCRIPT_SELECTOR = 'script[data-trucksafe-turnstile="true"]';
+const SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
 const TurnstileCaptcha = forwardRef(function TurnstileCaptcha({ onToken }, ref) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
   const [status, setStatus] = useState("loading");
+  const [errorCode, setErrorCode] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useImperativeHandle(ref, () => ({
     reset() {
@@ -21,24 +25,36 @@ const TurnstileCaptcha = forwardRef(function TurnstileCaptcha({ onToken }, ref) 
   useEffect(() => {
     if (!siteKey) {
       setStatus("missing");
+      setErrorCode("");
       onToken("");
       return;
     }
 
     let cancelled = false;
     let scriptElement = null;
+    let timeoutId = null;
 
-    const handleScriptError = () => {
-      if (!cancelled) setStatus("error");
+    const fail = (code = "script-load") => {
+      if (cancelled) return;
+      setStatus("error");
+      setErrorCode(String(code));
+      onToken("");
+      const staleScript = document.querySelector(SCRIPT_SELECTOR);
+      if (staleScript && !window.turnstile) staleScript.remove();
     };
 
     const renderWidget = () => {
-      if (cancelled || !containerRef.current || !window.turnstile || widgetIdRef.current !== null) return;
+      if (cancelled || !containerRef.current || widgetIdRef.current !== null) return;
+      if (!window.turnstile) {
+        fail("api-unavailable");
+        return;
+      }
       try {
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           callback: (token) => {
             onToken(token);
+            setErrorCode("");
             setStatus("ready");
           },
           "expired-callback": () => {
@@ -49,36 +65,39 @@ const TurnstileCaptcha = forwardRef(function TurnstileCaptcha({ onToken }, ref) 
             onToken("");
             setStatus("expired");
           },
-          "error-callback": () => {
-            onToken("");
-            setStatus("error");
-          }
+          "error-callback": (code) => fail(code || "widget-error")
         });
       } catch {
-        setStatus("error");
+        fail("render-error");
       }
     };
 
-    const existingScript = document.querySelector('script[data-trucksafe-turnstile="true"]');
+    const handleScriptError = () => fail("script-load");
+
     if (window.turnstile) {
       renderWidget();
-    } else if (existingScript) {
-      existingScript.addEventListener("load", renderWidget);
-      existingScript.addEventListener("error", handleScriptError);
-      scriptElement = existingScript;
     } else {
-      scriptElement = document.createElement("script");
-      scriptElement.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-      scriptElement.async = true;
-      scriptElement.defer = true;
-      scriptElement.dataset.trucksafeTurnstile = "true";
+      scriptElement = document.querySelector(SCRIPT_SELECTOR);
+      if (scriptElement && /loaded|complete/.test(scriptElement.readyState || "")) {
+        scriptElement.remove();
+        scriptElement = null;
+      }
+      if (!scriptElement) {
+        scriptElement = document.createElement("script");
+        scriptElement.src = SCRIPT_URL;
+        scriptElement.async = true;
+        scriptElement.defer = true;
+        scriptElement.dataset.trucksafeTurnstile = "true";
+        document.head.appendChild(scriptElement);
+      }
       scriptElement.addEventListener("load", renderWidget);
       scriptElement.addEventListener("error", handleScriptError);
-      document.head.appendChild(scriptElement);
+      timeoutId = window.setTimeout(() => fail("script-timeout"), 12000);
     }
 
     return () => {
       cancelled = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
       if (scriptElement) {
         scriptElement.removeEventListener("load", renderWidget);
         scriptElement.removeEventListener("error", handleScriptError);
@@ -88,13 +107,26 @@ const TurnstileCaptcha = forwardRef(function TurnstileCaptcha({ onToken }, ref) 
         widgetIdRef.current = null;
       }
     };
-  }, [onToken]);
+  }, [onToken, attempt]);
+
+  function retry() {
+    onToken("");
+    setErrorCode("");
+    setStatus("loading");
+    setAttempt((value) => value + 1);
+  }
 
   return (
     <div className="captcha-wrap" aria-live="polite">
       <div ref={containerRef} className="turnstile-widget" />
       {status === "missing" && <p className="captcha-status" role="alert">אימות האבטחה עדיין לא הוגדר בסביבת האתר.</p>}
-      {status === "error" && <p className="captcha-status" role="alert">לא ניתן לטעון את אימות האבטחה. בדוק את החיבור ונסה לרענן את הדף.</p>}
+      {status === "error" && (
+        <div className="captcha-status" role="alert">
+          <p>לא ניתן לטעון את אימות האבטחה. בדוק את החיבור ונסה שוב.</p>
+          {errorCode && <small dir="ltr">Turnstile: {errorCode}</small>}
+          <button type="button" className="auth-switch" onClick={retry}>נסה לטעון שוב</button>
+        </div>
+      )}
       {status === "expired" && <p className="captcha-status" role="status">האימות פג תוקף. יש להשלים אותו שוב.</p>}
     </div>
   );
