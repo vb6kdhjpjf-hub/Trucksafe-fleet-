@@ -539,3 +539,18 @@ button, a { -webkit-tap-highlight-color: transparent; }
     -webkit-overflow-scrolling: touch;
   }
 }
+
+
+/* Trip dossier print layout: hide controls and print the complete, readable record. */
+.trip-history-page { overflow-wrap: anywhere; }
+.trip-history-page h3, .trip-history-page h4 { break-after: avoid; }
+.trip-history-page img { max-width: 100%; }
+@media print {
+  body { background: #fff !important; }
+  .trip-history-page { padding: 0 !important; min-height: 0 !important; background: #fff !important; color: #111 !important; }
+  .trip-history-action { display: none !important; }
+  .trip-history-page article { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: auto; }
+  .trip-history-page section, .trip-history-page figure, .trip-history-page table { break-inside: avoid; }
+  .trip-history-page a { color: #111 !important; text-decoration: underline; }
+  .trip-history-page h3 { margin-top: 18px; }
+}
