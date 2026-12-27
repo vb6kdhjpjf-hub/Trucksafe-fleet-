@@ -133,6 +133,8 @@ test("trip history uses stable cursor pagination instead of stopping at the late
  assert.match(history,/historyCursor/);
  assert.match(history,/historyHasMore/);
  assert.match(history,/historyPageInFlightRef/);
+ assert.match(history,/const pageRequestToken = append \?/);
+ assert.match(history,/historyPageInFlightRef\.current === pageRequestToken/);
  assert.match(history,/limit\(101\)/);
  assert.match(history,/rawRows\.length > 100/);
  assert.match(history,/rawRows\.slice\(0, 100\)/);
