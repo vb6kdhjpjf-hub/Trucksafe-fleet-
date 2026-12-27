@@ -41,6 +41,7 @@ The experience must reduce taps and duplicate data without weakening compliance,
 - A task assigned to another driver/vehicle cannot be added.
 - A task with an unlinked open shipment or pending delivery stop blocks route activation.
 - A route with one missing proof or delivery note cannot be completed.
+- A route with any unresolved physical load/unload stop, or a skipped stop without an audited reason, cannot be completed.
 - A route with all customer deliveries documented completes all linked tasks and the route exactly once.
 - Retrying create/add/complete operations does not duplicate stops, shipments, proofs, notes, trips, or completion events.
 - Existing single-task trip behavior and general-transport completion remain unchanged.
@@ -95,6 +96,7 @@ The first implementation increment is now committed on the feature branch:
 - Added the fleet-scoped `daily_work_plan_tasks` relation and dispatcher-only RPC for attaching eligible delivery tasks to a planned route.
 - The route activation and GPS-trip start guards now distinguish tasks explicitly attached to the route from unrelated assigned work.
 - Route trip completion validates each attached task, every linked shipment and delivery stop, route-stop mapping, delivery proof and delivery note before completing the route tasks in the same transaction.
+- Route completion also locks physical daily stops and refuses to close while any stop lacks a completed load-ledger measurement or an audited skip reason.
 - Task, shipment, stop, proof and note rows are locked before the trip row to preserve the delivery lifecycle lock order.
 - The daily-work manager UI now lists attached tasks and offers eligible tasks only after all of their delivery stops have been attached to physical route stops.
 
