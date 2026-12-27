@@ -1,0 +1,208 @@
+name: TruckSafe task-specific completion isolated validation
+
+on:
+  push:
+    branches:
+      - feature/task-specific-completion-2026-12-27
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-task-completion-local-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify the schema source is the dedicated Test project
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ.get("SUPABASE_TEST_DB_URL", "").strip()
+          if not raw:
+              raise SystemExit("Missing SUPABASE_TEST_DB_URL repository secret.")
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL connection URI.")
+          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
+          if "yxxrgblpqzhnnyojbwcr" not in identity:
+              raise SystemExit("Refusing to export schema: source is not the dedicated TruckSafe Test project.")
+          if "jqebxlhhffwiebijiug" in identity:
+              raise SystemExit("Refusing to export schema: Production project detected.")
+          print("Confirmed schema-only source: dedicated Test project.")
+          PY
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.3.0
+
+      - name: Start disposable local Supabase without replaying migrations yet
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup_dir="$(mktemp -d)"
+          mv supabase/migrations "$backup_dir/migrations"
+          mkdir -p supabase/migrations
+          restore_migrations() {
+            rm -rf supabase/migrations
+            mv "$backup_dir/migrations" supabase/migrations
+          }
+          trap restore_migrations EXIT
+          supabase start
+          restore_migrations
+          trap - EXIT
+
+      - name: Export schema-only snapshot from Test and restore it locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase db dump --db-url "$SUPABASE_TEST_DB_URL" --schema public,private --file /tmp/trucksafe-test-schema.sql
+          python3 - <<'PY'
+          import pathlib
+          path = pathlib.Path("/tmp/trucksafe-test-schema.sql")
+          sql = path.read_text()
+          if len(sql) < 1000 or "road_restrictions" not in sql or "CREATE TABLE" not in sql:
+              raise SystemExit("Schema-only export is incomplete.")
+          if any(line.lstrip().upper().startswith("COPY ") and " FROM STDIN" in line.upper() for line in sql.splitlines()):
+              raise SystemExit("Refusing restore: schema dump unexpectedly contains table data.")
+          lines = [
+              line for line in sql.splitlines()
+              if line.strip() not in ("CREATE SCHEMA public;", 'CREATE SCHEMA "public";')
+              and not line.strip().startswith(("ALTER SCHEMA public OWNER TO ", 'ALTER SCHEMA "public" OWNER TO '))
+          ]
+          path.write_text("\n".join(lines) + "\n")
+          PY
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            CREATE POLICY vehicle_registrations_manager_read
+            ON storage.objects FOR SELECT TO authenticated
+            USING (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
+            );
+            CREATE POLICY vehicle_registrations_manager_upload
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'vehicle-registrations'
+              AND array_length(storage.foldername(name), 1) = 2
+              AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
+            );"
+
+      - name: Apply candidate-only schema changes to the disposable local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101551_fix_driver_vehicle_task_assignment_guard.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101558_add_task_type_to_tasks.sql
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261227101606_link_task_shipments_and_guard_trip_completion.sql
+
+      - name: Verify task schema, same-fleet linkage, and guarded RPCs locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='tasks' AND column_name='task_type'
+            ) THEN RAISE EXCEPTION 'tasks.task_type was not created'; END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='shipments' AND column_name='task_id'
+            ) THEN RAISE EXCEPTION 'shipments.task_id was not created'; END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conname='shipments_task_same_fleet_fkey'
+                AND conrelid='public.shipments'::regclass
+            ) THEN RAISE EXCEPTION 'same-fleet task foreign key is missing'; END IF;
+            IF to_regprocedure('public.finish_trip(uuid,uuid)') IS NULL THEN
+              RAISE EXCEPTION 'finish_trip RPC is missing';
+            END IF;
+            IF to_regprocedure('public.start_trip_with_inspection(uuid,uuid,uuid,uuid,text,text,jsonb)') IS NULL THEN
+              RAISE EXCEPTION 'start_trip_with_inspection RPC is missing';
+            END IF;
+          END $$;
+          SELECT column_name, data_type, is_nullable, column_default
+          FROM information_schema.columns
+          WHERE table_schema='public' AND table_name IN ('tasks','shipments')
+            AND column_name IN ('task_type','task_id')
+          ORDER BY table_name, column_name;
+          SELECT conname, pg_get_constraintdef(oid)
+          FROM pg_constraint
+          WHERE conrelid='public.shipments'::regclass
+            AND conname='shipments_task_same_fleet_fkey';
+          SQL
+
+      - name: Run complete repository CI and task-specific contract tests
+        run: npm run test:ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Export local-only Supabase credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env \
+            --override-name api.url=LOCAL_SUPABASE_URL \
+            --override-name auth.anon_key=LOCAL_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=LOCAL_SUPABASE_SERVICE_ROLE_KEY)"
+          test -n "$LOCAL_SUPABASE_URL"
+          test -n "$LOCAL_SUPABASE_ANON_KEY"
+          {
+            printf 'LOCAL_SUPABASE_URL=%s\n' "$LOCAL_SUPABASE_URL"
+            printf 'LOCAL_SUPABASE_ANON_KEY=%s\n' "$LOCAL_SUPABASE_ANON_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Next.js against disposable local Supabase
+        env:
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+          TRUCK_ROUTING_PROVIDER: disabled
+          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
+          HERE_API_KEY: ""
+          PTV_API_KEY: ""
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NEXT_PUBLIC_SUPABASE_URL="$LOCAL_SUPABASE_URL"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$LOCAL_SUPABASE_ANON_KEY"
+          npm run build
+
+      - name: Run isolated application smoke tests
+        run: npm run test:smoke
+
+      - name: Stop and destroy disposable local Supabase
+        if: always()
+        run: supabase stop --no-backup
