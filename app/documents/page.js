@@ -65,7 +65,7 @@ export default function DocumentsPage() {
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
   const [pendingTarget,setPendingTarget]=useState(null);
-  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0), uploadInFlightRef=useRef(false);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0), uploadInFlightRef=useRef(null);
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
   const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
@@ -101,7 +101,7 @@ export default function DocumentsPage() {
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
     let alive=true;
     const clearPrivateState=()=>{
-      authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=false;
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=null;
       setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);setAuditEvents([]);
       setEntityType("vehicle");setEntityId("");setDocumentType("vehicle_test");setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setLoading(true);setMessage("");
     };
@@ -255,7 +255,7 @@ export default function DocumentsPage() {
     if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
     const documentId=globalThis.crypto.randomUUID();
     const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
-    uploadInFlightRef.current=true;setBusy(true);setMessage("");
+    const uploadLockToken={};uploadInFlightRef.current=uploadLockToken;setBusy(true);setMessage("");
     try{
       const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
       if(uploadError){
@@ -303,7 +303,7 @@ export default function DocumentsPage() {
         if(isCurrent())setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
       }
     }catch(error){if(isCurrent())setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
-    finally{uploadInFlightRef.current=false;if(isCurrent())setBusy(false);}
+    finally{if(uploadInFlightRef.current===uploadLockToken)uploadInFlightRef.current=null;if(isCurrent())setBusy(false);}
   }
 
   async function openDocument(doc){
