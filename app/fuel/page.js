@@ -17,7 +17,7 @@ export default function FuelPage(){
  const load=useCallback(async(id,authGeneration=authGenerationRef.current)=>{
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-  const [v,d,f,efficiency]=await Promise.all([
+  const [v,d,f,efficiency]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,make,model").eq("fleet_id",id).order("registration_number"),
    supabase.from("drivers").select("id,full_name").eq("fleet_id",id).order("full_name"),
    supabase.from("fuel_entries").select("id,vehicle_id,driver_id,occurred_at,odometer_km,liters,price_per_liter,total_amount,fuel_type,tank_fill_status,station_name,notes,created_at").eq("fleet_id",id).order("occurred_at",{ascending:false}).limit(250),
