@@ -66,6 +66,9 @@ export default function TripHistoryPage() {
   const [fleetId, setFleetId] = useState(null);
   const [fleetRole, setFleetRole] = useState(null);
   const [trips, setTrips] = useState([]);
+  const [historyCursor, setHistoryCursor] = useState(null);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [loadingMoreTrips, setLoadingMoreTrips] = useState(false);
   const [expanded, setExpanded] = useState({});
   const [pointsByTrip, setPointsByTrip] = useState({});
   const [pointsLoading, setPointsLoading] = useState({});
@@ -77,20 +80,40 @@ export default function TripHistoryPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const historyRequestGenerationRef = useRef(0);
+  const historyPageInFlightRef = useRef(false);
   const gpsRequestGenerationRef = useRef(new Map());
   const detailsInFlightRef = useRef(new Set());
 
-  async function loadHistory(id, authGeneration = authGenerationRef.current) {
-    if (!id) return;
-    const requestGeneration = ++historyRequestGenerationRef.current;
+  async function loadHistory(id, authGeneration = authGenerationRef.current, { append = false } = {}) {
+    if (!id || (append && historyPageInFlightRef.current)) return;
+    const requestGeneration = append ? historyRequestGenerationRef.current : ++historyRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === historyRequestGenerationRef.current;
+    const cursor = append ? historyCursor : null;
+    if (append) {
+      historyPageInFlightRef.current = true;
+      setLoadingMoreTrips(true);
+    } else {
+      setHistoryCursor(null);
+      setHistoryHasMore(false);
+    }
     try {
-      const { data, error: tripError } = await withTimeout(supabase.from("trips")
+      let query = supabase.from("trips")
         .select("id,status,origin_address,destination_address,started_at,ended_at,driver_id,vehicle_id,task_id,daily_work_plan_id,start_lat,start_lng,end_lat,end_lng")
-        .eq("fleet_id", id).order("started_at", { ascending: false }).order("id").limit(100), 15000, "טעינת היסטוריית הנסיעות ארכה יותר מדי.");
+        .eq("fleet_id", id)
+        .not("started_at", "is", null);
+      if (cursor) {
+        query = query.or(`started_at.lt.${cursor.started_at},and(started_at.eq.${cursor.started_at},id.lt.${cursor.id})`);
+      }
+      const { data, error: tripError } = await withTimeout(
+        query.order("started_at", { ascending: false }).order("id", { ascending: false }).limit(101),
+        15000,
+        "טעינת היסטוריית הנסיעות ארכה יותר מדי."
+      );
       if (!isCurrent()) return;
       if (tripError) { setError("לא ניתן לטעון היסטוריית נסיעות: " + tripError.message); return; }
-      const tripRows = data || [];
+      const rawRows = data || [];
+      const hasMore = rawRows.length > 100;
+      const tripRows = rawRows.slice(0, 100);
       const driverIds = [...new Set(tripRows.map(trip => trip.driver_id).filter(Boolean))];
       const vehicleIds = [...new Set(tripRows.map(trip => trip.vehicle_id).filter(Boolean))];
       const [driversResult, vehiclesResult] = await withTimeout(Promise.all([
@@ -106,10 +129,20 @@ export default function TripHistoryPage() {
         vehicleName: vehiclesById.get(trip.vehicle_id)?.registration_number || "לא צוין"
       }));
       if (!isCurrent()) return;
-      setTrips(rows);
+      setTrips(old => append ? [...old, ...rows] : rows);
+      if (tripRows.length) {
+        const last = tripRows[tripRows.length - 1];
+        setHistoryCursor({ started_at: last.started_at, id: last.id });
+      }
+      setHistoryHasMore(hasMore);
       setError("");
     } catch (error) {
       if (isCurrent()) setError("שגיאה בטעינת היסטוריית הנסיעות: " + (error?.message || "שגיאה לא ידועה"));
+    } finally {
+      if (append) {
+        historyPageInFlightRef.current = false;
+        if (isCurrent()) setLoadingMoreTrips(false);
+      }
     }
   }
 
@@ -119,6 +152,8 @@ export default function TripHistoryPage() {
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
       historyRequestGenerationRef.current += 1;
+      historyPageInFlightRef.current = false;
+      setHistoryCursor(null); setHistoryHasMore(false); setLoadingMoreTrips(false);
       gpsRequestGenerationRef.current.clear();
       detailsInFlightRef.current.clear();
       setFleetId(null); setFleetRole(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsExpanded({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
@@ -157,7 +192,7 @@ export default function TripHistoryPage() {
     }).catch(error => {
       if (alive && initialAuthGeneration === authGenerationRef.current) { setError("שגיאה בטעינת ההיסטוריה: " + error.message); setLoading(false); }
     });
-    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; gpsRequestGenerationRef.current.clear(); detailsInFlightRef.current.clear(); subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; historyPageInFlightRef.current = false; gpsRequestGenerationRef.current.clear(); detailsInFlightRef.current.clear(); subscription.unsubscribe(); };
   }, [router]);
 
   async function loadTripDetails(trip) {
@@ -318,7 +353,7 @@ export default function TripHistoryPage() {
   const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
   return <main className="trip-history-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
-      <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>עד 100 הנסיעות האחרונות, כולל מסלולי GPS שנשמרו</p></div>
+      <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>היסטוריית נסיעות מלאה בטעינה מדורגת · עד 100 נסיעות בכל טעינה</p></div>
       <div style={{ display: "flex", gap: 8 }}>
         <button className="trip-history-action" onClick={() => loadHistory(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button>
         <button className="trip-history-action" onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button>
@@ -402,6 +437,11 @@ export default function TripHistoryPage() {
         </section>}
 
       </article>)}
+    {!loading && historyHasMore && <div style={{display:"flex",justifyContent:"center",padding:16}}>
+      <button className="trip-history-action" disabled={loadingMoreTrips} onClick={()=>loadHistory(fleetId,authGenerationRef.current,{append:true})} style={{...btn,opacity:loadingMoreTrips?0.6:1}}>
+        {loadingMoreTrips?"טוען נסיעות קודמות...":"טען 100 נסיעות קודמות"}
+      </button>
+    </div>}
   </main>;
 }
 const detailGrid = { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))", gap:10, background:"#f7f9fc", borderRadius:10, padding:12 };
