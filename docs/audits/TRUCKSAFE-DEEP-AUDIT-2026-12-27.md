@@ -247,6 +247,12 @@ There are 49 unindexed foreign-key findings and 49 unused-index findings in Test
 - File upload validation currently checks browser MIME type and size and verifies stored object metadata, but does not inspect file magic bytes or scan for malware. Add server-side signature validation and a malware/quarantine workflow before accepting arbitrary customer uploads at enterprise scale.
 - The compliance Preview built successfully at commit `954bc7e41168d540569946ccdd86014bdc56a70d`; it still requires iPhone workflow acceptance. Test migrations remain unchanged.
 
+### Release blocker — customer idempotency RPCs are not present in Test
+- PR #70 adds `create_customer_idempotent` and `create_customer_site_idempotent` and switches the customer UI to those RPCs.
+- A read-only check of Supabase Test confirms that only the legacy `create_customer` and `create_customer_site` routines exist; the two new idempotent RPCs are absent, and their migrations `20261227120000` / `20261227130000` are not recorded as applied.
+- Therefore the new customer/site creation actions in the PR #70 Preview would fail against the current Test database until the migration history is reconciled and those migrations are safely applied. Do not send the user to test those actions or merge/deploy this branch as if they work.
+- The same migration gate applies to the compliance RLS/immutable-file hardening. No ad-hoc SQL or direct hosted-schema patch is authorized while the migration history is divergent.
+
 ### 2026-12-27 follow-up — API routes and driver invitation
 - The three Next.js API routes were reviewed. PTV profile/routing diagnostics require a Bearer token, owner/fleet-manager role, shared database-backed per-user provider quota, no-store responses and 12-second provider timeouts. They are connectivity/diagnostic endpoints, not proof of safe routing.
 - `/api/truck-route` requires an authenticated fleet member, enforces a 16 KiB JSON body limit, checks the saved vehicle in the caller's fleet, applies a database-backed quota, checks vehicle/legal evidence, and independently fails closed unless both restriction coverage and provider approval are explicitly enabled. HERE remains disabled unless its separate provider gate and key are configured.
