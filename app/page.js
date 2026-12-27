@@ -20,6 +20,8 @@ export default function Home() {
   const authUserIdRef=useRef(null);
   const vehicleCreateRequestRef=useRef(null);
   const vehicleCreateInFlightRef=useRef(false);
+  const liveLocationRequestRef=useRef(0);
+  const liveLocationInFlightRef=useRef(false);
   const [busy,setBusy]=useState(false);
   const [mode,setMode]=useState("login");
   const [email,setEmail]=useState("");
@@ -67,7 +69,7 @@ export default function Home() {
     setWorkspaceChecked(false);
     setWorkspaceError("");
     const isCurrent=()=>requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current;
-    const membershipResult=await supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2);
+    const membershipResult=await withTimeout(supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2),10000,"בדיקת החברות בצי ארכה יותר מדי.");
     if(!isCurrent())return;
     if(membershipResult.error){
       setFleet(null);
@@ -93,7 +95,7 @@ export default function Home() {
         return;
       }
       role=membership.role;
-      const fleetResult=await supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single();
+      const fleetResult=await withTimeout(supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single(),10000,"טעינת פרטי הצי ארכה יותר מדי.");
       if(!isCurrent())return;
       if(fleetResult.error){
         setFleet(null);
@@ -104,7 +106,7 @@ export default function Home() {
       current=fleetResult.data;
     }else{
       // Recover an existing owner's workspace before ever offering to create a new one.
-      const ownedResult=await supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2);
+      const ownedResult=await withTimeout(supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2),10000,"בדיקת הארגון הקיים ארכה יותר מדי.");
       if(!isCurrent())return;
       if(ownedResult.error){
         setFleet(null);
@@ -128,23 +130,23 @@ export default function Home() {
     }
     setFleet({...current,role});
     setWorkspaceChecked(true);
-    const [v,d,tr,inc,incRows,ta,active,maint]=await Promise.all([
+    const [v,d,tr,inc,incRows,ta,latestLocations,maint]=await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,vehicle_type,body_type,status,assigned_driver_id,test_due_at,insurance_due_at,registration_due_at,next_service_at,routing_vehicle_type,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg,is_demo").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("drivers").select("id,full_name,phone,status,license_number,license_class,license_expires_at").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("trips").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).eq("status","active"),
       supabase.from("incidents").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).neq("status","resolved"),
       supabase.from("incidents").select("id,incident_type,severity,description,status,reported_at,vehicle_id").eq("fleet_id",current.id).neq("status","resolved").order("reported_at",{ascending:false}).limit(8),
       supabase.from("tasks").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).in("status",["pending","assigned","in_progress"]),
-      supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",current.id).eq("status","active"),
+      supabase.rpc("get_latest_trip_locations",{p_fleet_id:current.id}),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,status,description").eq("fleet_id",current.id).neq("status","completed").order("scheduled_at",{ascending:true}).limit(30)
-    ]);
+    ]),15000,"טעינת נתוני לוח הבקרה ארכה יותר מדי.");
     if(!isCurrent())return;
     if(v.error)setMessage("שגיאה בטעינת כלי הרכב: "+v.error.message);
     else {
-      const {data:verificationRows,error:verificationError}=await supabase
+      const {data:verificationRows,error:verificationError}=await withTimeout(supabase
         .from("vehicles")
         .select("id,registration_verification_status,registration_document_path,registration_document_uploaded_at,registration_verified_at,registration_verification_note")
-        .eq("fleet_id",current.id);
+        .eq("fleet_id",current.id),10000,"טעינת מסמכי הרכב ארכה יותר מדי.");
       if(!isCurrent())return;
       const verificationById=new Map((verificationRows||[]).map(row=>[row.id,row]));
       setRegistrationSchemaReady(!verificationError);
@@ -156,14 +158,8 @@ export default function Home() {
     if(incRows.error)setMessage("שגיאה בטעינת פירוט אירועי בטיחות: "+incRows.error.message); else setIncidentAlerts(incRows.data||[]);
     if(ta.error)setMessage("שגיאה בטעינת המשימות: "+ta.error.message); else setActiveTasks(ta.count||0);
     if(maint.error)setMessage("שגיאה בטעינת תזכורות תחזוקה: "+maint.error.message); else setMaintenanceAlerts(maint.data||[]);
-    if(active.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+active.error.message);setLiveLocations([]);} else if(active.data?.length){
-      const points=await Promise.all(active.data.map(async trip=>{
-        const {data:loc,error:locError}=await supabase.from("trip_locations").select("latitude,longitude,speed_kmh,heading_degrees,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-        return locError||!loc?null:{...trip,...loc,driver: (d.data||[]).find(x=>x.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:(v.data||[]).find(x=>x.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-      }));
-      if(!isCurrent())return;
-      setLiveLocations(points.filter(Boolean));
-    } else setLiveLocations([]);
+    if(latestLocations.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+latestLocations.error.message);setLiveLocations([]);}
+    else setLiveLocations((latestLocations.data||[]).map(loc=>({...loc,id:loc.trip_id,driver:loc.driver_name||"נהג לא ידוע",vehicle:loc.vehicle_registration||"רכב לא ידוע"})));
   }
 
   async function refreshLiveLocations() {
