@@ -167,6 +167,9 @@ The current reports page aggregates trip duration/distance, maintenance cost and
 
 **Required action:** build a reconciled Profit OS report model with per-trip/per-customer revenue and allocated cost, fuel confidence, empty kilometres, maintenance/tyres/tolls/labour, taxes/currency, and explicit actual/estimated/missing-data labels. Do not show a single “profit” number until the source coverage and allocation rules are complete.
 
+### P2 — Daily report needed bounded auth and source reads
+The daily report correctly uses the Israel calendar day range and separates trips by start time, incidents by report time, and maintenance by creation time. It previously had unbounded session/workspace/three-table reads; the current branch adds 10–15 second bounds and a recoverable error state for timeouts.
+
 ### P1 — Reports and fleet map still have fleet-scale query amplification
 The dashboard home page was optimized to use the latest-location RPC. PR #70 now also replaces the reports page's per-trip GPS N+1 queries with one fleet-scoped `get_trip_distance_summaries` RPC, adds bounded auth/workspace/source-query waits, and explicitly labels distance as a GPS estimate rather than road or odometer distance. The dedicated map now uses the same fleet-scoped latest-location RPC for latest points and driver/vehicle labels, and bounds auth/workspace/active-trip/history loads. It still performs one initial history query of up to 3,000 points per active trip; the result is cached for 15-second polling, so latest-point refresh no longer repeats those history queries. The report distance RPC still does not expose GPS gap/outlier quality metrics, and reports remain capped at 500 trips.
 
