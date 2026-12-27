@@ -127,7 +127,7 @@ test("database binds document type to entity and requires expiry for regulated e
  assert.match(integrityMigration,/fleet_documents_required_expiry/);
  assert.match(integrityMigration,/fleet_documents_metadata_bounds/);
 });
-const immutableMetadataMigration=readFileSync(new URL("../../supabase/migrations/20261227110000_lock_compliance_document_file_metadata.sql",import.meta.url),"utf8");
+const immutableMetadataMigration=readFileSync(new URL("../../supabase/migrations/20261227083234_lock_compliance_document_file_metadata.sql",import.meta.url),"utf8");
 test("uploaded compliance file identity and metadata cannot be silently rewritten or unarchived",()=>{
  for(const field of ["fleet_id","entity_type","vehicle_id","driver_id","trailer_id","maintenance_record_id","document_type","title","file_path","original_filename","mime_type","file_size_bytes","document_number","issued_at","expires_at","uploaded_by","uploaded_at"]) {
   assert.match(immutableMetadataMigration,new RegExp("new\\."+field+"\\s+is distinct from old\\."+field));
@@ -155,7 +155,7 @@ test("compliance alert completion action scrolls the upload form into view on mo
 
 
 const cleanupMigration=readFileSync(new URL("../../supabase/migrations/20261224113238_allow_safety_manager_cleanup_of_unreferenced_compliance_uploads.sql",import.meta.url),"utf8");
-const driverReadPolicyMigration=readFileSync(new URL("../../supabase/migrations/20261227100000_harden_compliance_document_driver_read_policy.sql",import.meta.url),"utf8");
+const driverReadPolicyMigration=readFileSync(new URL("../../supabase/migrations/20261227083229_harden_compliance_document_driver_read_policy.sql",import.meta.url),"utf8");
 test("safety managers can clean up only unreferenced failed compliance uploads",()=>{
  assert.match(cleanupMigration,/fleet_compliance_documents_delete_unreferenced/);
  assert.match(cleanupMigration,/array\['owner','fleet_manager','safety_manager'\]/);
