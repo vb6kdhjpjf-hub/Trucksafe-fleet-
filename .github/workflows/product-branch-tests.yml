@@ -1,5 +1,5 @@
 name: TruckSafe product branch tests
-# Run the product CI suite on stacked commercial and vehicle operating-cost branches.
+# Run the full CI suite on stacked commercial, vehicle-operating-cost and compliance branches.
 # PR38 verifies full-to-full fuel intervals and preserves unknown historical fill status.
 
 on:
@@ -16,6 +16,46 @@ on:
       - feature/vehicle-operating-cost-model-2026-12
       - feature/unassigned-operational-mileage-2026-12
       - feature/maintenance-cost-reserve-model-2026-12
+      - feat/fleet-compliance-document-center-2026-12-24
+      - fix/compliance-nonexpiring-docs-2026-12-24
+      - perf/compliance-document-indexes-2026-12-24
+      - fix/compliance-document-integrity-2026-12-24
+      - feat/compliance-alerts-2026-12-24
+      - fix/document-alert-action-scroll-2026-12-24
+      - fix/compliance-document-center-resilience-2026-12-24
+  pull_request:
+    branches:
+      - release/review-candidate-2026-12
+      - product/profit-os-blueprint-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
+      - feature/customer-pricing-profit-foundation-2026-12
+      - feature/vehicle-operating-cost-model-2026-12
+      - feature/unassigned-operational-mileage-2026-12
+name: TruckSafe product branch tests
+# Run the full CI suite on stacked commercial, vehicle-operating-cost and compliance branches.
+# PR38 verifies full-to-full fuel intervals and preserves unknown historical fill status.
+
+on:
+  push:
+    branches:
+      - product/profit-os-blueprint-2026-12
+      - feature/enterprise-business-core-design-2026-12
+      - feature/multi-customer-route-foundation-2026-12
+      - feature/work-order-commercial-spine-2026-12
+      - feature/delivery-acceptance-accounting-2026-12
+      - feature/work-order-commercial-spine-2026-12
+      - feature/customer-pricing-profit-foundation-2026-12
+      - feature/trip-cost-allocation-profit-foundation-2026-12
+      - feature/vehicle-operating-cost-model-2026-12
+      - feature/unassigned-operational-mileage-2026-12
+      - feature/maintenance-cost-reserve-model-2026-12
+      - feat/fleet-compliance-document-center-2026-12-24
+      - fix/compliance-nonexpiring-docs-2026-12-24
+      - perf/compliance-document-indexes-2026-12-24
+      - fix/compliance-document-integrity-2026-12-24
+      - feat/compliance-alerts-2026-12-24
+      - fix/document-alert-action-scroll-2026-12-24
+      - fix/compliance-document-center-resilience-2026-12-24
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -25,6 +65,13 @@ on:
       - feature/vehicle-operating-cost-model-2026-12
       - feature/unassigned-operational-mileage-2026-12
       - feature/maintenance-cost-reserve-model-2026-12
+      - feat/fleet-compliance-document-center-2026-12-24
+      - fix/compliance-nonexpiring-docs-2026-12-24
+      - perf/compliance-document-indexes-2026-12-24
+      - fix/compliance-document-integrity-2026-12-24
+      - feat/compliance-alerts-2026-12-24
+      - fix/document-alert-action-scroll-2026-12-24
+      - fix/compliance-document-center-resilience-2026-12-24
 
 permissions:
   contents: read
