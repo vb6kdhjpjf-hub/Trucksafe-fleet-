@@ -65,7 +65,7 @@ export default function DocumentsPage() {
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
   const [pendingTarget,setPendingTarget]=useState(null);
-  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0), uploadInFlightRef=useRef(null);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0), uploadInFlightRef=useRef(null),documentActionInFlightRef=useRef(null);
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
   const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
@@ -101,7 +101,7 @@ export default function DocumentsPage() {
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
     let alive=true;
     const clearPrivateState=()=>{
-      authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=null;
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=null;documentActionInFlightRef.current=null;
       setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);setAuditEvents([]);
       setEntityType("vehicle");setEntityId("");setDocumentType("vehicle_test");setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setLoading(true);setMessage("");
     };
@@ -322,7 +322,8 @@ export default function DocumentsPage() {
   }
 
   async function reviewDocument(doc,status){
-    if(!fleet||!canManage||busy)return;
+    if(!fleet||!canManage||busy||documentActionInFlightRef.current)return;
+    const actionLockToken={};documentActionInFlightRef.current=actionLockToken;
     const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     const note=reviewNote.trim();
@@ -356,14 +357,18 @@ export default function DocumentsPage() {
       try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("הבדיקה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
       if(isCurrent())setMessage(status==="verified"?"המסמך אושר ונרשם ביומן הביקורת.":"המסמך נדחה וסיבת הדחייה נשמרה.");
     }catch(error){if(isCurrent())setMessage("עדכון בדיקת המסמך נכשל: "+(error?.message||"שגיאה"));}
-    finally{if(isCurrent())setBusy(false);}
+    finally{if(documentActionInFlightRef.current===actionLockToken)documentActionInFlightRef.current=null;if(isCurrent())setBusy(false);}
   }
 
   async function archiveDocument(doc){
-    if(!fleet||!canManage||busy)return;
+    if(!fleet||!canManage||busy||documentActionInFlightRef.current)return;
+    const actionLockToken={};documentActionInFlightRef.current=actionLockToken;
     const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
-    if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק."))return;
+    if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק.")){
+      if(documentActionInFlightRef.current===actionLockToken)documentActionInFlightRef.current=null;
+      return;
+    }
     setBusy(true);setMessage("");
     try{
       const archiveTimestamp=new Date().toISOString();
@@ -383,7 +388,7 @@ export default function DocumentsPage() {
       try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("המסמך הועבר לארכיון, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
       if(isCurrent())setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
     }catch(error){if(isCurrent())setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
-    finally{if(isCurrent())setBusy(false);}
+    finally{if(documentActionInFlightRef.current===actionLockToken)documentActionInFlightRef.current=null;if(isCurrent())setBusy(false);}
   }
 
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען את מרכז המסמכים...</section></main>;
