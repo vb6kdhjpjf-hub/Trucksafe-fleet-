@@ -31,3 +31,11 @@ test("new shipments require a selected customer and use the customer-aware idemp
 test("customer navigation is visible only to authorized commercial roles", () => {
   assert.match(dashboard,/\["owner","fleet_manager","dispatcher"\]\.includes\(fleet\.role\)&&<>[\s\S]*?<a href="\/customers">/);
 });
+
+test("customer workspace clears tenant data and ignores stale responses after account switches",()=>{
+  assert.match(customerPage,/authGenerationRef\s*=\s*useRef\(0\)/);
+  assert.match(customerPage,/loadGenerationRef\s*=\s*useRef\(0\)/);
+  assert.match(customerPage,/onAuthStateChange/);
+  assert.match(customerPage,/clearPrivateState/);
+  assert.match(customerPage,/if\(!isCurrent\(\)\)return/);
+});
