@@ -453,7 +453,7 @@ export default function TruckRoutingPage() {
           <ol style={{ paddingRight: 22, lineHeight: 1.8 }}>{result.actions.map((action,i)=><li key={i} style={{ padding: "5px 0" }}>{action.instruction}{action.length ? <small style={{ color: "#718096" }}> · {formatDistance(action.length)}</small> : null}</li>)}</ol>
         </div>}
       </section>}
-      <footer style={{ color: "#8290a3", fontSize: 11, margin: "18px 4px" }}>TruckSafe Fleet · ספק ניתוב: לא הופעל · שכבת מפה: © OpenStreetMap contributors</footer>
+      <footer style={{ color: "#8290a3", fontSize: 11, margin: "18px 4px" }}>TruckSafe Fleet · ספק ניתוב: {providerReady ? "PTV מוגדר" : "לא מוגדר"} · הגדרת ספק אינה אישור בטיחות למסלול · שכבת מפה: © OpenStreetMap contributors</footer>
     </div>
   </main>;
 }

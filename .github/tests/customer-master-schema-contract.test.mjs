@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const master = readFileSync(new URL("../../supabase/migrations/20261217050801_add_commercial_customer_master.sql", import.meta.url), "utf8");
 const extension = readFileSync(new URL("../../supabase/migrations/20261217050810_add_shipment_customer_idempotency.sql", import.meta.url), "utf8");
+const writeIdempotency = readFileSync(new URL("../../supabase/migrations/20261227090101_customer_write_idempotency.sql", import.meta.url), "utf8");
 
 test("commercial customer master reuses tenant-safe customer, site, ERP-reference and audit tables", () => {
   for (const table of ["customers","customer_sites","customer_external_refs","customer_audit_events"]) {
@@ -74,3 +75,34 @@ test("new shipment creation binds customer identity to the existing shipment ide
   assert.match(definition,/customer_audit_events/i);
   assert.match(extension,/grant execute on function public\.create_shipment_for_customer[\s\S]*?to authenticated/i);
 });
+
+test("customer and site creation RPCs persist request identity and reject key reuse with changed payloads",()=>{
+  assert.match(writeIdempotency,/create table if not exists private\.customer_write_idempotency/);
+  assert.match(writeIdempotency,/primary key \(fleet_id,request_type,request_id\)/);
+  assert.match(writeIdempotency,/create_customer_idempotent/);
+  assert.match(writeIdempotency,/create_customer_site_idempotent/);
+  assert.match(writeIdempotency,/payload_hash is distinct from v_hash/);
+  assert.match(writeIdempotency,/for update/);
+  assert.match(writeIdempotency,/on conflict\(fleet_id,request_type,request_id\) do nothing/);
+  assert.match(writeIdempotency,/grant execute on function public\.create_customer_idempotent/);
+  assert.match(writeIdempotency,/grant execute on function public\.create_customer_site_idempotent/);
+  assert.match(writeIdempotency,/revoke all on table private\.customer_write_idempotency from public,anon,authenticated/);
+});
+
+test("legacy non-idempotent customer creation RPCs are not directly executable by clients",()=>{
+  const revoke=readFileSync(new URL("../../supabase/migrations/20261227090110_revoke_legacy_non_idempotent_create_rpcs.sql",import.meta.url),"utf8");
+  assert.match(revoke,/revoke all on function public\.create_customer\(uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+  assert.match(revoke,/revoke all on function public\.create_customer_site\(uuid,uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
+});
+
+test("idempotent customer and site replays revalidate active fleet-manager authorization",()=>{
+ const customerFn=writeIdempotency.slice(writeIdempotency.indexOf("create or replace function public.create_customer_idempotent"),writeIdempotency.indexOf("create or replace function public.create_customer_site_idempotent"));
+ const siteFn=writeIdempotency.slice(writeIdempotency.indexOf("create or replace function public.create_customer_site_idempotent"));
+ for(const fn of [customerFn,siteFn]){
+  assert.match(fn,/v_actor is null or p_request_id is null/);
+  assert.match(fn,/not private\.has_fleet_role\(p_fleet_id,array\['owner','fleet_manager','dispatcher'\]::text\[\]\)/);
+  assert.ok(fn.indexOf("has_fleet_role")<fn.indexOf("from private.customer_write_idempotency"));
+ }
+});
+
+test("customer idempotency audit actor references do not block Auth account deletion",()=>{const actorReference=readFileSync(new URL("../../supabase/migrations/20261227090249_make_customer_idempotency_actor_reference_nonblocking.sql",import.meta.url),"utf8");assert.match(actorReference,/drop constraint if exists customer_write_idempotency_actor_id_fkey/);});

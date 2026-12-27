@@ -20,3 +20,14 @@ test("dashboard exposes the non-distribution mileage ledger only in the finance 
  const page=await read("app/page.js");
  assert.match(page,/href="\/vehicle-usage"/);
 });
+
+test("operational mileage submissions reuse idempotency keys and ignore stale tenant requests",async()=>{
+ const page=await read("app/vehicle-usage/page.js");
+ assert.match(page,/authGenerationRef=useRef\(0\)/);
+ assert.match(page,/loadGenerationRef=useRef\(0\)/);
+ assert.match(page,/onAuthStateChange/);
+ assert.match(page,/clearPrivateState/);
+ assert.match(page,/requestKeyRef\.current=\{fingerprint,key:globalThis\.crypto\.randomUUID\(\)\}/);
+ assert.match(page,/p_idempotency_key:requestKeyRef\.current\.key/);
+ assert.match(page,/if\(!isCurrent\(\)\)return/);
+});

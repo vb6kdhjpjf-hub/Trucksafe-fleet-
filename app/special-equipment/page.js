@@ -7,18 +7,19 @@ import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mj
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
 const num=v=>v.trim()===""?null:Number(v);
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const empty={vehicle_id:"",equipment_kind:"crane",manufacturer:"",model:"",serial_number:"",travel_height_cm:"",travel_width_cm:"",travel_length_cm:"",working_height_cm:"",working_width_cm:"",working_length_cm:"",max_outreach_cm:"",max_lifting_capacity_kg:"",axle_configuration:""};
 
 export default function SpecialEquipmentPage(){
  const [fleet,setFleet]=useState(null),[vehicles,setVehicles]=useState([]),[rows,setRows]=useState([]),[form,setForm]=useState(empty),[chart,setChart]=useState(null),[manual,setManual]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[notes,setNotes]=useState({}),[loading,setLoading]=useState(true);
- const authGenerationRef=useRef(0),authUserIdRef=useRef(null);
+ const authGenerationRef=useRef(0),authUserIdRef=useRef(null),saveInFlightRef=useRef(null),reviewInFlightRef=useRef(null);
  const clearPrivateState=useCallback(()=>{
   authGenerationRef.current+=1;
-  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);setMessage("");setLoading(false);
+  setFleet(null);setVehicles([]);setRows([]);setForm(empty);setChart(null);setManual(null);setNotes({});setBusy(false);saveInFlightRef.current=null;reviewInFlightRef.current=null;setMessage("");setLoading(false);
  },[]);
  const load=useCallback(async(authGeneration=authGenerationRef.current)=>{
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  const {data:{session},error:sessionError}=await supabase.auth.getSession();
+  const {data:{session},error:sessionError}=await withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.");
   if(!isCurrent())return;
   if(sessionError||!session?.user?.id){
    setFleet(null);setVehicles([]);setRows([]);
@@ -31,7 +32,7 @@ export default function SpecialEquipmentPage(){
    if(typeof window!=="undefined")window.location.reload();
    return;
   }
-  const {data:workspace,error:workspaceError}=await resolveFleetWorkspace(supabase,userId);
+  const {data:workspace,error:workspaceError}=await withTimeout(resolveFleetWorkspace(supabase,userId),12000,"טעינת סביבת החברה ארכה יותר מדי.");
   if(!isCurrent())return;
   if(workspaceError||!workspace){
    setFleet(null);setVehicles([]);setRows([]);
@@ -46,20 +47,20 @@ export default function SpecialEquipmentPage(){
    return;
   }
   setFleet({...workspace.fleet,role});
-  const [v,e]=await Promise.all([
+  const [v,e]=await withTimeout(Promise.all([
    supabase.from("vehicles").select("id,registration_number,body_type,is_demo,registration_verification_status").eq("fleet_id",workspace.fleet.id).order("registration_number"),
    supabase.from("vehicle_special_equipment").select("*").eq("fleet_id",workspace.fleet.id).order("updated_at",{ascending:false})
-  ]);
+  ]),15000,"טעינת ציוד מיוחד ארכה יותר מדי.");
   if(!isCurrent())return;
-  if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return;}
+  if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return false;}
   setVehicles(v.data||[]);
-  const rowsWithChartLinks=await Promise.all((e.data||[]).map(async row=>{
+  const rowsWithChartLinks=await withTimeout(Promise.all((e.data||[]).map(async row=>{
    const [chartResult,manualResult]=await Promise.all([
     row.lifting_chart_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.lifting_chart_document_path,300):Promise.resolve({data:null,error:null}),
     row.operating_manual_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.operating_manual_document_path,300):Promise.resolve({data:null,error:null})
    ]);
    return {...row,chartUrl:chartResult.error?null:chartResult.data?.signedUrl||null,manualUrl:manualResult.error?null:manualResult.data?.signedUrl||null};
-  }));
+  })),15000,"טעינת קישורי מסמכי הציוד ארכה יותר מדי.");
   if(!isCurrent())return;
   setRows(rowsWithChartLinks);
  },[clearPrivateState]);
@@ -103,15 +104,15 @@ export default function SpecialEquipmentPage(){
   event.preventDefault();
   const authGeneration=authGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  if(!fleet||!form.vehicle_id||!["owner","fleet_manager"].includes(fleet.role))return;
+  if(!fleet||!form.vehicle_id||!["owner","fleet_manager"].includes(fleet.role)||busy||saveInFlightRef.current)return;
   const vehicle=vehicles.find(v=>v.id===form.vehicle_id);
   if(!vehicle||vehicle.is_demo){setMessage("לא ניתן לשמור ציוד לרכב הדגמה או לרכב שאינו בצי.");return;}
   const values={travel_height_cm:num(form.travel_height_cm),travel_width_cm:num(form.travel_width_cm),travel_length_cm:num(form.travel_length_cm),working_height_cm:num(form.working_height_cm),working_width_cm:num(form.working_width_cm),working_length_cm:num(form.working_length_cm),max_outreach_cm:num(form.max_outreach_cm),max_lifting_capacity_kg:num(form.max_lifting_capacity_kg)};
   if(!values.travel_height_cm||!values.travel_width_cm||!values.travel_length_cm||!form.axle_configuration.trim()){setMessage("חובה למלא מידות נסיעה ותצורת סרנים.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
-  setBusy(true);setMessage("");
-  const uploadedPaths=[];
+  const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
+  const uploadedPaths=[];let preserveSaveLock=false;
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
    let chartPath=existing?.lifting_chart_document_path||null;
@@ -121,9 +122,9 @@ export default function SpecialEquipmentPage(){
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
     const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
-    const {error}=await supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false});
-    if(error)throw error;
     uploadedPaths.push(path);
+    const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
+    if(error)throw error;
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
     return path;
    };
@@ -131,35 +132,73 @@ export default function SpecialEquipmentPage(){
    if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf");
    if(!isCurrent())return;
    const payload={fleet_id:fleet.id,vehicle_id:vehicle.id,equipment_kind:form.equipment_kind,manufacturer:form.manufacturer.trim()||null,model:form.model.trim()||null,serial_number:form.serial_number.trim()||null,...values,axle_configuration:form.axle_configuration.trim(),lifting_chart_document_path:chartPath,operating_manual_document_path:manualPath};
-   const {error}=await supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"});
-   if(error)throw error;
+   let writeError=null;
+   try{
+    const result=await withTimeout(supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"}),15000,"שמירת פרופיל הציוד ארכה יותר מדי.");
+    writeError=result.error;
+   }catch(error){writeError=error;}
+   if(writeError){
+    // The original upsert may still commit after a client timeout or lost response.
+    // Keep newly uploaded evidence until the database outcome is unambiguous.
+    uploadedPaths.length=0;
+    const {data:stored,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
+      .select("fleet_id,vehicle_id,equipment_kind,manufacturer,model,serial_number,travel_height_cm,travel_width_cm,travel_length_cm,working_height_cm,working_width_cm,working_length_cm,max_outreach_cm,max_lifting_capacity_kg,axle_configuration,lifting_chart_document_path,operating_manual_document_path")
+      .eq("fleet_id",fleet.id).eq("vehicle_id",vehicle.id).maybeSingle(),12000,"לא ניתן לאמת אם פרופיל הציוד נשמר.");
+    if(verifyError){preserveSaveLock=true;throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים שהועלו נשמרו מטעמי בטיחות כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");}
+    const committed=!!stored&&Object.entries(payload).every(([key,value])=>
+      value==null?stored[key]==null:String(stored[key])===String(value));
+    if(!committed){preserveSaveLock=true;throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");}
+   }
    uploadedPaths.length=0;
    if(!isCurrent())return;
    setChart(null);setManual(null);
-   await load(authGeneration);
-   if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו ונשלחו לבדיקה מחדש. הם עדיין אינם מאושרים לניווט.");
+   try{
+    await load(authGeneration);
+    if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו ונשלחו לבדיקה מחדש. הם עדיין אינם מאושרים לניווט.");
+   }catch(refreshError){
+    if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.");
+   }
   }catch(error){
    if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{if(isCurrent())setBusy(false);}
+  }finally{if(!preserveSaveLock&&saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(!preserveSaveLock&&isCurrent())setBusy(false);}
  }
  async function review(row,decision){
   const authGeneration=authGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  if(!fleet||!["owner","fleet_manager"].includes(fleet.role)){setMessage("אין הרשאה לבדוק ציוד מיוחד.");return;}
+  if(!fleet||!["owner","fleet_manager"].includes(fleet.role)||busy||reviewInFlightRef.current){setMessage("אין הרשאה לבדוק ציוד מיוחד או שהפעולה כבר מתבצעת.");return;}
   const note=(notes[row.id]||"").trim();if(note.length<5){setMessage("יש לכתוב הערת בדיקה באורך 5 תווים לפחות.");return;}
-  setBusy(true);setMessage("");
+  const reviewLockToken={};reviewInFlightRef.current=reviewLockToken;setBusy(true);setMessage("");
   try{
-   const {error}=await supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note});
+   let reviewError=null;
+   try{
+    const result=await withTimeout(supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note}),15000,"בדיקת הציוד ארכה יותר מדי.");
+    reviewError=result.error;
+   }catch(error){reviewError=error;}
    if(!isCurrent())return;
-   if(error){setMessage("בדיקת הציוד נכשלה: "+error.message);return;}
-   await load(authGeneration);
-   if(!isCurrent())return;
-   setNotes(current=>({...current,[row.id]:""}));
-   setMessage(decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
+   if(reviewError){
+    const {data:current,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
+      .select("evidence_status,evidence_verified_by,evidence_review_note")
+      .eq("fleet_id",fleet.id).eq("vehicle_id",row.vehicle_id).eq("id",row.id).maybeSingle(),12000,"לא ניתן לאמת את תוצאת בדיקת הציוד.");
+    if(verifyError){
+      if(isCurrent())setMessage("לא ניתן לוודא אם בדיקת הציוד נשמרה. רענן את הרשימה לפני ניסיון נוסף.");
+      return;
+    }
+    const committed=!!current&&current.evidence_status===decision&&current.evidence_review_note===note&&
+      (decision!=="verified"||current.evidence_verified_by===authUserIdRef.current);
+    if(!committed){setMessage("בדיקת הציוד נכשלה: "+(reviewError.message||"לא התקבל אישור שמירה."));return;}
+   }
+   try{
+    const refreshed=await load(authGeneration);
+    if(!isCurrent())return;
+    setNotes(current=>({...current,[row.id]:""}));
+    setMessage(refreshed===false?"תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה. רענן את המסך.":decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
+   }catch(refreshError){
+    if(isCurrent())setMessage("תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה. רענן את המסך.");
+   }
   }catch(error){
    if(isCurrent())setMessage("בדיקת הציוד נכשלה: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{if(isCurrent())setBusy(false);}
+  }finally{if(reviewInFlightRef.current===reviewLockToken)reviewInFlightRef.current=null;if(isCurrent())setBusy(false);}
  }
  if(loading)return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20}}>טוען סביבת עבודה מאובטחת…</main>;
  return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20,fontFamily:"Arial,sans-serif",color:"#182230"}}>

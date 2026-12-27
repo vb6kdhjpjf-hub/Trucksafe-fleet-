@@ -7,6 +7,7 @@ import TurnstileCaptcha from "../components/TurnstileCaptcha";
 import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.mjs";
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function Home() {
   const [session,setSession]=useState(null);
@@ -17,6 +18,10 @@ export default function Home() {
   const fleetLoadRef=useRef(0);
   const authGenerationRef=useRef(0);
   const authUserIdRef=useRef(null);
+  const vehicleCreateRequestRef=useRef(null);
+  const vehicleCreateInFlightRef=useRef(null);
+  const liveLocationRequestRef=useRef(0);
+  const liveLocationInFlightRef=useRef(false);
   const [busy,setBusy]=useState(false);
   const [mode,setMode]=useState("login");
   const [email,setEmail]=useState("");
@@ -64,7 +69,8 @@ export default function Home() {
     setWorkspaceChecked(false);
     setWorkspaceError("");
     const isCurrent=()=>requestId===fleetLoadRef.current&&authGeneration===authGenerationRef.current;
-    const membershipResult=await supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2);
+    try{
+    const membershipResult=await withTimeout(supabase.from("fleet_members").select("fleet_id,role").eq("user_id",user.id).limit(2),10000,"בדיקת החברות בצי ארכה יותר מדי.");
     if(!isCurrent())return;
     if(membershipResult.error){
       setFleet(null);
@@ -90,7 +96,7 @@ export default function Home() {
         return;
       }
       role=membership.role;
-      const fleetResult=await supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single();
+      const fleetResult=await withTimeout(supabase.from("fleets").select("id,name").eq("id",membership.fleet_id).single(),10000,"טעינת פרטי הצי ארכה יותר מדי.");
       if(!isCurrent())return;
       if(fleetResult.error){
         setFleet(null);
@@ -101,7 +107,7 @@ export default function Home() {
       current=fleetResult.data;
     }else{
       // Recover an existing owner's workspace before ever offering to create a new one.
-      const ownedResult=await supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2);
+      const ownedResult=await withTimeout(supabase.from("fleets").select("id,name").eq("owner_user_id",user.id).limit(2),10000,"בדיקת הארגון הקיים ארכה יותר מדי.");
       if(!isCurrent())return;
       if(ownedResult.error){
         setFleet(null);
@@ -125,23 +131,23 @@ export default function Home() {
     }
     setFleet({...current,role});
     setWorkspaceChecked(true);
-    const [v,d,tr,inc,incRows,ta,active,maint]=await Promise.all([
+    const [v,d,tr,inc,incRows,ta,latestLocations,maint]=await withTimeout(Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,vehicle_type,body_type,status,assigned_driver_id,test_due_at,insurance_due_at,registration_due_at,next_service_at,routing_vehicle_type,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg,is_demo").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("drivers").select("id,full_name,phone,status,license_number,license_class,license_expires_at").eq("fleet_id",current.id).order("created_at",{ascending:false}),
       supabase.from("trips").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).eq("status","active"),
       supabase.from("incidents").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).neq("status","resolved"),
       supabase.from("incidents").select("id,incident_type,severity,description,status,reported_at,vehicle_id").eq("fleet_id",current.id).neq("status","resolved").order("reported_at",{ascending:false}).limit(8),
       supabase.from("tasks").select("id",{count:"exact",head:true}).eq("fleet_id",current.id).in("status",["pending","assigned","in_progress"]),
-      supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",current.id).eq("status","active"),
+      supabase.rpc("get_latest_trip_locations",{p_fleet_id:current.id}),
       supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,status,description").eq("fleet_id",current.id).neq("status","completed").order("scheduled_at",{ascending:true}).limit(30)
-    ]);
+    ]),15000,"טעינת נתוני לוח הבקרה ארכה יותר מדי.");
     if(!isCurrent())return;
     if(v.error)setMessage("שגיאה בטעינת כלי הרכב: "+v.error.message);
     else {
-      const {data:verificationRows,error:verificationError}=await supabase
+      const {data:verificationRows,error:verificationError}=await withTimeout(supabase
         .from("vehicles")
         .select("id,registration_verification_status,registration_document_path,registration_document_uploaded_at,registration_verified_at,registration_verification_note")
-        .eq("fleet_id",current.id);
+        .eq("fleet_id",current.id),10000,"טעינת מסמכי הרכב ארכה יותר מדי.");
       if(!isCurrent())return;
       const verificationById=new Map((verificationRows||[]).map(row=>[row.id,row]));
       setRegistrationSchemaReady(!verificationError);
@@ -153,29 +159,34 @@ export default function Home() {
     if(incRows.error)setMessage("שגיאה בטעינת פירוט אירועי בטיחות: "+incRows.error.message); else setIncidentAlerts(incRows.data||[]);
     if(ta.error)setMessage("שגיאה בטעינת המשימות: "+ta.error.message); else setActiveTasks(ta.count||0);
     if(maint.error)setMessage("שגיאה בטעינת תזכורות תחזוקה: "+maint.error.message); else setMaintenanceAlerts(maint.data||[]);
-    if(active.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+active.error.message);setLiveLocations([]);} else if(active.data?.length){
-      const points=await Promise.all(active.data.map(async trip=>{
-        const {data:loc,error:locError}=await supabase.from("trip_locations").select("latitude,longitude,speed_kmh,heading_degrees,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-        return locError||!loc?null:{...trip,...loc,driver: (d.data||[]).find(x=>x.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:(v.data||[]).find(x=>x.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-      }));
-      if(!isCurrent())return;
-      setLiveLocations(points.filter(Boolean));
-    } else setLiveLocations([]);
+    if(latestLocations.error){setMessage("שגיאה בטעינת מיקומי נסיעות: "+latestLocations.error.message);setLiveLocations([]);}
+    else setLiveLocations((latestLocations.data||[]).map(loc=>({...loc,id:loc.trip_id,driver:loc.driver_name||"נהג לא ידוע",vehicle:loc.vehicle_registration||"רכב לא ידוע"})));
+    }catch(error){
+      if(isCurrent()){
+        setFleet(null);
+        setWorkspaceError("טעינת הצי נכשלה: "+(error?.message||"שגיאה לא ידועה")+". רענן את המסך לפני ניסיון נוסף.");
+        setWorkspaceChecked(true);
+      }
+    }
   }
 
   async function refreshLiveLocations() {
-    if(!fleet?.id) return;
+    if(!fleet?.id||liveLocationInFlightRef.current)return;
+    const requestId=++liveLocationRequestRef.current;
     const authGeneration=authGenerationRef.current;
     const currentFleetId=fleet.id;
-    const {data:trips,error}=await supabase.from("trips").select("id,driver_id,vehicle_id").eq("fleet_id",currentFleetId).eq("status","active");
-    if(error||authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId) return;
-    const points=await Promise.all((trips||[]).map(async trip=>{
-      const {data:loc,error:locError}=await supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at").eq("trip_id",trip.id).order("recorded_at",{ascending:false}).limit(1).maybeSingle();
-      if(locError||!loc) return null;
-      return {...trip,...loc,driver:drivers.find(d=>d.id===trip.driver_id)?.full_name||"נהג לא ידוע",vehicle:vehicles.find(v=>v.id===trip.vehicle_id)?.registration_number||"רכב לא ידוע"};
-    }));
-    if(authGeneration!==authGenerationRef.current||fleet?.id!==currentFleetId)return;
-    setLiveLocations(points.filter(Boolean));
+    const isCurrent=()=>requestId===liveLocationRequestRef.current&&authGeneration===authGenerationRef.current&&fleet?.id===currentFleetId;
+    liveLocationInFlightRef.current=true;
+    try{
+      const {data,error}=await withTimeout(supabase.rpc("get_latest_trip_locations",{p_fleet_id:currentFleetId}),12000,"רענון מיקומי הנהגים ארך יותר מדי.");
+      if(!isCurrent())return;
+      if(error){setMessage("שגיאה ברענון מיקומי הנהגים: "+error.message);return;}
+      setLiveLocations((data||[]).map(loc=>({...loc,id:loc.trip_id,driver:loc.driver_name||"נהג לא ידוע",vehicle:loc.vehicle_registration||"רכב לא ידוע"})));
+    }catch(error){
+      if(isCurrent())setMessage("רענון מיקומי הנהגים נכשל: "+(error?.message||"שגיאה לא ידועה"));
+    }finally{
+      if(requestId===liveLocationRequestRef.current)liveLocationInFlightRef.current=false;
+    }
   }
 
   useEffect(()=>{
@@ -197,6 +208,8 @@ export default function Home() {
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
       fleetLoadRef.current+=1;
+      liveLocationRequestRef.current+=1;liveLocationInFlightRef.current=false;
+      vehicleCreateRequestRef.current=null;vehicleCreateInFlightRef.current=null;
       setFleet(null);setWorkspaceChecked(false);setWorkspaceError("");
       setVehicles([]);setDrivers([]);setActiveTrips(0);setOpenIncidents(0);setIncidentAlerts([]);
       setActiveTasks(0);setMaintenanceAlerts([]);setLiveLocations([]);
@@ -291,7 +304,7 @@ export default function Home() {
         setLoading(false);
       }
     });
-    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;fleetLoadRef.current+=1;liveLocationRequestRef.current+=1;liveLocationInFlightRef.current=false;subscription.unsubscribe();};
   },[]);
 
   function resetCaptcha(){
@@ -388,9 +401,11 @@ export default function Home() {
 
   async function addVehicle(e){
     e.preventDefault();
-    if(!fleet?.id||!isSupportedFleetRole(fleet.role)||!["owner","fleet_manager"].includes(fleet.role)){setMessage("רק בעלים או מנהל צי יכולים להוסיף רכב.");return;}
+    const generation=authGenerationRef.current,userId=authUserIdRef.current,fleetId=fleet?.id;
+    const isCurrent=()=>generation===authGenerationRef.current&&Boolean(userId)&&userId===authUserIdRef.current&&userId===session?.user?.id&&fleetId===fleet?.id;
+    if(!fleetId||!userId||!isSupportedFleetRole(fleet.role)||!["owner","fleet_manager"].includes(fleet.role)){setMessage("רק בעלים או מנהל צי יכולים להוסיף רכב.");return;}
+    if(vehicleCreateInFlightRef.current)return;
     if(!hasEligibleSelectedDriver()){setMessage("הנהג שנבחר אינו פעיל או שרישיון הנהיגה שלו פג/לא הוגדר. יש לבחור נהג מתאים או להשאיר ללא שיוך.");return;}
-    setBusy(true);setMessage("");
     const optionalNumber=value=>value.trim()===""?null:Number(value);
     const routing={
       height_cm:optionalNumber(heightCm),
@@ -412,24 +427,67 @@ export default function Home() {
       !Number.isFinite(routing.empty_weight_kg)||routing.empty_weight_kg<500||routing.empty_weight_kg>routing.gross_weight_kg||
       !Number.isInteger(routing.axle_count)||routing.axle_count<2||routing.axle_count>12||
       !Number.isInteger(routing.trailer_count)||routing.trailer_count<0||routing.trailer_count>3||
-      (!Number.isFinite(routing.weight_per_axle_kg)||routing.weight_per_axle_kg<500||routing.weight_per_axle_kg>30000)||
+      !Number.isFinite(routing.weight_per_axle_kg)||routing.weight_per_axle_kg<500||routing.weight_per_axle_kg>30000||
       !["StraightTruck","Tractor"].includes(routing.routing_vehicle_type)
     )){
       setMessage("פרטי הניתוב חלקיים או לא תקינים. יש למלא גובה, רוחב, אורך, משקל כולל מותר, משקל ריק ומספר סרנים בטווחים המוצגים, או להשאיר את כל פרטי הניתוב ריקים.");
-      setBusy(false);
       return;
     }
-    const payload={fleet_id:fleet.id,registration_number:registration.trim(),vehicle_type:vehicleType,body_type:bodyType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,
+    const payload={fleet_id:fleetId,registration_number:registration.trim(),vehicle_type:vehicleType,body_type:bodyType,make:vehicleMake.trim()||null,status:"available",assigned_driver_id:assignedDriverId||null,
       ...(supplied?routing:{height_cm:null,width_cm:null,length_cm:null,gross_weight_kg:null,empty_weight_kg:null,axle_count:null,trailer_count:0,weight_per_axle_kg:null,routing_vehicle_type:null})
     };
-    const {error}=await supabase.from("vehicles").insert(payload);
-    if(error)setMessage("לא הצלחנו להוסיף רכב: "+error.message);
-    else {
+    if(!payload.registration_number){setMessage("יש להזין מספר רישוי לרכב.");return;}
+    const storageKey="trucksafe:vehicle-create:"+fleetId+":"+userId;
+    const requestPayload=JSON.stringify(payload);
+    let pending=vehicleCreateRequestRef.current;
+    if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestPayload){
+      let stored=null;
+      try{if(typeof window!=="undefined"){const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");if(parsed?.fingerprint===requestPayload&&typeof parsed.id==="string")stored=parsed;}}catch{}
+      pending=stored?{...stored,storageKey}:{fingerprint:requestPayload,id:globalThis.crypto.randomUUID(),storageKey};
+      vehicleCreateRequestRef.current=pending;
+      if(!stored)try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify({fingerprint:requestPayload,id:pending.id}));}catch{}
+    }
+    const requestId=pending.id;
+    const vehicleCreateLockToken={};vehicleCreateInFlightRef.current=vehicleCreateLockToken;setBusy(true);setMessage("");
+    try{
+      const {error}=await withTimeout(supabase.from("vehicles").insert({...payload,id:requestId}),15000,"שמירת הרכב ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים.");
+      if(!isCurrent())return;
+      if(error){
+        if(error.code!=="23505")throw error;
+        const {data:byId,error:idError}=await withTimeout(supabase.from("vehicles").select("id,fleet_id,registration_number").eq("fleet_id",fleetId).eq("id",requestId).maybeSingle(),10000,"אימות שמירת הרכב ארך יותר מדי.");
+        if(!isCurrent())return;
+        if(idError)throw idError;
+        let confirmed=Boolean(byId&&byId.registration_number===payload.registration_number);
+        if(!confirmed){
+          const {data:byRegistration,error:registrationError}=await withTimeout(
+            supabase.from("vehicles").select("id,fleet_id,registration_number,vehicle_type,body_type,make,assigned_driver_id,height_cm,width_cm,length_cm,gross_weight_kg,empty_weight_kg,axle_count,trailer_count,weight_per_axle_kg,routing_vehicle_type").eq("fleet_id",fleetId).eq("registration_number",payload.registration_number).maybeSingle(),
+            10000,
+            "בדיקת מספר הרישוי הקיים ארכה יותר מדי."
+          );
+          if(!isCurrent())return;
+          if(registrationError)throw registrationError;
+          confirmed=Boolean(byRegistration&&byRegistration.vehicle_type===payload.vehicle_type&&byRegistration.body_type===payload.body_type&&byRegistration.make===payload.make&&byRegistration.assigned_driver_id===payload.assigned_driver_id&&
+            Number(byRegistration.height_cm??0)===Number(payload.height_cm??0)&&Number(byRegistration.width_cm??0)===Number(payload.width_cm??0)&&Number(byRegistration.length_cm??0)===Number(payload.length_cm??0)&&Number(byRegistration.gross_weight_kg??0)===Number(payload.gross_weight_kg??0)&&Number(byRegistration.empty_weight_kg??0)===Number(payload.empty_weight_kg??0)&&Number(byRegistration.axle_count??0)===Number(payload.axle_count??0)&&Number(byRegistration.trailer_count??0)===Number(payload.trailer_count??0)&&Number(byRegistration.weight_per_axle_kg??0)===Number(payload.weight_per_axle_kg??0)&&byRegistration.routing_vehicle_type===payload.routing_vehicle_type);
+        }
+        if(!confirmed)throw new Error("מספר הרישוי כבר קיים בצי עם פרטים אחרים. בדוק את הרכב הקיים לפני ניסיון נוסף.");
+      }
+      if(!isCurrent())return;
+      vehicleCreateRequestRef.current=null;
+      try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
       setRegistration("");setVehicleMake("");setAssignedDriverId("");setBodyType("rigid_truck");setShowVehicle(false);
       setRoutingVehicleType("StraightTruck");setHeightCm("");setWidthCm("");setLengthCm("");setGrossWeightKg("");setEmptyWeightKg("");setAxleCount("");setTrailerCount("0");setWeightPerAxleKg("");
-      await loadFleet(session.user);setMessage("הרכב נוסף לצי.");
+      try{
+        await loadFleet(session.user);
+        if(isCurrent())setMessage("הרכב נשמר לצי. אם הרשימה לא התעדכנה, רענן את המסך לפני ניסיון נוסף.");
+      }catch(refreshError){
+        if(isCurrent())setMessage("הרכב נשמר, אך רשימת הצי לא התרעננה. רענן את המסך לפני ניסיון נוסף.");
+      }
+    }catch(error){
+      if(isCurrent())setMessage("לא הצלחנו להוסיף רכב: "+(error?.message||"שגיאה")+". מפתח הבקשה נשמר כדי למנוע כפילות.");
+    }finally{
+      if(vehicleCreateInFlightRef.current===vehicleCreateLockToken)vehicleCreateInFlightRef.current=null;
+      if(isCurrent())setBusy(false);
     }
-    setBusy(false);
   }
 
   function startEditVehicle(vehicle) {

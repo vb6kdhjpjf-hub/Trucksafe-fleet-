@@ -7,6 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight, MapPin, RefreshCw, Truck, AlertTriangle } from "lucide-react";
 import { getDemoRoadEvents, getVisibleDemoRoadEvents, getNearestFreshVehicleLocation } from "../../lib/road-event-demo.mjs";
 import { isValidIsraelGpsPoint, pruneInactiveTripHistory } from "../../lib/map-location-safety.mjs";
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function FleetMapPage() {
   const router = useRouter();
@@ -55,29 +56,29 @@ export default function FleetMapPage() {
     if (loadingLocations.current.get(id) === requestGeneration) return;
     loadingLocations.current.set(id, requestGeneration);
     try {
-      const { data: trips, error: tripError } = await supabase.from("trips")
+      const { data: trips, error: tripError } = await withTimeout(supabase.from("trips")
         .select("id,driver_id,vehicle_id,origin_address,destination_address,started_at")
-        .eq("fleet_id", id).eq("status", "active");
+        .eq("fleet_id", id).eq("status", "active"),15000,"טעינת הנסיעות הפעילות למפה ארכה יותר מדי.");
       if (tripError) throw tripError;
       const activeTripIds = new Set((trips || []).map(trip => trip.id));
       const nextHistoryByTrip = new Map(historyByTrip.current);
       pruneInactiveTripHistory(nextHistoryByTrip, activeTripIds);
-      const points = await Promise.all((trips || []).map(async trip => {
+      const {data:latestRows,error:latestError}=await withTimeout(
+        supabase.rpc("get_latest_trip_locations",{p_fleet_id:id}),
+        15000,
+        "טעינת מיקומי הנהגים ארכה יותר מדי."
+      );
+      if(latestError)throw latestError;
+      const latestByTrip=new Map((latestRows||[]).map(location=>[location.trip_id,location]));
+      const points = await withTimeout(Promise.all((trips || []).map(async trip => {
         const cachedHistory = nextHistoryByTrip.get(trip.id);
         const historyQuery = cachedHistory
           ? Promise.resolve({ data: null, error: null })
           : supabase.from("trip_locations").select("latitude,longitude,recorded_at")
-              .eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(3000);
-        const [latest, historyResult, driverResult, vehicleResult] = await Promise.all([
-          supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at")
-            .eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
-          historyQuery,
-          supabase.from("drivers").select("full_name").eq("id", trip.driver_id).maybeSingle(),
-          supabase.from("vehicles").select("registration_number").eq("id", trip.vehicle_id).maybeSingle()
-        ]);
-        const childError = latest.error || historyResult.error || driverResult.error || vehicleResult.error;
-        if (childError) throw childError;
-        const loc = latest.data;
+              .eq("fleet_id",id).eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(3000);
+        const historyResult=await historyQuery;
+        if(historyResult.error)throw historyResult.error;
+        const loc=latestByTrip.get(trip.id);
         if (!loc || !isValidIsraelGpsPoint(loc)) return null;
         const history = (cachedHistory || (historyResult.data || []).reverse())
           .filter(point => isValidIsraelGpsPoint(point));
@@ -87,8 +88,8 @@ export default function FleetMapPage() {
           if (history.length > 3000) history.shift();
         }
         nextHistoryByTrip.set(trip.id, history);
-        return { ...trip, ...loc, history, driver: driverResult.data?.full_name || "נהג", vehicle: vehicleResult.data?.registration_number || "רכב" };
-      }));
+        return { ...trip, ...loc, id:trip.id, history, driver: loc.driver_name || "נהג", vehicle: loc.vehicle_registration || "רכב" };
+      })),20000,"טעינת מסלולי הנסיעה למפה ארכה יותר מדי.");
       if (authGeneration !== authGenerationRef.current || requestGeneration !== locationRequestGenerationRef.current || activeFleetIdRef.current !== id) return;
       historyByTrip.current = nextHistoryByTrip;
       setLocations(points.filter(Boolean));
@@ -134,12 +135,12 @@ export default function FleetMapPage() {
       }
     });
     const initialAuthGeneration = authGenerationRef.current;
-    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error: sessionError }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (sessionError || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
       setSession(data.session);
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");

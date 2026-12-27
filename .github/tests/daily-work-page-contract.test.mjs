@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const page=readFileSync(new URL("../../app/daily-work/page.js",import.meta.url),"utf8");
+
+test("daily work authentication, workspace and data bundles are bounded",()=>{
+ assert.match(page,/function withTimeout\(promise,ms,message\)/);
+ assert.match(page,/supabase\.auth\.getSession\(\),10000/);
+ assert.match(page,/resolveFleetWorkspace\(supabase, user\.id\),12000/);
+ assert.match(page,/טעינת נתוני קווי החלוקה ארכה יותר מדי/);
+ assert.match(page,/טעינת תחנות ונסיעות קווי החלוקה ארכה יותר מדי/);
+});
+
+test("daily-work plan creation keeps a persistent idempotency key and has a bounded RPC",()=>{
+ assert.match(page,/createPlanInFlightRef\.current/);
+ assert.match(page,/createRequestStorageKey\("create_daily_work_plan"/);
+ assert.match(page,/p_idempotency_key: attempt\.key/);
+ assert.match(page,/יצירת תוכנית העבודה ארכה יותר מדי/);
+ assert.match(page,/תוכנית העבודה נשמרה, אך הרשימה לא התרעננה/);
+});
+
+test("daily-work mutations have bounded server calls and truthful refresh feedback",()=>{
+ for(const msg of ["שיוך תחנת המשלוח ארך יותר מדי","הסרת תחנת המשלוח ארכה יותר מדי","פתיחת נסיעת קו החלוקה ארכה יותר מדי","דילוג על התחנה ארך יותר מדי","הפעלת קו החלוקה ארכה יותר מדי","שמירת נתוני השקילה ארכה יותר מדי"])assert.ok(page.includes(msg),msg);
+ assert.match(page,/תחנת הלקוח צורפה, אך הרשימה לא התרעננה/);
+ assert.match(page,/תחנת הלקוח הוסרה, אך הרשימה לא התרעננה/);
+ assert.match(page,/נסיעת החלוקה נפתחה ונשמרה, אך הרשימה לא התרעננה/);
+ assert.match(page,/התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה/);
+});

@@ -505,3 +505,54 @@ button, a { -webkit-tap-highlight-color: transparent; }
     white-space: nowrap;
   }
 }
+
+
+/* iOS/mobile navigation fix: dropdowns must not be clipped by the header scroller. */
+@media (max-width: 700px) {
+  .drivers-header-actions {
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+    flex-wrap: wrap !important;
+  }
+
+  .fleet-nav-groups {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .fleet-nav-group {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .fleet-nav-menu {
+    position: absolute;
+    z-index: 1000;
+    top: calc(100% + 7px);
+    right: 0;
+    max-height: min(65vh, 420px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+
+/* Trip dossier print layout: hide controls and print the complete, readable record. */
+.trip-history-page { overflow-wrap: anywhere; }
+.trip-history-page h3, .trip-history-page h4 { break-after: avoid; }
+.trip-history-page img { max-width: 100%; }
+@media print {
+  body { background: #fff !important; }
+  .trip-history-page > header { display: none !important; }
+  .trip-history-page article:not(.trip-history-dossier-active) { display: none !important; }
+  .trip-history-page { padding: 0 !important; min-height: 0 !important; background: #fff !important; color: #111 !important; }
+  .trip-history-action { display: none !important; }
+  .trip-history-page article { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: auto; }
+  .trip-history-page section, .trip-history-page figure, .trip-history-page table { break-inside: avoid; }
+  .trip-history-page a { color: #111 !important; text-decoration: underline; }
+  .trip-history-page h3 { margin-top: 18px; }
+}
