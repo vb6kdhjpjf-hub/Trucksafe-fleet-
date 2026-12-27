@@ -112,7 +112,7 @@ export default function SpecialEquipmentPage(){
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
   const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
-  const uploadedPaths=[];
+  const uploadedPaths=[];let preserveSaveLock=false;
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
    let chartPath=existing?.lifting_chart_document_path||null;
@@ -144,10 +144,10 @@ export default function SpecialEquipmentPage(){
     const {data:stored,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
       .select("fleet_id,vehicle_id,equipment_kind,manufacturer,model,serial_number,travel_height_cm,travel_width_cm,travel_length_cm,working_height_cm,working_width_cm,working_length_cm,max_outreach_cm,max_lifting_capacity_kg,axle_configuration,lifting_chart_document_path,operating_manual_document_path")
       .eq("fleet_id",fleet.id).eq("vehicle_id",vehicle.id).maybeSingle(),12000,"לא ניתן לאמת אם פרופיל הציוד נשמר.");
-    if(verifyError)throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים שהועלו נשמרו מטעמי בטיחות כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");
+    if(verifyError){preserveSaveLock=true;throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים שהועלו נשמרו מטעמי בטיחות כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");}
     const committed=!!stored&&Object.entries(payload).every(([key,value])=>
       value==null?stored[key]==null:String(stored[key])===String(value));
-    if(!committed)throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
+    if(!committed){preserveSaveLock=true;throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");}
    }
    uploadedPaths.length=0;
    if(!isCurrent())return;
@@ -161,7 +161,7 @@ export default function SpecialEquipmentPage(){
   }catch(error){
    if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{if(saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(isCurrent())setBusy(false);}
+  }finally{if(!preserveSaveLock&&saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(!preserveSaveLock&&isCurrent())setBusy(false);}
  }
  async function review(row,decision){
   const authGeneration=authGenerationRef.current;
