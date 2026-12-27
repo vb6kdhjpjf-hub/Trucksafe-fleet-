@@ -9,6 +9,7 @@ import { ArrowRight, AlertTriangle, Plus, RefreshCw, ShieldAlert } from "lucide-
 
 const blank = { road_name: "", restriction_type: "height", direction: "", max_height_m: "", max_weight_t: "", max_width_m: "", max_length_m: "", valid_from: "", valid_until: "", active_from: "", active_until: "", latitude: "", longitude: "", start_latitude: "", start_longitude: "", end_latitude: "", end_longitude: "", location_accuracy_m: "", measured_clearance_m: "", measurement_date: "", measurement_accuracy_cm: "", measurement_method: "", measurement_location_note: "", measurement_document_url: "", structure_id: "", road_segment_id: "", lane_id: "", passage_length_m: "", surveyor: "", posted_clearance_status: "unknown", posted_clearance_m: "", measurement_coverage: { both_sides_measured: false, lane_center_measured: false, left_edge_measured: false, right_edge_measured: false, hanging_installations_checked: false, passage_center_measured: false }, source_type: "user_report", source_name: "", source_url: "", source_reference: "", source_updated_at: "", expires_at: "", notes: "" };
 const labels = { height: "גובה מרבי", weight: "משקל מרבי", width: "רוחב מרבי", length: "אורך מרבי", hazmat: "חומרים מסוכנים", time_window: "הגבלת שעות", closed: "כביש סגור", other: "אחר" };
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 const isValidMeasurementDate = value => {
   if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -31,19 +32,25 @@ export default function RoadRestrictionsPage() {
   const [reviewBusy, setReviewBusy] = useState(null);
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
+  const loadGenerationRef=useRef(0);
+  const restrictionCreateRequestRef=useRef(null);
+  const restrictionSaveInFlightRef=useRef(false);
 
   async function load(id, authGeneration = authGenerationRef.current) {
-    const { data, error } = await supabase.from("road_restrictions").select("*").eq("fleet_id", id).order("is_active", { ascending: false }).order("road_name");
-    if (authGeneration !== authGenerationRef.current) return;
-    if (error) setMessage("לא ניתן לטעון מגבלות דרך: " + error.message);
-    else setRows(data || []);
+    const requestGeneration=++loadGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
+    const { data, error } = await withTimeout(supabase.from("road_restrictions").select("*").eq("fleet_id", id).order("is_active", { ascending: false }).order("road_name"),15000,"טעינת מגבלות הדרך ארכה יותר מדי.");
+    if (!isCurrent()) return false;
+    if (error) { setMessage("לא ניתן לטעון מגבלות דרך: " + error.message); return false; }
+    setRows(data || []);
+    return true;
   }
 
   useEffect(() => {
     if (!isSupabaseConfigured) { setMessage("החיבור למסד הנתונים אינו מוגדר."); setLoading(false); return; }
     let alive = true;
     const clearPrivateState = () => {
-      authGenerationRef.current += 1;
+      authGenerationRef.current += 1;loadGenerationRef.current+=1;restrictionCreateRequestRef.current=null;restrictionSaveInFlightRef.current=false;
       setSession(null); setFleet(null); setRows([]); setForm(blank); setShowForm(false);
       setReviewNotes({}); setReviewBusy(null); setBusy(false); setMessage("");
     };
@@ -60,12 +67,12 @@ export default function RoadRestrictionsPage() {
         authUserIdRef.current = null; clearPrivateState(); router.replace("/");
       }
     });
-    supabase.auth.getSession().then(async ({ data, error }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
       setSession(data.session);
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id),12000,"טעינת סביבת הצי ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
@@ -76,7 +83,7 @@ export default function RoadRestrictionsPage() {
       await load(workspace.fleet.id, initialAuthGeneration);
       if (alive && initialAuthGeneration === authGenerationRef.current) setLoading(false);
     }).catch(e => { if (alive && initialAuthGeneration === authGenerationRef.current) { setMessage("שגיאה בטעינה: " + e.message); setLoading(false); } });
-    return () => { alive = false; authGenerationRef.current += 1; subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; loadGenerationRef.current += 1; subscription.unsubscribe(); };
   }, [router]);
 
   async function save(e) {
