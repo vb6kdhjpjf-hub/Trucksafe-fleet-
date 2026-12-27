@@ -94,8 +94,10 @@ export default function CustomersPage(){
 
   async function refresh(){
     if(!fleet)return;
-    try{await load(fleet.id);setMessage("מאגר הלקוחות עודכן.");}
-    catch(error){setMessage("רענון נכשל: "+(error?.message||"שגיאה"));}
+    const generation=authGenerationRef.current,userId=authUserIdRef.current;
+    const isCurrent=()=>generation===authGenerationRef.current&&userId===authUserIdRef.current;
+    try{await load(fleet.id,generation);if(isCurrent())setMessage("מאגר הלקוחות עודכן.");}
+    catch(error){if(isCurrent())setMessage("רענון נכשל: "+(error?.message||"שגיאה"));}
   }
 
   async function createCustomer(event){
