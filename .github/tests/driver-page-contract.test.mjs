@@ -40,3 +40,14 @@ test("a successful driver save or status update is not reported as failed when r
   assert.match(page, /פרטי הנהג נשמרו, אך הרשימה לא התרעננה/);
   assert.match(page, /סטטוס הנהג עודכן, אך הרשימה לא התרעננה/);
 });
+
+test("driver write locks belong to the initiating auth session",()=>{
+ assert.match(page,/const saveLockToken=\{\};saveInFlightRef\.current=saveLockToken/);
+ assert.match(page,/if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
+ assert.match(page,/const statusLockToken=\{\};statusInFlightRef\.current=statusLockToken/);
+ assert.match(page,/if\(statusInFlightRef\.current===statusLockToken\)statusInFlightRef\.current=null/);
+ assert.match(page,/const inviteLockToken=\{\};inviteInFlightRef\.current=inviteLockToken/);
+ assert.match(page,/if\(inviteInFlightRef\.current===inviteLockToken\)inviteInFlightRef\.current=null/);
+ assert.match(page,/const recoveryLockToken=\{\};recoveryInFlightRef\.current=recoveryLockToken/);
+ assert.match(page,/if\(recoveryInFlightRef\.current===recoveryLockToken\)recoveryInFlightRef\.current=null/);
+});
