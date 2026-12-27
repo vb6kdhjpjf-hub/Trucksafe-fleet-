@@ -58,7 +58,7 @@ begin
     where t.id=v_task_id and t.fleet_id=p_fleet_id for update;
     if not found then raise exception 'A selected task does not belong to this fleet'; end if;
     if v_task.task_type not in ('cargo_delivery','multi_stop_delivery')
-       or v_task.status not in ('assigned','in_progress')
+       or v_task.status is distinct from 'assigned'
        or v_task.assigned_driver_id is distinct from v_plan.driver_id
        or v_task.assigned_vehicle_id is distinct from v_plan.vehicle_id then
       raise exception 'Every task must be an assigned delivery task for this route driver and vehicle';
@@ -75,10 +75,12 @@ begin
     if exists (
       select 1 from public.shipments s
       where s.fleet_id=p_fleet_id and s.task_id=v_task_id
-        and (s.customer_id is null or s.assigned_driver_id is distinct from v_plan.driver_id
+        and (s.status not in ('planned','assigned')
+          or s.customer_id is null or s.assigned_driver_id is distinct from v_plan.driver_id
           or s.assigned_vehicle_id is distinct from v_plan.vehicle_id
           or not exists(select 1 from public.shipment_stops st where st.fleet_id=s.fleet_id and st.shipment_id=s.id)
-          or exists(select 1 from public.shipment_stops st where st.fleet_id=s.fleet_id and st.shipment_id=s.id and st.stop_type is distinct from 'delivery'))
+          or exists(select 1 from public.shipment_stops st where st.fleet_id=s.fleet_id and st.shipment_id=s.id
+            and (st.stop_type is distinct from 'delivery' or st.status is distinct from 'pending')))
     ) then raise exception 'All task shipments must have customer delivery stops assigned to this route driver and vehicle'; end if;
     if exists (
       select 1 from public.shipments s join public.shipment_stops st on st.fleet_id=s.fleet_id and st.shipment_id=s.id
@@ -641,6 +643,16 @@ begin
     join public.daily_work_plan_tasks rpt on rpt.fleet_id=s.fleet_id and rpt.task_id=s.task_id
     where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
     order by s.id,st.sequence_no for update of st;
+    perform 1 from public.delivery_proofs dp
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dp.fleet_id
+    join public.shipments s on s.fleet_id=dp.fleet_id and s.id=dp.shipment_id and s.task_id=rpt.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
+    order by dp.id for update of dp;
+    perform 1 from public.delivery_notes dn
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dn.fleet_id
+    join public.shipments s on s.fleet_id=dn.fleet_id and s.id=dn.shipment_id and s.task_id=rpt.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
+    order by dn.id for update of dn;
 
     if exists (
       select 1 from public.daily_work_plan_tasks rpt
