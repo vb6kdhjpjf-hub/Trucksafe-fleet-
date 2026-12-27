@@ -259,7 +259,7 @@ export default function ShipmentsPage(){
   const router=useRouter();
   const [user,setUser]=useState(null),[fleet,setFleet]=useState(null);
   const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]),[customers,setCustomers]=useState([]);
-  const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);
+  const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);\n  const [shipmentHistoryCapped,setShipmentHistoryCapped]=useState(false),[deliveryNotesCapped,setDeliveryNotesCapped]=useState(false);
   const [form,setForm]=useState(emptyForm),[showForm,setShowForm]=useState(false);
   const [results,setResults]=useState({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
   const [message,setMessage]=useState(""),[messageKind,setMessageKind]=useState("info");
@@ -322,7 +322,7 @@ export default function ShipmentsPage(){
       }))
     }));
     if(!isCurrent())return;
-    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setNotes(enrichedNotes);
+    setShipments(built);setDrivers(drv.data||[]);setVehicles(veh.data||[]);setCustomers(cust.data||[]);setNotes(enrichedNotes);setShipmentHistoryCapped((ship.data||[]).length===100);setDeliveryNotesCapped((doc.data||[]).length===100);
     setSettings(config.data||null);
     if(config.data)setSettingsForm({issuer_name:config.data.issuer_name||"",business_id:config.data.issuer_business_id||"",address:config.data.issuer_address||"",phone:config.data.issuer_phone||"",email:config.data.issuer_email||"",number_prefix:config.data.number_prefix||"DL"});
     else setSettingsForm({issuer_name:currentFleet.name||"",business_id:"",address:"",phone:"",email:"",number_prefix:"DL"});
@@ -333,7 +333,7 @@ export default function ShipmentsPage(){
     let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;
-      setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);
+      setUser(null);setFleet(null);setShipments([]);setDrivers([]);setVehicles([]);setNotes([]);setSettings(null);setShipmentHistoryCapped(false);setDeliveryNotesCapped(false);
       setResults({});setSelectedNote(null);setShowForm(false);setShowSettings(false);setForm(emptyForm());setReassigningShipmentId(null);setReassignmentAvailable(false);setReassignmentForm({vehicle_id:"",reason:""});
       createShipmentInFlightRef.current=false;createShipmentAttemptRef.current=null;
       setBusy(false);setMessage("");setLoading(false);
@@ -521,7 +521,7 @@ export default function ShipmentsPage(){
       <a className="nav-link" href="/drivers"><UserRound size={15}/> נהגים</a>{["owner","fleet_manager","dispatcher"].includes(role)&&<><a className="nav-link" href="/customers">לקוחות</a><a className="nav-link" href="/work-orders"><ClipboardList size={15}/> הזמנות עבודה</a></>}<a className="nav-link" href="/tasks"><ClipboardList size={15}/> משימות</a>
     </div></header>
     <section className="fleet-content shipments-page">
-      <div className="fleet-welcome"><div><small>תפעול משלוחים ואספקות</small><h2>משלוחים ותעודות משלוח</h2><p>{fleet?.name} · {shipments.length} משלוחים אחרונים</p></div>
+      <div className="fleet-welcome"><div><small>תפעול משלוחים ואספקות</small><h2>משלוחים ותעודות משלוח</h2><p>{fleet?.name} · {shipments.length} משלוחים אחרונים</p>{(shipmentHistoryCapped||deliveryNotesCapped)&&<p className="auth-message" role="status">לתשומת לבך: זו תצוגה חלקית. {shipmentHistoryCapped?"נטענו 100 המשלוחים האחרונים בלבד. ":""}{deliveryNotesCapped?"נטענו 100 תעודות המשלוח האחרונות בלבד. ":""}אין להשתמש במספרים המוצגים כסיכום מלא של היסטוריית החברה.</p>}</div>
       {canManage&&<button className="primary-btn" onClick={()=>{setShowForm(v=>!v);notify("");}}><Plus size={16}/> משלוח חדש</button>}</div>
       {message&&<div className="auth-message" role="status" style={messageKind==="success"?{background:"#eaf8f1",color:"#18794e"}:messageKind==="error"?{background:"#fff0f0",color:"#9b1c1c"}:{}}>{message}</div>}
       {canOverride&&<div className="fleet-panel"><div className="shipments-section-head"><div><h3>פרטי מנפיק ומספור תעודות</h3><p>הפרטים יופיעו בצילום המסמך בעת ההנפקה. שינוי פרטים לא משנה תעודות שכבר הונפקו.</p></div><button className="secondary-btn" onClick={()=>setShowSettings(v=>!v)}>{showSettings?"סגירה":"הגדרות מנפיק"}</button></div>
