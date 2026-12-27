@@ -210,6 +210,8 @@ export default function DocumentsPage() {
   async function uploadDocument(e){
     e.preventDefault();
     if(!fleet||!session?.user?.id||!canManage||busy)return;
+    const authGeneration=authGenerationRef.current,requestingUserId=session.user.id,fleetId=fleet.id;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if(!entityId){setMessage("יש לבחור רכב, נהג או נגרר.");return;}
     if(!file){setMessage("יש לבחור קובץ להעלאה.");return;}
     if(file.size<1||file.size>MAX_FILE_BYTES){setMessage("גודל הקובץ חייב להיות עד 10MB.");return;}
@@ -224,6 +226,7 @@ export default function DocumentsPage() {
     try{
       const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
       if(uploadError)throw uploadError;
+      if(!isCurrent()){await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});return;}
       const payload={
         id:documentId,fleet_id:fleet.id,entity_type:entityType,
         vehicle_id:entityType==="vehicle"||entityType==="equipment"?entityId:null,
@@ -233,25 +236,28 @@ export default function DocumentsPage() {
         document_type:documentType,title:title.trim()||TYPE_OPTIONS[entityType].find(x=>x[0]===documentType)?.[1]||"מסמך",
         file_path:path,original_filename:file.name,mime_type:file.type,file_size_bytes:file.size,
         document_number:documentNumber.trim()||null,issued_at:issuedAt||null,expires_at:expiresAt||null,
-        uploaded_by:session.user.id
+        uploaded_by:requestingUserId
       };
       const {error:insertError}=await supabase.from("fleet_compliance_documents").insert(payload);
       if(insertError){
         await supabase.storage.from(BUCKET).remove([path]);
         throw insertError;
       }
+      if(!isCurrent())return;
       setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
       try {
-        await load(fleet.id,fleet.role);
-        setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
+        await load(fleetId,fleet.role,authGeneration);
+        if(isCurrent())setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
       } catch (refreshError) {
         setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
       }
-    }catch(error){setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
-    finally{setBusy(false);}
+    }catch(error){if(isCurrent())setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
+    finally{if(isCurrent())setBusy(false);}
   }
 
   async function openDocument(doc){
+    const authGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     // Open the tab synchronously inside the tap handler so iOS Safari does not block the later signed-URL navigation.
     const tab=window.open("about:blank","_blank");
     if(tab)tab.opener=null;
@@ -259,12 +265,15 @@ export default function DocumentsPage() {
     try{
       const {data,error}=await withTimeout(supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60),10000,"פתיחת המסמך ארכה יותר מדי.");
       if(error)throw error;
+      if(!isCurrent()){if(!tab.closed)tab.close();return;}
       tab.location.replace(data.signedUrl);
-    }catch(error){if(!tab.closed)tab.close();setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
+    }catch(error){if(!tab.closed)tab.close();if(isCurrent())setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
   }
 
   async function reviewDocument(doc,status){
     if(!fleet||!canManage||busy)return;
+    const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     const note=reviewNote.trim();
     if(status==="verified"&&note.length<5){setMessage("כדי לאשר מסמך יש להזין הערת בדיקה קצרה.");return;}
     if(status==="verified"&&doc.expires_at&&doc.expires_at<getIsraelCalendarDate()){setMessage("לא ניתן לאשר מסמך שפג תוקפו. יש להעלות מסמך עדכני.");return;}
@@ -276,24 +285,28 @@ export default function DocumentsPage() {
         :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note,updated_at:new Date().toISOString()};
       const {error}=await supabase.from("fleet_compliance_documents").update(payload).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
+      if(!isCurrent())return;
       setReviewId("");setReviewNote("");
-      try{await load(fleet.id,fleet.role);}catch(refreshError){setMessage("הבדיקה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
-      setMessage(status==="verified"?"המסמך אושר ונרשם ביומן הביקורת.":"המסמך נדחה וסיבת הדחייה נשמרה.");
-    }catch(error){setMessage("עדכון בדיקת המסמך נכשל: "+(error?.message||"שגיאה"));}
-    finally{setBusy(false);}
+      try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("הבדיקה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
+      if(isCurrent())setMessage(status==="verified"?"המסמך אושר ונרשם ביומן הביקורת.":"המסמך נדחה וסיבת הדחייה נשמרה.");
+    }catch(error){if(isCurrent())setMessage("עדכון בדיקת המסמך נכשל: "+(error?.message||"שגיאה"));}
+    finally{if(isCurrent())setBusy(false);}
   }
 
   async function archiveDocument(doc){
     if(!fleet||!canManage||busy)return;
+    const authGeneration=authGenerationRef.current,requestingUserId=session?.user?.id,fleetId=fleet.id;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק."))return;
     setBusy(true);setMessage("");
     try{
       const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
       if(error)throw error;
-      try{await load(fleet.id,fleet.role);}catch(refreshError){setMessage("המסמך הועבר לארכיון, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
-      setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
-    }catch(error){setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
-    finally{setBusy(false);}
+      if(!isCurrent())return;
+      try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("המסמך הועבר לארכיון, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
+      if(isCurrent())setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
+    }catch(error){if(isCurrent())setMessage("העברת המסמך לארכיון נכשלה: "+(error?.message||"שגיאה"));}
+    finally{if(isCurrent())setBusy(false);}
   }
 
   if(loading)return <main className="auth-wrap"><section className="auth-card">טוען את מרכז המסמכים...</section></main>;
