@@ -17,7 +17,7 @@ test("driver creation keeps a stable UUID across uncertain retries and verifies 
   assert.match(page, /const driverId=wasEditing\?editing\.id:createRequestRef\.current\.id/);
   assert.match(page, /\.eq\("id",driverId\)\.eq\("fleet_id",fleet\.id\)\.maybeSingle\(\)/);
   assert.match(page, /לא ניתן לוודא אם פרטי הנהג נשמרו/);
-  assert.match(page, /saveInFlightRef\.current=false/);
+  assert.match(page, /if\(saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
 });
 
 test("driver off-duty changes check trips, tasks, daily plans and shipments with bounded waits", () => {
