@@ -28,3 +28,11 @@ test("report distances are explicitly labeled as GPS estimates, not road or odom
  assert.match(page,/לא לפי כבישים או מד-אוץ/);
  assert.match(page,/אין להשתמש בו כמרחק חשבונאי או משפטי/);
 });
+
+test("reports disclose all 500-row caps and warn that CSV is only the loaded subset",()=>{
+ assert.match(page,/setTripDataCapped\(\(data\|\|\[\]\)\.length===500\)/);
+ assert.match(page,/setMaintenanceDataCapped\(\(maintenanceRows\|\|\[\]\)\.length===500\)/);
+ assert.match(page,/setIncidentDataCapped\(\(incidentRows\|\|\[\]\)\.length===500\)/);
+ assert.match(page,/הדוח עשוי להיות חלקי/);
+ assert.match(page,/הייצוא כולל את הנתונים שנטענו בלבד/);
+});
