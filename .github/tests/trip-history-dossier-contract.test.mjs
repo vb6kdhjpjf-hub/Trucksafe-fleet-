@@ -119,3 +119,12 @@ test("trip dossier includes the immutable daily load and weighbridge event histo
  assert.match(history,/resulting_gross_weight_kg/);
  assert.match(history,/measurement_reference/);
 });
+
+test("trip dossier loads financial records only for owner and fleet-manager roles",()=>{
+ assert.match(history,/const \[fleetRole, setFleetRole\] = useState\(null\)/);
+ assert.match(history,/setFleetRole\(workspace\.fleet\.role\)/);
+ assert.match(history,/\["owner","fleet_manager"\]\.includes\(fleetRole\)\s*\? read\(supabase\.from\("trip_cost_entries"\)/);
+ assert.match(history,/\["owner","fleet_manager"\]\.includes\(fleetRole\)\s*\? read\(supabase\.from\("trip_cost_allocations"\)/);
+ assert.match(history,/costRows\.length && \["owner","fleet_manager"\]\.includes\(fleetRole\)/);
+ assert.match(history,/!canViewFinancials&&<p>נתוני עלויות והקצאת רווחים זמינים לבעלים ולמנהלי צי בלבד/);
+});
