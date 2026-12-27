@@ -200,7 +200,7 @@ test("daily work plans clear private forms and reject stale fleet queries after 
 
 test("daily work mutations ignore stale RPC results after auth changes", async () => {
   const source = await readFile("app/daily-work/page.js", "utf8");
-  assert.equal((source.match(/const actionAuthGeneration = authGenerationRef\.current/g) || []).length, 3);
+  assert.equal((source.match(/const actionAuthGeneration = authGenerationRef\\.current/g) || []).length, 3);
   assert.ok(source.includes("if (actionAuthGeneration !== authGenerationRef.current) return;"));
   assert.ok(source.includes("await loadData(session.user, actionAuthGeneration)"));
   assert.ok(source.includes("if (actionAuthGeneration === authGenerationRef.current) notify("));
@@ -248,7 +248,7 @@ test("incident loads, GPS callbacks and mutations reject stale auth or request g
   assert.ok(source.includes("incidentLoadGenerationRef.current += 1"));
   assert.ok(source.includes("gpsRequestGenerationRef.current += 1"));
   assert.ok(source.includes("requestGeneration === incidentLoadGenerationRef.current"));
-  assert.ok(/if\s*\(!isCurrent\(\)\)\s*return(?:\s+false)?;/.test(source));
+  assert.ok(source.includes("if (!isCurrent()) return false;"));
   assert.ok(source.includes("const actionAuthGeneration=authGenerationRef.current"));
   assert.ok(source.includes("const isCurrent=()=>actionAuthGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id"));
   assert.ok(source.includes("if(isCurrent())setBusy(false)"));
