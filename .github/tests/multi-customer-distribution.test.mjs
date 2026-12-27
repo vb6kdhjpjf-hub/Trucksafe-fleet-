@@ -80,6 +80,7 @@ test("daily work UI supports several customer shipments at one physical run stop
   assert.match(page, /detach_daily_work_stop_shipment_stop/);
   assert.match(page, /availableShipmentStops/);
   assert.match(page, /shipment\?\.customer_name/);
+  assert.match(page, /href=\{\{"\/shipments#shipment-" \+ shipment\.id\}\}/);
   assert.match(page, /כל לקוח נשאר במשלוח נפרד ומקבל תעודת מסירה נפרדת/);
   assert.match(page, /normalizeAddress\(stop\.address\) === normalizeAddress\(dailyStop\.address\)/);
   assert.match(page, /israelDate\(shipment\.scheduled_at\) === plan\.work_date/);
