@@ -108,7 +108,7 @@ export default function TripHistoryPage() {
       return data || [];
     };
     try {
-      const [taskRows, planRows, costRows, inspectionRows, incidentRows] = await Promise.all([
+      const [taskRows, planRows, costRows, allocationRows, inspectionRows, incidentRows] = await Promise.all([
         trip.task_id
           ? read(supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,status").eq("fleet_id", fleetId).eq("id", trip.task_id).limit(1))
           : Promise.resolve([]),
@@ -116,6 +116,7 @@ export default function TripHistoryPage() {
           ? read(supabase.from("daily_work_plans").select("id,work_date,status,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference").eq("fleet_id", fleetId).eq("id", trip.daily_work_plan_id).limit(1))
           : Promise.resolve([]),
         read(supabase.from("trip_cost_entries").select("id,category,amount,currency,description,allocation_status,created_at,direct_shipment_id").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at")),
+        read(supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,details,created_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("created_at")),
         read(supabase.from("inspections").select("id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("inspected_at")),
         read(supabase.from("incidents").select("id,severity,incident_type,description,location_text,status,reported_at,resolved_at,resolution_notes").eq("fleet_id", fleetId).eq("trip_id", trip.id).order("reported_at"))
       ]);
@@ -146,12 +147,19 @@ export default function TripHistoryPage() {
             read(supabase.from("delivery_notes").select("id,shipment_id,stop_id,proof_id,note_number,document_snapshot,issued_at").eq("fleet_id", fleetId).in("shipment_id", shipmentIds).in("stop_id", stopIds))
           ]);
           if (!isCurrent()) return;
-          const customerIds = [...new Set(shipments.map(row => row.customer_id).filter(Boolean))];
-          if (customerIds.length) customers = await read(supabase.from("customers").select("id,display_name,legal_name,customer_code").eq("fleet_id", fleetId).in("id", customerIds));
-          if (!isCurrent()) return;
           if (stopIds.length) stopLines = await read(supabase.from("shipment_stop_lines").select("id,shipment_id,stop_id,shipment_line_id,planned_quantity,delivered_quantity,accepted_quantity,damaged_quantity,rejected_quantity,returned_quantity,planned_weight_kg").eq("fleet_id", fleetId).in("shipment_id", shipmentIds).in("stop_id", stopIds));
         }
       }
+      if (!isCurrent()) return;
+      const allocationShipmentIds = [...new Set(allocationRows.map(row => row.shipment_id).filter(Boolean))];
+      const missingAllocationShipmentIds = allocationShipmentIds.filter(id => !shipments.some(row => row.id === id));
+      if (missingAllocationShipmentIds.length) {
+        const extraShipments = await read(supabase.from("shipments").select("id,customer_name,customer_reference,delivery_reference,status,scheduled_at,notes,customer_id").eq("fleet_id", fleetId).in("id", missingAllocationShipmentIds));
+        shipments = [...shipments, ...extraShipments];
+      }
+      if (!isCurrent()) return;
+      const customerIds = [...new Set([...shipments.map(row => row.customer_id), ...allocationRows.map(row => row.customer_id)].filter(Boolean))];
+      if (customerIds.length) customers = await read(supabase.from("customers").select("id,display_name,legal_name,customer_code").eq("fleet_id", fleetId).in("id", customerIds));
       if (!isCurrent()) return;
       const proofsWithMedia = await Promise.all(proofs.map(async proof => {
         const storage = supabase.storage.from("delivery-proof-private");
@@ -171,7 +179,7 @@ export default function TripHistoryPage() {
       if (!isCurrent()) return;
       setDetailsByTrip(old => ({
         ...old,
-        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, notes, customers, costs: costRows, inspections: inspectionRows, incidents: incidentRows }
+        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, notes, customers, costs: costRows, costAllocations: allocationRows, inspections: inspectionRows, incidents: incidentRows }
       }));
     } catch (error) {
       if (isCurrent()) setDetailsError(old => ({ ...old, [trip.id]: error?.message || "לא ניתן לטעון את תיק הנסיעה." }));
@@ -270,7 +278,7 @@ export default function TripHistoryPage() {
                 {proof?.photoUrls?.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{proof.photoUrls.map((url,index)=><figure key={index} style={{margin:0}}><img src={url} alt={"תמונת מסירה "+(index+1)} style={{maxWidth:180,maxHeight:140,objectFit:"contain",background:"#fff",border:"1px solid #dce3ec"}}/><figcaption style={{fontSize:11}}>תמונת מסירה {index+1}</figcaption></figure>)}</div>}
                 {proof?.mediaUnavailable&&<small>חלק מקובצי ההוכחה אינם זמינים כרגע לצפייה.</small>}
               </div>})}</>}
-              {d.costs.length>0&&<><h3>הוצאות ישירות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · {cost.allocation_status}{cost.direct_shipment_id&&<span> · משלוח: {shipmentById.get(cost.direct_shipment_id)?.delivery_reference||shipmentById.get(cost.direct_shipment_id)?.customer_reference||"משלוח מקושר"}</span>}</div>)}</>}
+              {(d.costs.length>0||d.costAllocations.length>0)&&<><h3>הוצאות והקצאת עלויות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · סטטוס הקצאה: {cost.allocation_status}{cost.direct_shipment_id&&<span> · משלוח ישיר: {shipmentById.get(cost.direct_shipment_id)?.delivery_reference||shipmentById.get(cost.direct_shipment_id)?.customer_reference||"משלוח מקושר"}</span>}</div>)}{d.costAllocations.length>0&&<><h4>פירוט חלוקת עלויות לפי לקוח ומשלוח</h4>{d.costAllocations.map(allocation=>{const customer=customerById.get(allocation.customer_id);const shipment=shipmentById.get(allocation.shipment_id);return <div key={allocation.id} style={detailCard}><b>{customer?.display_name||customer?.legal_name||"לקוח"}</b><div>משלוח: {shipment?.delivery_reference||shipment?.customer_reference||"—"} · עלות שהוקצתה: {allocation.amount} · מרחק מיוחס: {allocation.allocated_distance_km} ק״מ</div><small>שיטת הקצאה: {allocation.allocation_method}</small></div>})}</>}</>}
               <h3>דלק ואנרגיה</h3><p>רישומי הדלק נשמרים כרגע בספר הדלק לפי רכב ומד אוץ ואינם מקושרים לנסיעה מסוימת. לכן הם אינם מוצגים כאן כדי למנוע שיוך שגוי.</p>
               {d.inspections.length>0&&<><h3>בדיקות רכב לפני נסיעה</h3>{d.inspections.map(item=><div key={item.id} style={detailCard}> {date(item.inspected_at)} · {item.passed?"עבר":"נכשל"} · {item.defects||"לא דווחו ליקויים"}<details><summary>רשימת בדיקה</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(item.checklist,null,2)}</pre></details></div>)}</>}
               {d.incidents.length>0&&<><h3>אירועי בטיחות בנסיעה</h3>{d.incidents.map(item=><div key={item.id} style={detailCard}>{item.severity} · {item.incident_type} · {item.status}<p>{item.description}</p><small>{date(item.reported_at)} · {item.location_text||"מיקום לא צוין"} · טופל: {date(item.resolved_at)} · סיכום טיפול: {item.resolution_notes||"—"}</small></div>)}</>}
