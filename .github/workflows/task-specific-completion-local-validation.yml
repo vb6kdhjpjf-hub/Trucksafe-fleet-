@@ -5,6 +5,7 @@ on:
     branches:
       - feature/task-specific-completion-2026-12-27
       - feature/multi-task-daily-route-2026-12-27
+      - feature/bulk-match-route-stops-by-address-2026-12-27
   workflow_dispatch:
 
 permissions:

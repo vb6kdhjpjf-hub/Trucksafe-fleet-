@@ -84,3 +84,18 @@ test("daily work UI supports several customer shipments at one physical run stop
   assert.match(page, /normalizeAddress\(stop\.address\) === normalizeAddress\(dailyStop\.address\)/);
   assert.match(page, /israelDate\(shipment\.scheduled_at\) === plan\.work_date/);
 });
+
+test("manager can bulk-match all eligible customer stops at one exact-address physical stop in one guarded RPC", () => {
+  const start = page.indexOf("async function attachAllMatchingShipmentStops");
+  const end = page.indexOf("async function detachShipmentStop", start);
+  assert.ok(start >= 0 && end > start, "bulk matching handler exists");
+  const body = page.slice(start, end);
+  assert.match(body, /availableShipmentStops\(plan, dailyStop\)/);
+  assert.match(body, /candidates\.length > 60/);
+  assert.match(body, /window\.confirm/);
+  assert.match(body, /daily_work_stop_id: dailyStop\.id/);
+  assert.match(body, /shipment_stop_id: candidate\.id/);
+  assert.match(body, /attach_daily_work_stop_shipment_stops/);
+  assert.match(body, /כל לקוח נשאר עם משלוח, חתימה ותעודת משלוח נפרדים/);
+  assert.match(page, /שיוך כל \{candidates\.length\} המשלוחים בכתובת זו/);
+});
