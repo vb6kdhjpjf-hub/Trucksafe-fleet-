@@ -9,7 +9,7 @@ const corsHeaders = {
 };
 
 function respond(status: number, payload: Record<string, unknown>) {
-  return new Response(JSON.stringify(payload), { status, headers: corsHeaders });
+  return new Response(JSON.stringify(payload), { status, headers: { ...corsHeaders, "Cache-Control": "no-store, max-age=0" } });
 }
 
 Deno.serve(async (req: Request) => {
@@ -18,7 +18,7 @@ Deno.serve(async (req: Request) => {
 
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  if (!token) return respond(401, { error: "נדרשת התחברות לחשבון מנהל." });
+  if (!token || token.length > 8192) return respond(401, { error: "נדרשת התחברות לחשבון מנהל." });
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -38,9 +38,26 @@ Deno.serve(async (req: Request) => {
   if (authError || !authData.user) return respond(401, { error: "פג תוקף ההתחברות. יש להתחבר מחדש." });
   const actorId = authData.user.id;
 
+  const contentType = req.headers.get("Content-Type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return respond(415, { error: "יש לשלוח בקשה בפורמט JSON." });
+  }
+  const declaredLength = Number(req.headers.get("Content-Length") || "0");
+  if (Number.isFinite(declaredLength) && declaredLength > 8192) {
+    return respond(413, { error: "הבקשה גדולה מדי." });
+  }
+
   let body: { driver_id?: unknown; email?: unknown };
   try {
-    body = await req.json();
+    const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 8192) {
+      return respond(413, { error: "הבקשה גדולה מדי." });
+    }
+    const parsed = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return respond(400, { error: "מבנה הבקשה אינו תקין." });
+    }
+    body = parsed as { driver_id?: unknown; email?: unknown };
   } catch {
     return respond(400, { error: "בקשה לא תקינה." });
   }
@@ -93,7 +110,10 @@ Deno.serve(async (req: Request) => {
     role: "driver",
   });
   if (memberInsertError) {
-    await admin.auth.admin.deleteUser(invitedUserId);
+    const { error: userCleanupError } = await admin.auth.admin.deleteUser(invitedUserId);
+    if (userCleanupError) {
+      return respond(500, { error: "שיוך הנהג נכשל ולא ניתן לנקות את החשבון הזמני. נדרשת בדיקת מנהל מערכת." });
+    }
     return respond(409, { error: "לא ניתן להשלים שיוך הרשאות הנהג. ההזמנה בוטלה; לא נוצר שיוך חלקי." });
   }
 
@@ -107,8 +127,12 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
 
   if (linkError || !linkedDriver) {
-    await admin.from("fleet_members").delete().eq("fleet_id", driver.fleet_id).eq("user_id", invitedUserId);
-    await admin.auth.admin.deleteUser(invitedUserId);
+    const { error: membershipCleanupError } = await admin.from("fleet_members")
+      .delete().eq("fleet_id", driver.fleet_id).eq("user_id", invitedUserId);
+    const { error: userCleanupError } = await admin.auth.admin.deleteUser(invitedUserId);
+    if (membershipCleanupError || userCleanupError) {
+      return respond(500, { error: "קישור החשבון לנהג נכשל וניקוי ההרשאות הזמניות לא הושלם. נדרשת בדיקת מנהל מערכת." });
+    }
     return respond(409, { error: "לא ניתן לקשר את החשבון לנהג. ההזמנה בוטלה ולא נשאר שיוך חלקי." });
   }
 
