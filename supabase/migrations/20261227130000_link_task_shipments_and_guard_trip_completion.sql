@@ -86,14 +86,6 @@ begin
   if v_task.task_type not in ('cargo_delivery','multi_stop_delivery','pickup') then
     raise exception 'סוג המשימה שנבחר אינו תומך בקישור משלוח';
   end if;
-  if v_task.assigned_driver_id is not null
-     and p_assigned_driver_id is distinct from v_task.assigned_driver_id then
-    raise exception 'נהג המשלוח חייב להתאים לנהג המשימה';
-  end if;
-  if v_task.assigned_vehicle_id is not null
-     and p_assigned_vehicle_id is distinct from v_task.assigned_vehicle_id then
-    raise exception 'רכב המשלוח חייב להתאים לרכב המשימה';
-  end if;
 
   v_expected_stop_type := case when v_task.task_type='pickup' then 'pickup' else 'delivery' end;
   if p_stops is null or pg_catalog.jsonb_typeof(p_stops)<>'array'
@@ -115,8 +107,8 @@ begin
   set task_id=p_task_id,updated_at=pg_catalog.now()
   where s.fleet_id=p_fleet_id and s.id=v_shipment_id
     and (s.task_id is null or s.task_id=p_task_id)
-    and (s.assigned_driver_id is null or s.assigned_driver_id=v_task.assigned_driver_id)
-    and (s.assigned_vehicle_id is null or s.assigned_vehicle_id=v_task.assigned_vehicle_id)
+    and s.assigned_driver_id=v_task.assigned_driver_id
+    and s.assigned_vehicle_id=v_task.assigned_vehicle_id
   returning s.id into v_linked_id;
 
   if v_linked_id is null then
@@ -151,6 +143,7 @@ declare
   v_candidate_vehicle_id uuid;
   v_candidate_plan_id uuid;
   v_stop_count bigint;
+  v_shipment_count bigint;
 begin
   if auth.uid() is null then raise exception 'יש להתחבר כדי לסיים נסיעה'; end if;
   if not private.is_fleet_member(p_fleet_id) then
@@ -222,8 +215,12 @@ begin
       if v_stop_count=0 then
         raise exception 'לא ניתן לסיים: למשלוחים המקושרים אין תחנות';
       end if;
-      if v_task_type='multi_stop_delivery' and v_stop_count<2 then
-        raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת לפחות שתי תחנות';
+      select count(distinct s.id)
+        into v_shipment_count
+      from public.shipments s
+      where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id;
+      if v_task_type='multi_stop_delivery' and v_shipment_count<2 then
+        raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת לפחות שני משלוחים ללקוחות שונים';
       end if;
 
       if exists (
