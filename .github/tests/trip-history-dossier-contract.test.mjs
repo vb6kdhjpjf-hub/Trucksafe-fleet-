@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const history = readFileSync(new URL("../../app/history/page.js", import.meta.url), "utf8");
+const styles = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
 
 test("trip history exposes a working full-dossier action separate from GPS expansion", () => {
   assert.match(history, /onClick=\{\(\) => toggleDetails\(trip\)\}/);
@@ -45,4 +46,8 @@ test("private delivery proof media is exposed only through short-lived signed UR
 test("trip dossier offers browser print and PDF export", () => {
   assert.match(history, /הדפסה \/ שמירה כ־PDF/);
   assert.match(history, /window\.print\(\)/);
+  assert.match(history, /trip-history-dossier-active/);
+  assert.match(styles, /article:not\(\.trip-history-dossier-active\) \{ display: none !important; \}/);
+  assert.match(history, /לא קיימים משלוחים משויכים ישירות לנסיעה זו/);
+  assert.match(history, /אינם מקושרים לנסיעה מסוימת/);
 });
