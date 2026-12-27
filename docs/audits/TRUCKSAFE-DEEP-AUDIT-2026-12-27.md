@@ -5,7 +5,7 @@
 This is a living audit, not a declaration that the product is production-ready. The current review is against the review/Preview code line `fix/mobile-nav-overflow-2026-12-24` and the Supabase **Test** project `yxxrgblpqzhnnyojbwcr`. Production was not queried or changed.
 
 Evidence gathered so far:
-- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migrations, and 125 existing test files before this audit's two new contract tests.
+- Repository inventory: 422 tracked tree entries on the reviewed branch, 121 Supabase migrations, and 125 existing test files before this audit's three new contract tests.
 - Supabase Test: 59 public tables; all 59 have RLS enabled.
 - The four RLS-enabled tables with no policies are internal staging/idempotency/request-binding tables. Direct anon/authenticated SELECT and INSERT grants were checked and are absent for the three public request/staging tables.
 - Security advisor: leaked-password protection is disabled.
