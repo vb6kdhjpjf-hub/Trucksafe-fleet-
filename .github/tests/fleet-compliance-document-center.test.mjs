@@ -107,6 +107,15 @@ test("fleet compliance dashboard surfaces missing, expired and mismatched docume
  assert.match(docs,/התראות מסמכים ותוקף/);
  assert.match(docs,/השלמת מסמך/);
 });
+test("compliance alerts surface unavailable vehicles and trailers that cannot start a new trip",()=>{
+ assert.match(docs,/select\("id,registration_number,make,model,status,test_due_at/);
+ assert.match(docs,/!\["available","assigned"\]\.includes\(v\.status\)/);
+ assert.match(docs,/הרכב כבר בנסיעה פעילה/);
+ assert.match(docs,/t\.status==="in_use"/);
+ assert.match(docs,/הנגרר בשימוש ואינו זמין לנסיעה חדשה/);
+ assert.match(docs,/הנגרר מסומן כמשויך אך לא הוגדר לו רכב גורר/);
+});
+
 test("trailer alerts include missing physical dimensions and inactive status",()=>{
  assert.match(docs,/חסרים משקל או מידות הנדרשים לבדיקת שילוב גרירה/);
  assert.match(docs,/הנגרר אינו פעיל/);
