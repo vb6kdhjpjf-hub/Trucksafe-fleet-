@@ -306,7 +306,7 @@ export default function TripHistoryPage() {
       if (!isCurrent()) return;
       setDetailsByTrip(old => ({
         ...old,
-        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, notes, customers, costs: costRows, costAllocations: allocationRows, costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, inspections: inspectionRows, incidents: incidentRows }
+        [trip.id]: { task: taskRows[0] || null, plan, stops, assignments, shipments, shipmentStops, shipmentLines, stopLines, proofs: proofsWithMedia, notes, customers, costs: costRows, costAllocations: allocationRows, costAuditEvents, shipmentStopEvents, runShipmentEvents, runStatusEvents, noteAdjustments, dailyLoadEvents, inspections: inspectionRows, incidents: incidentRows }
       }));
     } catch (error) {
       if (isCurrent()) setDetailsError(old => ({ ...old, [trip.id]: error?.message || "לא ניתן לטעון את תיק הנסיעה." }));
