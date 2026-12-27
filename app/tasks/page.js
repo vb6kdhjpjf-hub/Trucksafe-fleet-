@@ -344,8 +344,51 @@ export default function TasksPage() {
   }
 
   async function startTrip(task) {
+    const generation = authGenerationRef.current;
+    const requestingUserId = authUserIdRef.current;
+    if (!isCurrentAuthSession(generation, requestingUserId)) return;
     if (!canManageTasks && !isAssignedDriver(task?.assigned_driver_id)) { setMessage("רק מנהל מורשה או הנהג המשויך למשימה יכולים לפתוח נסיעה."); return; }
     if (!task.assigned_driver_id || !task.assigned_vehicle_id) { setMessage("כדי להתחיל נסיעה יש לשייך למשימה גם נהג וגם רכב."); return; }
+    if (!["general_transport","cargo_delivery","multi_stop_delivery"].includes(task.task_type)) {
+      setMessage("סוג המשימה הזה עדיין ללא תהליך השלמה מאומת. לא ניתן להתחיל נסיעה עד להשלמת תהליך התיעוד המתאים.");
+      return;
+    }
+    if (["cargo_delivery","multi_stop_delivery"].includes(task.task_type)) {
+      const { data: linkedShipments, error: shipmentError } = await supabase
+        .from("shipments")
+        .select("id,customer_id,assigned_driver_id,assigned_vehicle_id")
+        .eq("fleet_id", fleet.id)
+        .eq("task_id", task.id);
+      if (!isCurrentAuthSession(generation, requestingUserId)) return;
+      if (shipmentError) { setMessage("לא ניתן לאמת את המשלוחים המקושרים. נסה לרענן או פנה למנהל הצי: " + shipmentError.message); return; }
+      if (!linkedShipments?.length) {
+        setMessage("לפני פתיחת נסיעת הובלה יש ליצור משלוח ולקשר אותו למשימה במסך המשלוחים.");
+        return;
+      }
+      if (linkedShipments.some(shipment => !shipment.customer_id
+        || shipment.assigned_driver_id !== task.assigned_driver_id
+        || shipment.assigned_vehicle_id !== task.assigned_vehicle_id)) {
+        setMessage("שיבוץ הנהג והרכב או פרטי הלקוח באחד המשלוחים אינם תואמים למשימה. יש לתקן לפני היציאה.");
+        return;
+      }
+      if (task.task_type === "multi_stop_delivery" && new Set(linkedShipments.map(shipment => shipment.customer_id)).size < 2) {
+        setMessage("משימת חלוקה למספר לקוחות מחייבת משלוחים לשני לקוחות שונים לפחות.");
+        return;
+      }
+      const shipmentIds = linkedShipments.map(shipment => shipment.id);
+      const { data: linkedStops, error: stopError } = await supabase
+        .from("shipment_stops")
+        .select("id,shipment_id,stop_type")
+        .eq("fleet_id", fleet.id)
+        .in("shipment_id", shipmentIds);
+      if (!isCurrentAuthSession(generation, requestingUserId)) return;
+      if (stopError) { setMessage("לא ניתן לאמת את תחנות המשלוח לפני היציאה: " + stopError.message); return; }
+      if (!linkedStops?.length || linkedStops.some(stop => stop.stop_type !== "delivery")
+        || shipmentIds.some(id => !linkedStops.some(stop => stop.shipment_id === id))) {
+        setMessage("לכל משלוח מקושר חייבת להיות לפחות תחנת מסירה תקינה לפני פתיחת הנסיעה.");
+        return;
+      }
+    }
     setPreTripTask(task); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
   }
 
