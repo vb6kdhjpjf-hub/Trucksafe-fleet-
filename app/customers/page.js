@@ -27,6 +27,7 @@ export default function CustomersPage(){
   const [message,setMessage] = useState("");
   const authUserIdRef = useRef(null);
   const authGenerationRef = useRef(0), loadGenerationRef = useRef(0), savingRef = useRef(false);
+  const customerRequestRef = useRef(null), siteRequestRef = useRef(null);
   const canManage = managerRoles.includes(fleet?.role);
   const canView = viewRoles.includes(fleet?.role);
   const selectedCustomer = customers.find(customer=>customer.id===selectedCustomerId) || null;
@@ -55,7 +56,7 @@ export default function CustomersPage(){
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;
       setFleet(null);setCustomers([]);setSites([]);setCustomerForm(emptyCustomer());setSiteForm(emptySite());
-      setSelectedCustomerId("");setShowCustomerForm(false);setShowSiteForm(false);setSaving(false);savingRef.current=false;setMessage("");setLoading(true);
+      setSelectedCustomerId("");setShowCustomerForm(false);setShowSiteForm(false);setSaving(false);savingRef.current=false;customerRequestRef.current=null;siteRequestRef.current=null;setMessage("");setLoading(true);
     };
     const initialAuthGeneration=authGenerationRef.current;
     (async()=>{
@@ -109,7 +110,7 @@ export default function CustomersPage(){
     const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {data,error}=await withTimeout(supabase.rpc("create_customer",{
+      const payload={
         p_fleet_id:fleet.id,
         p_display_name:customerForm.display_name.trim(),
         p_customer_code:customerForm.customer_code.trim()||null,
@@ -118,10 +119,14 @@ export default function CustomersPage(){
         p_phone:customerForm.phone.trim()||null,
         p_email:customerForm.email.trim().toLowerCase()||null,
         p_notes:customerForm.notes.trim()||null
-      }),15000,"שמירת הלקוח ארכה יותר מדי. רענן את הרשימה ובדוק אם הלקוח כבר נוצר לפני ניסיון נוסף.");
+      };
+      const requestPayload=JSON.stringify(payload);
+      if(!customerRequestRef.current||customerRequestRef.current.payload!==requestPayload)customerRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
+      const {data,error}=await withTimeout(supabase.rpc("create_customer_idempotent",{...payload,p_request_id:customerRequestRef.current.id}),15000,"שמירת הלקוח ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if(error)throw error;
       if(!isCurrent())return;
       if(data)setSelectedCustomerId(data);
+      customerRequestRef.current=null;
       setCustomerForm(emptyCustomer());setShowCustomerForm(false);
       try{
         await load(fleet.id,actionGeneration);
@@ -141,15 +146,19 @@ export default function CustomersPage(){
     const isCurrent=()=>actionGeneration===authGenerationRef.current&&actionUserId===authUserIdRef.current;
     savingRef.current=true;setSaving(true);setMessage("");
     try{
-      const {error}=await withTimeout(supabase.rpc("create_customer_site",{
+      const payload={
         p_fleet_id:fleet.id,p_customer_id:selectedCustomer.id,
         p_site_name:siteForm.site_name.trim(),p_address:siteForm.address.trim(),
         p_city:siteForm.city.trim()||null,p_postal_code:siteForm.postal_code.trim()||null,
         p_contact_name:siteForm.contact_name.trim()||null,p_contact_phone:siteForm.contact_phone.trim()||null,
         p_delivery_instructions:siteForm.delivery_instructions.trim()||null
-      }),15000,"שמירת אתר האספקה ארכה יותר מדי. רענן את הרשימה ובדוק אם האתר כבר נוצר לפני ניסיון נוסף.");
+      };
+      const requestPayload=JSON.stringify(payload);
+      if(!siteRequestRef.current||siteRequestRef.current.payload!==requestPayload)siteRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
+      const {error}=await withTimeout(supabase.rpc("create_customer_site_idempotent",{...payload,p_request_id:siteRequestRef.current.id}),15000,"שמירת אתר האספקה ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
       if(error)throw error;
       if(!isCurrent())return;
+      siteRequestRef.current=null;
       setSiteForm(emptySite());setShowSiteForm(false);
       try{
         await load(fleet.id,actionGeneration);
