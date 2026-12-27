@@ -50,7 +50,7 @@ export default function DocumentsPage() {
   const [documentNumber,setDocumentNumber]=useState(""), [issuedAt,setIssuedAt]=useState(""), [expiresAt,setExpiresAt]=useState("");
   const [file,setFile]=useState(null), [reviewId,setReviewId]=useState(""), [reviewNote,setReviewNote]=useState("");
   const [pendingTarget,setPendingTarget]=useState(null);
-  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadGenerationRef=useRef(0), uploadInFlightRef=useRef(false);
 
   const canManage = ["owner","fleet_manager","safety_manager"].includes(fleet?.role);
   const entityRows = entityType==="vehicle" || entityType==="equipment" ? vehicles : entityType==="driver" ? drivers : entityType==="trailer" ? trailers : maintenanceRecords;
@@ -82,7 +82,7 @@ export default function DocumentsPage() {
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
     let alive=true;
     const clearPrivateState=()=>{
-      authGenerationRef.current+=1;loadGenerationRef.current+=1;
+      authGenerationRef.current+=1;loadGenerationRef.current+=1;uploadInFlightRef.current=false;
       setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);
       setEntityType("vehicle");setEntityId("");setDocumentType("vehicle_test");setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setLoading(true);setMessage("");
     };
@@ -166,6 +166,10 @@ export default function DocumentsPage() {
     for(const d of drivers){
       const document=documents.find(x=>x.entity_type==="driver"&&x.driver_id===d.id&&x.document_type==="driver_license"&&!x.archived_at);
       add("driver",d.id,d.full_name,"driver_license","רישיון נהיגה",d.license_expires_at,document);
+      for(const [optionalType,optionalLabel] of [["driver_permit","היתר נהיגה"],["driver_medical_certificate","תעודה רפואית"]]){
+        const optionalDocument=documents.find(x=>x.entity_type==="driver"&&x.driver_id===d.id&&x.document_type===optionalType&&!x.archived_at);
+        if(optionalDocument)add("driver",d.id,d.full_name,optionalType,optionalLabel,optionalDocument.expires_at,optionalDocument);
+      }
       if(d.status!=="active")alerts.push({entityType:"driver",entityId:d.id,entityName:d.full_name,documentType:"driver_license",label:"סטטוס נהג",message:"הנהג אינו פעיל",severity:"missing",legacy:false});
     }
     for(const t of trailers){
@@ -209,7 +213,7 @@ export default function DocumentsPage() {
 
   async function uploadDocument(e){
     e.preventDefault();
-    if(!fleet||!session?.user?.id||!canManage||busy)return;
+    if(!fleet||!session?.user?.id||!canManage||busy||uploadInFlightRef.current)return;
     const authGeneration=authGenerationRef.current,requestingUserId=session.user.id,fleetId=fleet.id;
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current;
     if(!entityId){setMessage("יש לבחור רכב, נהג או נגרר.");return;}
@@ -222,7 +226,7 @@ export default function DocumentsPage() {
     if(issuedAt&&expiresAt&&expiresAt<issuedAt){setMessage("תאריך התפוגה אינו יכול להיות לפני תאריך ההנפקה.");return;}
     const documentId=globalThis.crypto.randomUUID();
     const path=[fleet.id,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
-    setBusy(true);setMessage("");
+    uploadInFlightRef.current=true;setBusy(true);setMessage("");
     try{
       const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
       if(uploadError)throw uploadError;
@@ -240,8 +244,22 @@ export default function DocumentsPage() {
       };
       const {error:insertError}=await supabase.from("fleet_compliance_documents").insert(payload);
       if(insertError){
-        await supabase.storage.from(BUCKET).remove([path]);
-        throw insertError;
+        // A network error can arrive after PostgreSQL committed the insert.
+        // Confirm the idempotency UUID before attempting to delete the object.
+        const {data:existing,error:lookupError}=await supabase.from("fleet_compliance_documents")
+          .select("id,file_path").eq("id",documentId).eq("fleet_id",fleetId).maybeSingle();
+        if(lookupError){
+          if(isCurrent())setMessage("לא ניתן לוודא אם המסמך נשמר. אל תעלה אותו שוב עדיין; רענן את הרשימה ובדוק אם הוא מופיע.");
+          return;
+        }
+        if(existing?.file_path!==path){
+          const {error:cleanupError}=await supabase.storage.from(BUCKET).remove([path]);
+          if(cleanupError){
+            if(isCurrent())setMessage("שמירת פרטי המסמך נכשלה וגם ניקוי הקובץ הזמני לא הושלם. יש לפנות למנהל המערכת לפני ניסיון נוסף.");
+            return;
+          }
+          throw insertError;
+        }
       }
       if(!isCurrent())return;
       setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");
@@ -252,7 +270,7 @@ export default function DocumentsPage() {
         if(isCurrent())setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
       }
     }catch(error){if(isCurrent())setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
-    finally{if(isCurrent())setBusy(false);}
+    finally{uploadInFlightRef.current=false;if(isCurrent())setBusy(false);}
   }
 
   async function openDocument(doc){
@@ -346,7 +364,7 @@ export default function DocumentsPage() {
         <div className="fleet-panel-head"><div><h3>מסמכים ובדיקות</h3><p>מסמך ממתין, מאומת, נדחה או שפג תוקפו</p></div></div>
         {documents.length===0?<div className="fleet-empty">אין עדיין מסמכים פעילים להצגה.</div>:<div className="driver-list">
           {documents.map(doc=>{
-            const expired=doc.expires_at&&doc.expires_at<new Date().toISOString().slice(0,10);
+            const expired=doc.expires_at&&doc.expires_at<getIsraelCalendarDate();
             const label=TYPE_OPTIONS[doc.entity_type]?.find(x=>x[0]===doc.document_type)?.[1]||doc.document_type;
             return <article className="data-row" key={doc.id}>
               <div style={{minWidth:220,flex:"1 1 260px"}}><b>{doc.title||label}</b><p>{documentEntityName(doc)} · {label}</p><p>{doc.original_filename} · {(doc.file_size_bytes/1024/1024).toFixed(2)}MB</p><p>הונפק: {formatDate(doc.issued_at)} · {expiryLabel(doc)}</p></div>
