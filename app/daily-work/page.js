@@ -269,11 +269,11 @@ export default function DailyWorkPage() {
     const generation = authGenerationRef.current;
     setBusy(true); notify("");
     try {
-      const { error } = await supabase.rpc("attach_daily_work_stop_shipment_stops", {
+      const { error } = await withTimeout(supabase.rpc("attach_daily_work_stop_shipment_stops", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_assignments: [{ daily_work_stop_id: dailyStop.id, shipment_stop_id: shipmentStopId }]
-      });
+      }),15000,"שיוך תחנת המשלוח ארך יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
       setSelectedShipmentStopByDailyStop(old => ({ ...old, [dailyStop.id]: "" }));
@@ -293,12 +293,12 @@ export default function DailyWorkPage() {
     const generation = authGenerationRef.current;
     setBusy(true); notify("");
     try {
-      const { error } = await supabase.rpc("detach_daily_work_stop_shipment_stop", {
+      const { error } = await withTimeout(supabase.rpc("detach_daily_work_stop_shipment_stop", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_assignment_id: assignment.id,
         p_reason: reason.trim()
-      });
+      }),15000,"הסרת תחנת המשלוח ארכה יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
       await loadData(session.user, generation);
@@ -329,11 +329,11 @@ export default function DailyWorkPage() {
     if (!result.valid) { notify(result.message, "error"); return; }
     setBusy(true); notify("");
     try {
-      const { data: tripId, error } = await supabase.rpc("start_daily_work_plan_trip", {
+      const { data: tripId, error } = await withTimeout(supabase.rpc("start_daily_work_plan_trip", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_checklist: result.checklist
-      });
+      }),20000,"פתיחת נסיעת קו החלוקה ארכה יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
       setPreTripPlan(null);
@@ -365,12 +365,12 @@ export default function DailyWorkPage() {
     const generation = authGenerationRef.current;
     setBusy(true); notify("");
     try {
-      const { error } = await supabase.rpc("skip_daily_work_stop", {
+      const { error } = await withTimeout(supabase.rpc("skip_daily_work_stop", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_stop_id: stop.id,
         p_reason: reason.trim()
-      });
+      }),15000,"דילוג על התחנה ארך יותר מדי.");
       if (generation !== authGenerationRef.current) return;
       if (error) throw error;
       await loadData(session.user, generation);
@@ -387,10 +387,10 @@ export default function DailyWorkPage() {
     const actionAuthGeneration = authGenerationRef.current;
     setBusy(true); notify("");
     try {
-      const { error } = await supabase.rpc("activate_daily_work_plan", {
+      const { error } = await withTimeout(supabase.rpc("activate_daily_work_plan", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id
-      });
+      }),15000,"הפעלת קו החלוקה ארכה יותר מדי.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
       if (error) { notify("לא ניתן להפעיל את התוכנית. ייתכן שכבר קיים שיבוץ פעיל לאותו נהג או רכב: " + error.message, "error"); return; }
       await loadData(session.user, actionAuthGeneration);
@@ -414,7 +414,7 @@ export default function DailyWorkPage() {
     }
     setBusy(true); notify("");
     try {
-      const { error } = await supabase.rpc("record_daily_load_operation", {
+      const { error } = await withTimeout(supabase.rpc("record_daily_load_operation", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_stop_id: stop.id,
@@ -427,7 +427,7 @@ export default function DailyWorkPage() {
         p_measurement_source: input.source || "weighbridge_ticket",
         p_measurement_reference: input.reference.trim(),
         p_expected_revision: plan.load_revision
-      });
+      }),15000,"שמירת נתוני השקילה ארכה יותר מדי. בדוק את הסטטוס לפני ניסיון נוסף.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
       if (error) { notify("התחנה לא עודכנה. בדוק שהשקילה עדכנית ושהמשקלים עומדים במגבלות: " + error.message, "error"); return; }
       await loadData(session.user, actionAuthGeneration);
