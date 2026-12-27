@@ -115,17 +115,18 @@ export default function IncidentsPage() {
     const {data,error} = await withTimeout(supabase.from("incidents")
       .select("id,incident_type,severity,description,location_text,latitude,longitude,status,reported_at,resolved_at,driver_id,vehicle_id,photo_path")
       .eq("fleet_id",fleetId).order("reported_at",{ascending:false}),12000,"טעינת אירועי הבטיחות ארכה יותר מדי.");
-    if (!isCurrent()) return;
-    if (error) setMessage("שגיאה בטעינת אירועי הבטיחות: "+error.message);
-    else {
-      const rows = await Promise.all((data||[]).map(async item => {
-        if (!item.photo_path) return item;
+    if (!isCurrent()) return false;
+    if (error) { setMessage("שגיאה בטעינת אירועי הבטיחות: "+error.message); return false; }
+    const rows = await Promise.all((data||[]).map(async item => {
+      if (!item.photo_path) return item;
+      try {
         const {data:photo} = await withTimeout(supabase.storage.from("incident-photos").createSignedUrl(item.photo_path,60),10000,"טעינת תמונת האירוע ארכה יותר מדי.");
         return {...item,photo_url:photo?.signedUrl||null};
-      }));
-      if (!isCurrent()) return;
-      setIncidents(rows);
-    }
+      } catch { return {...item,photo_url:null}; }
+    }));
+    if (!isCurrent()) return false;
+    setIncidents(rows);
+    return true;
   }
 
   function captureIncidentLocation() {
