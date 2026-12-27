@@ -84,7 +84,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false);taskCreateRequestRef.current=null;taskSaveInFlightRef.current=false;
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         router.replace("/");
       }
