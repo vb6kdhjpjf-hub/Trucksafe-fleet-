@@ -148,4 +148,9 @@ revoke all on function public.create_customer_site_idempotent(uuid,uuid,uuid,tex
 grant execute on function public.create_customer_idempotent(uuid,uuid,text,text,text,text,text,text,text) to authenticated;
 grant execute on function public.create_customer_site_idempotent(uuid,uuid,uuid,text,text,text,text,text,text,text) to authenticated;
 
+-- Prevent direct callers from bypassing the durable request bindings.
+-- The idempotent SECURITY DEFINER wrappers above call these as their owner.
+revoke all on function public.create_customer(uuid,text,text,text,text,text,text,text) from public,anon,authenticated;
+revoke all on function public.create_customer_site(uuid,uuid,text,text,text,text,text,text,text) from public,anon,authenticated;
+
 commit;
