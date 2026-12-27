@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source=readFileSync(new URL("../../supabase/functions/invite-driver/index.ts",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../supabase/migrations/20261227140000_driver_invitation_rate_limits_and_audit.sql",import.meta.url),"utf8");
 
 test("driver invitation requires a bounded JSON request and bounded bearer token",()=>{
  assert.match(source,/token\.length > 8192/);
@@ -32,3 +33,22 @@ test("driver invitation verifies compensating cleanup instead of ignoring rollba
  assert.match(source,/Cache-Control": "no-store, max-age=0/);
 });
 
+
+test("driver invitations use durable actor/email quotas and append-only privacy-safe audit",()=>{
+ assert.match(source,/consume_driver_invitation_quota/);
+ assert.match(source,/hmacSha256Hex\(email, serviceRoleKey\)/);
+ assert.match(source,/crypto\.subtle\.sign\("HMAC"/);
+ assert.match(source,/event_type: "started"/);
+ assert.match(source,/writeAudit\("success"/);
+ assert.match(source,/writeAudit\("cleanup_failed"/);
+ assert.doesNotMatch(source,/driver_invitation_audit"\)\.update/);
+ assert.match(migration,/pg_advisory_xact_lock/);
+ assert.match(migration,/interval '15 minutes'/);
+ assert.match(migration,/interval '24 hours'/);
+ assert.match(migration,/driver_invitation_rate_limit_events/);
+ assert.match(migration,/revoke all on public\.driver_invitation_audit from public,anon,authenticated/);
+ assert.match(migration,/grant select,insert on public\.driver_invitation_audit to service_role/);
+ assert.match(migration,/revoke all on function public\.consume_driver_invitation_quota/);
+ assert.match(migration,/grant execute on function public\.consume_driver_invitation_quota\(uuid,uuid,text\) to service_role/);
+ assert.doesNotMatch(migration,/grant .*driver_invitation_audit to authenticated/i);
+});
