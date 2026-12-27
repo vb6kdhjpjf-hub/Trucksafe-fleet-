@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { hasAllowedFileSignature } from "../../lib/file-signature-validation.mjs";
 
@@ -22,4 +23,17 @@ test("rejects truncated and unsupported signatures", () => {
   assert.equal(hasAllowedFileSignature("image/png", bytes([0x89, 0x50, 0x4e])), false);
   assert.equal(hasAllowedFileSignature("image/webp", new TextEncoder().encode("RIFF0000JPEG")), false);
   assert.equal(hasAllowedFileSignature("application/pdf", new Uint8Array()), false);
+});
+
+test("all user-facing evidence upload flows validate file signatures before upload", async () => {
+  for (const [path, marker] of [
+    ["app/page.js", "validateFileSignature(file)"],
+    ["app/documents/page.js", "validateFileSignature(file)"],
+    ["app/incidents/page.js", "validateFileSignature(photoFile)"],
+    ["app/shipments/page.js", "photos.map(validateFileSignature)"]
+  ]) {
+    const source = await readFile(new URL("../../" + path, import.meta.url), "utf8");
+    assert.ok(source.includes("file-signature-validation.mjs"), path + " must import the shared validator");
+    assert.ok(source.includes(marker), path + " must validate bytes before uploading");
+  }
 });
