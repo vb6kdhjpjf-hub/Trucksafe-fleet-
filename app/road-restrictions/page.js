@@ -88,8 +88,10 @@ export default function RoadRestrictionsPage() {
 
   async function save(e) {
     e.preventDefault();
-    const authGeneration = authGenerationRef.current;
-    if (!session?.user?.id) { setMessage("פג תוקף החיבור. יש להתחבר מחדש."); return; }
+    const authGeneration=authGenerationRef.current,requestingUserId=authUserIdRef.current||session?.user?.id,fleetId=fleet?.id;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestingUserId===authUserIdRef.current&&requestingUserId===session?.user?.id&&fleetId===fleet?.id;
+    if(restrictionSaveInFlightRef.current)return;
+    if (!requestingUserId) { setMessage("פג תוקף החיבור. יש להתחבר מחדש."); return; }
     if (!fleet || !["owner", "fleet_manager", "dispatcher"].includes(fleet.role)) { setMessage("אין הרשאה להוסיף מגבלת דרך."); return; }
     if (!form.road_name.trim()) { setMessage("יש להזין שם כביש."); return; }
     const keys = ["max_height_m", "max_weight_t", "max_width_m", "max_length_m"];
@@ -126,11 +128,11 @@ export default function RoadRestrictionsPage() {
     if (form.expires_at && Number.isNaN(Date.parse(form.expires_at))) {
       setMessage("תאריך התפוגה אינו תקין."); return;
     }
-    setBusy(true); setMessage("");
+    restrictionSaveInFlightRef.current=true;setBusy(true);setMessage("");
     try {
       const numeric = value => value === "" ? null : Number(value);
       const payload = {
-        fleet_id: fleet.id, created_by: session?.user?.id, road_name: form.road_name.trim(),
+        fleet_id: fleetId, created_by: requestingUserId, road_name: form.road_name.trim(),
         restriction_type: form.restriction_type, direction: form.direction || null,
         max_height_m: numeric(form.max_height_m), max_weight_t: numeric(form.max_weight_t),
         max_width_m: numeric(form.max_width_m), max_length_m: numeric(form.max_length_m),
@@ -166,14 +168,49 @@ export default function RoadRestrictionsPage() {
         verified_by: null,
         notes: form.notes.trim() || null
       };
-      if (authGeneration !== authGenerationRef.current) return;
-      const { error } = await supabase.from("road_restrictions").insert(payload);
-      if (authGeneration !== authGenerationRef.current) return;
-      if (error) { setMessage("שמירת המגבלה נכשלה: " + error.message); return; }
-      setForm(blank); setShowForm(false); await load(fleet.id, authGeneration); if (authGeneration === authGenerationRef.current) setMessage("מגבלת הדרך נשמרה.");
-    } catch (error) {
-      if (authGeneration === authGenerationRef.current) setMessage("שמירת המגבלה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
-    } finally { if (authGeneration === authGenerationRef.current) setBusy(false); }
+      const requestFingerprint=JSON.stringify(payload);
+      const storageKey="trucksafe:road-restriction-create:"+fleetId+":"+requestingUserId;
+      let pending=restrictionCreateRequestRef.current;
+      if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestFingerprint){
+        let storedAttempt=null;
+        try{if(typeof window!=="undefined"){const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");if(parsed&&typeof parsed.id==="string"&&typeof parsed.fingerprint==="string")storedAttempt=parsed;}}catch{}
+        const previousAttempt=pending?.storageKey===storageKey?pending:storedAttempt;
+        if(previousAttempt&&previousAttempt.fingerprint!==requestFingerprint){
+          const {data:previousRow,error:previousError}=await withTimeout(supabase.from("road_restrictions").select("id,created_by").eq("fleet_id",fleetId).eq("id",previousAttempt.id).maybeSingle(),10000,"בדיקת שמירת המגבלה הקודמת ארכה יותר מדי.");
+          if(!isCurrent())return;
+          if(previousError)throw previousError;
+          if(previousRow&&previousRow.created_by===requestingUserId){
+            restrictionCreateRequestRef.current=null;
+            try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+            setMessage("מגבלת הדרך הקודמת כבר נשמרה. רענן את הרשימה לפני יצירת מגבלה נוספת.");
+            return;
+          }
+        }
+        const stored=storedAttempt?.fingerprint===requestFingerprint?storedAttempt:null;
+        pending={fingerprint:requestFingerprint,id:stored?.id||globalThis.crypto.randomUUID(),storageKey};
+        restrictionCreateRequestRef.current=pending;
+        try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(pending));}catch{}
+      }
+      const {error}=await withTimeout(supabase.from("road_restrictions").insert({...payload,id:pending.id}),15000,"שמירת מגבלת הדרך ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים.");
+      if(!isCurrent())return;
+      if(error){
+        const {data:existing,error:lookupError}=await withTimeout(supabase.from("road_restrictions").select("id,fleet_id,created_by").eq("fleet_id",fleetId).eq("id",pending.id).maybeSingle(),10000,"אימות שמירת מגבלת הדרך ארך יותר מדי.");
+        if(!isCurrent())return;
+        if(lookupError)throw lookupError;
+        if(!existing||existing.created_by!==requestingUserId)throw error;
+      }
+      if(!isCurrent())return;
+      restrictionCreateRequestRef.current=null;
+      try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+      setForm(blank);setShowForm(false);
+      const refreshed=await load(fleetId,authGeneration);
+      if(isCurrent())setMessage(refreshed?"מגבלת הדרך נשמרה.":"מגבלת הדרך נשמרה, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
+    }catch(error){
+      if(isCurrent())setMessage("שמירת מגבלת הדרך לא קיבלה אישור: "+(error?.message||"שגיאה לא ידועה")+". מפתח הבקשה נשמר כדי למנוע כפילות; נסה שוב עם אותם פרטים.");
+    }finally{
+      restrictionSaveInFlightRef.current=false;
+      if(isCurrent())setBusy(false);
+    }
   }
 
   async function toggle(row) {
