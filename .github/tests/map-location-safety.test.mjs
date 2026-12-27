@@ -213,7 +213,7 @@ test("maintenance clears private fleet records and rejects stale queries after a
   assert.ok(source.includes("nextUserId!==authUserIdRef.current"));
   assert.ok(source.includes("loadRequestGenerationRef=useRef(0)"));
   assert.ok(source.includes("requestGeneration=++loadRequestGenerationRef.current"));
-  assert.match(source,/if\s*\(!isCurrent\(\)\)\s*return;/);
+  assert.match(source,/if\s*\(!isCurrent\(\)\)\s*return false;/);
   assert.ok(source.includes("setRecords([]);setIncidents([]);setFinancialRecords([]);setReserveRows([]);setCompliance({})"));
   assert.ok(source.includes("window.location.reload()"));
 });
