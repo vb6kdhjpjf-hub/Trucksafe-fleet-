@@ -41,6 +41,10 @@ begin
   if v_actor is null or p_request_id is null then
     raise exception 'Authentication and an idempotency key are required';
   end if;
+
+  if p_fleet_id is null or not private.has_fleet_role(p_fleet_id,array['owner','fleet_manager','dispatcher']::text[]) then
+    raise exception 'Not authorized to create customers in this fleet';
+  end if;
   v_payload := jsonb_build_object(
     'display_name',btrim(coalesce(p_display_name,'')),
     'customer_code',nullif(btrim(coalesce(p_customer_code,'')),''),
@@ -104,6 +108,10 @@ declare
 begin
   if v_actor is null or p_request_id is null then
     raise exception 'Authentication and an idempotency key are required';
+  end if;
+
+  if p_fleet_id is null or not private.has_fleet_role(p_fleet_id,array['owner','fleet_manager','dispatcher']::text[]) then
+    raise exception 'Not authorized to create customer sites in this fleet';
   end if;
   v_payload := jsonb_build_object(
     'customer_id',p_customer_id,
