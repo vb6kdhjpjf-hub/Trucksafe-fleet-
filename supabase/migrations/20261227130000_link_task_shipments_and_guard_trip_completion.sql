@@ -430,6 +430,21 @@ begin
   where id=v_candidate_vehicle_id and fleet_id=p_fleet_id for update;
   if not found then raise exception 'הרכב של הנסיעה לא נמצא בצי'; end if;
 
+  -- Freeze linked shipment and stop evidence in the same lock order used by
+  -- shipment reassignment and delivery-proof RPCs before validating completion.
+  if v_candidate_task_id is not null then
+    perform 1 from public.shipments s
+    where s.fleet_id=p_fleet_id and s.task_id=v_candidate_task_id
+    order by s.id
+    for update;
+
+    perform 1 from public.shipment_stops st
+    join public.shipments s on s.fleet_id=st.fleet_id and s.id=st.shipment_id
+    where s.fleet_id=p_fleet_id and s.task_id=v_candidate_task_id
+    order by s.id,st.sequence_no
+    for update of st;
+  end if;
+
   select * into v_trip from public.trips
   where id=p_trip_id and fleet_id=p_fleet_id for update;
   if not found then raise exception 'הנסיעה לא נמצאה בצי'; end if;
