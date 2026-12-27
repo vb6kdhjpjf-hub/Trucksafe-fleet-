@@ -13,6 +13,14 @@ import { Truck, ArrowRight, Plus, ClipboardList, MapPin, CalendarClock, Play, Ch
 const emptyForm = { title: "", description: "", pickup_address: "", delivery_address: "", scheduled_at: "", assigned_driver_id: "", assigned_vehicle_id: "" };
 const labels = { pending: "ממתינה לשיבוץ", assigned: "שובצה", in_progress: "בתהליך", completed: "הושלמה", cancelled: "בוטלה" };
 
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 export default function TasksPage() {
   const router = useRouter();
   const [session, setSession] = useState(null);
@@ -89,7 +97,7 @@ export default function TasksPage() {
       }
     });
     const initialAuthGeneration = authGenerationRef.current;
-    supabase.auth.getSession().then(async ({ data, error }) => {
+    withTimeout(supabase.auth.getSession(), 10000, "בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (error || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
@@ -105,7 +113,7 @@ export default function TasksPage() {
   }, [router]);
 
   async function loadWorkspace(user, authGeneration = authGenerationRef.current) {
-    const { data, error } = await resolveFleetWorkspace(supabase, user.id);
+    const { data, error } = await withTimeout(resolveFleetWorkspace(supabase, user.id), 12000, "טעינת סביבת החברה ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
     if (error) {
       if (error.code === "AUTH_REQUIRED" || error.code === "NO_FLEET") router.replace("/");
@@ -114,13 +122,13 @@ export default function TasksPage() {
     }
     const current = data.fleet;
     setFleet(current);
-    const [t, d, v, tr, currentDriver] = await Promise.all([
+    const [t, d, v, tr, currentDriver] = await withTimeout(Promise.all([
       supabase.from("tasks").select("id,reference_code,title,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
       supabase.from("drivers").select("id").eq("fleet_id", current.id).eq("user_id", user.id).maybeSingle()
-    ]);
+    ]), 15000, "טעינת נתוני המשימות ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
     if (authGeneration !== authGenerationRef.current) return;
     if (t.error) setMessage("שגיאה בטעינת המשימות: " + t.error.message); else setTasks(t.data || []);
     if (d.error) setMessage("שגיאה בטעינת הנהגים: " + d.error.message); else setDrivers(d.data || []);
@@ -128,7 +136,7 @@ export default function TasksPage() {
     if (tr.error) setMessage("שגיאה בטעינת הנסיעות: " + tr.error.message); else setTrips(tr.data || []);
     setCurrentDriverId(currentDriver?.data?.id || null);
     if (currentDriver?.error) setMessage("לא הצלחנו לאמת את שיוך הנהג לחשבון. פעולות נסיעה יישארו חסומות עד לבדיקה.");
-    const { data: inspectionRows, error: inspectionError } = await supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30);
+    const { data: inspectionRows, error: inspectionError } = await withTimeout(supabase.from("inspections").select("id,trip_id,vehicle_id,driver_id,inspection_type,checklist,defects,passed,inspected_at").eq("fleet_id", current.id).order("inspected_at", { ascending: false }).limit(30), 12000, "טעינת היסטוריית בדיקות הרכב ארכה יותר מדי.");
     if (authGeneration !== authGenerationRef.current) return;
     if (inspectionError) setMessage("שגיאה בטעינת היסטוריית בדיקות הרכב: " + inspectionError.message); else setInspections(inspectionRows || []);
   }
