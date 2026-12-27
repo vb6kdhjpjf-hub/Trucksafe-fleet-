@@ -80,7 +80,7 @@ export default function TripHistoryPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const historyRequestGenerationRef = useRef(0);
-  const historyPageInFlightRef = useRef(false);
+  const historyPageInFlightRef = useRef(null);
   const gpsRequestGenerationRef = useRef(new Map());
   const detailsInFlightRef = useRef(new Set());
 
@@ -141,7 +141,7 @@ export default function TripHistoryPage() {
       if (isCurrent()) setError("שגיאה בטעינת היסטוריית הנסיעות: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
       if (append) {
-        historyPageInFlightRef.current = false;
+        historyPageInFlightRef.current = null;
         if (isCurrent()) setLoadingMoreTrips(false);
       }
     }
