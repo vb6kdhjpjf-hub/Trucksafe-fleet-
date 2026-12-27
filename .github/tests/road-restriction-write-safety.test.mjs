@@ -6,7 +6,7 @@ const page=readFileSync(new URL("../../app/road-restrictions/page.js",import.met
 
 test("manual road restriction creation uses a stable ID and read-back after ambiguous insert",()=>{
   assert.match(page,/restrictionCreateRequestRef=useRef\(null\)/);
-  assert.match(page,/restrictionSaveInFlightRef=useRef\(false\)/);
+  assert.match(page,/restrictionSaveInFlightRef=useRef\(null\)/);
   assert.match(page,/trucksafe:road-restriction-create:/);
   assert.match(page,/window\.sessionStorage\.getItem\(storageKey\)/);
   assert.match(page,/supabase\.from\("road_restrictions"\)\.insert\(\{\.\.\.payload,id:pending\.id\}\)/);
@@ -26,7 +26,12 @@ test("road restriction reads and review writes are bounded and tenant-generation
 test("road restriction ambiguous writes hold the lock and delay changed retries",()=>{
   assert.match(page,/let requestStarted=false,preserveLock=false/);
   assert.match(page,/preserveLock=requestStarted/);
-  assert.match(page,/if\(!preserveLock\)restrictionSaveInFlightRef\.current=false/);
+  assert.match(page,/if(!preserveLock&&restrictionSaveInFlightRef.current===restrictionLockToken)restrictionSaveInFlightRef.current=null/);
   assert.match(page,/ageMs<30000/);
   assert.match(page,/ניסיון שמירה קודם עדיין עשוי להסתיים/);
+});
+
+test("road restriction save lock cannot be released by a stale request from another account",()=>{
+ assert.match(page,/const restrictionLockToken=\{\};restrictionSaveInFlightRef\.current=restrictionLockToken/);
+ assert.match(page,/if\(!preserveLock&&restrictionSaveInFlightRef\.current===restrictionLockToken\)restrictionSaveInFlightRef\.current=null/);
 });
