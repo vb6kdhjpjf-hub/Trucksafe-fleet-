@@ -20,7 +20,7 @@ begin
  v_guard:=
  E' if exists(\n'
  || E'  with gps_pairs as (\n'
- || E'   select recorded_at,lag(recorded_at) over(order by recorded_at) previous_at\n'
+ || E'   select recorded_at,lag(recorded_at) over(order by recorded_at,id) previous_at\n'
  || E'   from public.trip_locations where trip_id=v_trip.id\n'
  || E'  )\n'
  || E'  select 1 from gps_pairs p\n'
