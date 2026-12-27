@@ -132,7 +132,28 @@ export default function TripCostsPage(){
    if(!isCurrent())return;
    await load(fleet.id,actionGeneration);
    if(isCurrent())setMessage("ההוצאה חולקה בהצלחה בין "+data.customer_count+" לקוחות, לפי "+km(data.allocated_distance_km)+" ק״מ משוקללים.");
-  }catch(e){if(!isCurrent())return;try{const {data:latest}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();await load(fleet.id,actionGeneration);if(isCurrent()&&latest?.allocation_status==="allocated"){setMessage("החלוקה כבר נשמרה בהצלחה. הנתונים רועננו.");return;}}catch(refreshError){}if(isCurrent())setError("לא בוצעה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");}
+  }catch(e){
+   if(!isCurrent())return;
+   let latest=null,verificationError=null;
+   try{
+    const {data,error:statusError}=await supabase.from("trip_cost_entries").select("allocation_status").eq("fleet_id",fleet.id).eq("id",entry.id).maybeSingle();
+    if(statusError)throw statusError;
+    latest=data;
+   }catch(statusError){verificationError=statusError;}
+   if(latest?.allocation_status==="allocated"){
+    try{
+     await load(fleet.id,actionGeneration);
+     if(isCurrent())setMessage("החלוקה כבר נשמרה בהצלחה והנתונים רועננו.");
+    }catch(refreshError){
+     if(isCurrent())setMessage("החלוקה נשמרה בהצלחה, אך רענון הנתונים נכשל. לחץ על רענון; אין לנסות לחלק את ההוצאה שוב.");
+    }
+    return;
+   }
+   if(isCurrent()){
+    if(verificationError)setError("לא ניתן לאמת אם החלוקה הושלמה. רענן ובדוק את מצב ההוצאה לפני כל ניסיון נוסף.");
+    else setError("לא הושלמה חלוקה אוטומטית: "+(e?.message||"שגיאה")+". בדוק את מצב ההוצאה לפני ניסיון חוזר.");
+   }
+  }
   finally{if(isCurrent())setAllocating("");}
  }
  const total=entries.reduce((sum,row)=>sum+Number(row.amount||0),0);
