@@ -64,6 +64,11 @@ The driver workflow uses browser `navigator.geolocation.watchPosition` and write
 ### P1 — Truck-safe routing is deliberately blocked until restriction coverage is proven
 The server route handler returns a blocked response when national/current road-restriction coverage is not ready, and it refuses to fall back to ordinary-car routing. The UI also warns that the restriction dataset may not include every official Israeli restriction and cannot prove exact lane/direction matching. This fail-closed behavior is correct, but it means the full truck-safe routing product is not yet operationally ready. Required work includes authoritative nationwide sources, freshness/coverage monitoring, lane/direction validation, trailer/special-equipment cases and route revalidation.
 
+### P1 — Preview environment variables are branch-scoped
+The first manual Preview deployment for this audit returned the app shell but reported Supabase as unconfigured. The cause was confirmed: the Supabase Test URL/key and Turnstile public settings were scoped only to the previous Preview branch, not the new audit branch.
+
+**Change:** created the same four variables on the audit branch only, with target `preview`, copied from the previously validated Test Preview configuration. Turnstile remains required. No Production environment variable was read or changed. A fresh Preview deployment is building and must be checked for database connectivity and CAPTCHA before iPhone testing.
+
 ### P1 — Enterprise migration is not yet a one-action migration
 The import screen is explicitly a read-only CSV preview. It does not commit imports and the current field map covers drivers and vehicles only. The documented enterprise target (200+ vehicles, customer/job/trip/delivery/fuel/cost/maintenance/compliance/document data, staging, chunking, resume, idempotency, reconciliation, delta sync, cutover and rollback) is not yet delivered end-to-end. Do not market this as one-click migration yet.
 
