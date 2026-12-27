@@ -24,3 +24,8 @@ test("incident save failures retain the retry key and do not delete a possibly r
   assert.match(page,/האירוע נשמר, אך הרשימה לא התרעננה/);
   assert.doesNotMatch(page,/storage\.from\("incident-photos"\)\.remove\(\[photoPath\]\)/);
 });
+
+test("incident resolution is bounded and reports committed updates separately from refresh failures",()=>{
+  assert.match(page,/withTimeout\(supabase\.from\("incidents"\)\.update/);
+  assert.match(page,/האירוע סומן כטופל, אך הרשימה לא התרעננה/);
+});
