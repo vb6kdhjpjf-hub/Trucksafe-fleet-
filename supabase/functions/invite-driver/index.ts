@@ -76,8 +76,7 @@ Deno.serve(async (req: Request) => {
     .select("id, fleet_id, full_name, user_id, status")
     .eq("id", driverId)
     .maybeSingle();
-  if (driverError || !driver) return respond(404, { error: "הנהג לא נמצא." });
-  if (driver.status !== "active") return respond(409, { error: "לא ניתן להזמין חשבון לנהג שאינו פעיל." });
+  if (driverError || !driver) return respond(404, { error: "הנהג לא נמצא או שאין הרשאה לפעולה." });
 
   const { data: membership, error: membershipError } = await admin
     .from("fleet_members")
@@ -86,8 +85,10 @@ Deno.serve(async (req: Request) => {
     .eq("user_id", actorId)
     .maybeSingle();
   if (membershipError || !membership || !["owner", "fleet_manager"].includes(membership.role)) {
-    return respond(403, { error: "רק בעל הצי או מנהל צי יכולים להזמין נהג." });
+    // Do not disclose whether a driver exists or is active to a non-manager.
+    return respond(404, { error: "הנהג לא נמצא או שאין הרשאה לפעולה." });
   }
+  if (driver.status !== "active") return respond(409, { error: "לא ניתן להזמין חשבון לנהג שאינו פעיל." });
   if (driver.user_id) return respond(409, { error: "לנהג כבר מקושר חשבון משתמש." });
 
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
