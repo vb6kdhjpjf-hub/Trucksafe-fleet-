@@ -1,4 +1,5 @@
 -- Explicit task membership and atomic completion for multi-task daily routes.
+-- A daily route cannot close until every physical load/unload stop is measured or skipped with an audit reason.
 begin;
 
 create table if not exists public.daily_work_plan_tasks (
