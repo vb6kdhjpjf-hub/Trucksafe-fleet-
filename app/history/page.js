@@ -34,13 +34,20 @@ export default function TripHistoryPage() {
         .eq("fleet_id", id).order("started_at", { ascending: false }).limit(100);
       if (!isCurrent()) return;
       if (tripError) { setError("לא ניתן לטעון היסטוריית נסיעות: " + tripError.message); return; }
-      const rows = await Promise.all((data || []).map(async trip => {
-        const [driverResult, vehicleResult] = await Promise.all([
-          supabase.from("drivers").select("full_name").eq("id", trip.driver_id).eq("fleet_id", id).maybeSingle(),
-          supabase.from("vehicles").select("registration_number").eq("id", trip.vehicle_id).eq("fleet_id", id).maybeSingle()
-        ]);
-        if (driverResult.error || vehicleResult.error) throw driverResult.error || vehicleResult.error;
-        return { ...trip, driverName: driverResult.data?.full_name || "לא צוין", vehicleName: vehicleResult.data?.registration_number || "לא צוין" };
+      const tripRows = data || [];
+      const driverIds = [...new Set(tripRows.map(trip => trip.driver_id).filter(Boolean))];
+      const vehicleIds = [...new Set(tripRows.map(trip => trip.vehicle_id).filter(Boolean))];
+      const [driversResult, vehiclesResult] = await Promise.all([
+        driverIds.length ? supabase.from("drivers").select("id,full_name").eq("fleet_id", id).in("id", driverIds) : Promise.resolve({ data: [], error: null }),
+        vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").eq("fleet_id", id).in("id", vehicleIds) : Promise.resolve({ data: [], error: null })
+      ]);
+      if (driversResult.error || vehiclesResult.error) throw driversResult.error || vehiclesResult.error;
+      const driversById = new Map((driversResult.data || []).map(driver => [driver.id, driver]));
+      const vehiclesById = new Map((vehiclesResult.data || []).map(vehicle => [vehicle.id, vehicle]));
+      const rows = tripRows.map(trip => ({
+        ...trip,
+        driverName: driversById.get(trip.driver_id)?.full_name || "לא צוין",
+        vehicleName: vehiclesById.get(trip.vehicle_id)?.registration_number || "לא צוין"
       }));
       if (!isCurrent()) return;
       setTrips(rows);
