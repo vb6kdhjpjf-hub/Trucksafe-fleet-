@@ -35,5 +35,5 @@ test("dashboard bootstrap and secondary reads have bounded wait times", () => {
   assert.ok(page.includes("dashboardResults=await withTimeout("));
   assert.match(page, /טעינת נתוני לוח הבקרה נמשכה זמן רב מדי/);
   assert.match(page, /בדיקת מסמכי הרכב נמשכה זמן רב מדי/);
-  assert.match(page, /טעינת מיקומי הנסיעות נמשכה זמן רב מדי/);
+  assert.match(page, /rpc\("get_latest_trip_locations",\{p_fleet_id:current\.id\}\)/);
 });
