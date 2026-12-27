@@ -562,3 +562,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .drivers-header-actions>.logout-btn{flex:0 0 auto;min-height:42px;padding:8px 10px;white-space:nowrap}
 .fleet-nav-group > summary{display:flex;align-items:center;min-height:44px;padding:10px 11px;touch-action:manipulation}
 .fleet-nav-menu a,.fleet-nav-coming{min-height:42px;display:flex;align-items:center;white-space:normal}
+
+.task-route-deliveries{display:grid;grid-template-columns:1fr;gap:9px;align-items:stretch}
+.task-route-delivery{display:grid;gap:7px;padding:10px 12px;background:#f8fafc;border:1px solid #e8edf3;border-radius:10px;min-width:0}
+.task-route-delivery>span{display:block;color:#526174;font-size:12px;line-height:1.5}
+.task-route-delivery .nav-link{width:fit-content;max-width:100%;white-space:normal;line-height:1.45}
+@media(max-width:700px){.task-route-delivery .nav-link{width:100%;justify-content:center;text-align:center}}
