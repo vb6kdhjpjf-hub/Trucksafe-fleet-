@@ -45,8 +45,8 @@ begin
     raise exception 'Only an authorized dispatcher may add tasks to a daily route';
   end if;
   if p_task_ids is null or cardinality(p_task_ids) not between 1 and 30
-     or exists(select 1 from unnest(p_task_ids) x where x is null)
-     or cardinality(p_task_ids)<>(select count(distinct x) from unnest(p_task_ids) x) then
+     or exists(select 1 from unnest(p_task_ids) as input(task_id) where task_id is null)
+     or cardinality(p_task_ids)<>(select count(distinct task_id) from unnest(p_task_ids) as input(task_id)) then
     raise exception 'Provide between 1 and 30 unique task identifiers';
   end if;
   select p.* into v_plan from public.daily_work_plans p
