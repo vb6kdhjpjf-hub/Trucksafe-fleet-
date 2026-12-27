@@ -30,6 +30,9 @@ Evidence gathered so far:
 ### P2 — Differentiating fleet services discussed for TruckSafe are not integrated yet
 The current build does not show verified live police/traffic incident feeds, truck-stop/rest-area/restaurant/fuel POIs along a truck-safe route, fuel-card imports or fuel-station discount/benefit partnerships. It also has no dedicated bus/coach operating profile or driver qualification-certificate print workflow. These are product roadmap items, not existing capabilities; each needs a data/provider contract, source freshness and commercial/legal review before it is advertised.
 
+### P1 — Additional tenant-state and retry hardening added in PR #70
+The current PR also adds request-generation guards to customer, work-order, daily-work, maintenance, trip-cost, fuel, vehicle-usage, delivery-acceptance and trip-history reads. Work-order create attempts are cleared on account changes; customer and work-order mutations now avoid writing stale responses into a newly selected tenant. Vehicle-usage and delivery-acceptance retry keys are stable for unchanged pending submissions. The trip dossier now includes immutable shipment-stop, daily-run, delivery-note and cost audit events, plus an explicitly approximate GPS distance summary that warns about long tracking gaps and the 3,000-point cap. These code changes still require the current full CI run and Preview acceptance.
+
 ### P1 — Customer and customer-site creation lack server-side idempotency
 The current `create_customer` and `create_customer_site` RPC signatures accept no idempotency key and have no request-binding table. The UI prevents rapid double-clicks and now guards stale tenant state, but an ambiguous network retry can still create a duplicate customer or site when no unique customer code is supplied. Add durable server-side request bindings and stable retry keys before treating customer onboarding as duplicate-safe.
 
