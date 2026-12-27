@@ -182,7 +182,7 @@ export default function TripHistoryPage() {
 
   function toggleDetails(trip) {
     const opening = !detailsExpanded[trip.id];
-    setDetailsExpanded(old => ({ ...old, [trip.id]: opening }));
+    setDetailsExpanded(opening ? { [trip.id]: true } : {});
     if (opening) loadTripDetails(trip);
   }
 
@@ -224,7 +224,7 @@ export default function TripHistoryPage() {
     </header>
     {error && <p style={{ background: "#fff0f0", padding: 12, borderRadius: 10 }}>{error}</p>}
     {loading ? <p>טוען היסטוריה...</p> : trips.length === 0 ? <p>עדיין לא נרשמו נסיעות בצי.</p> : trips.map(trip =>
-      <article key={trip.id} style={{ background: "white", borderRadius: 14, padding: 18, marginBottom: 12, boxShadow: "0 4px 20px #17233810" }}>
+      <article key={trip.id} className={detailsExpanded[trip.id] ? "trip-history-dossier-active" : ""} style={{ background: "white", borderRadius: 14, padding: 18, marginBottom: 12, boxShadow: "0 4px 20px #17233810" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div><b>{trip.driverName}</b> · {trip.vehicleName}<div style={{ color: "#718096", fontSize: 13 }}>{date(trip.started_at)} · {trip.status === "active" ? "נסיעה פעילה" : trip.status === "completed" ? "הסתיימה" : trip.status}</div></div>
           <span style={{ background: trip.status === "active" ? "#e8f1ff" : "#edf7ef", padding: "5px 10px", borderRadius: 20, height: "fit-content" }}>{trip.status === "active" ? "פעילה" : trip.status === "completed" ? "הושלמה" : trip.status}</span>
@@ -255,6 +255,7 @@ export default function TripHistoryPage() {
               {d.stops.length>0&&<><h3>תחנות מסלול העבודה</h3>{d.stops.map(stop=><div key={stop.id} style={detailCard}><b>תחנה {stop.sequence_no} · {stop.operation_kind==="unload"?"פריקה":"איסוף"}</b><div>{stop.address}</div><small>סטטוס: {stop.status} · מתוכנן: {stop.planned_quantity_kg??"—"} ק״ג · בפועל: {stop.actual_quantity_kg??"—"} ק״ג · הושלם: {date(stop.completed_at)}</small>{stop.skipped_reason&&<p>סיבת דילוג: {stop.skipped_reason}</p>}</div>)}</>}
               {d.shipments.length>0&&<><h3>משלוחים ולקוחות ששויכו לנסיעה</h3>{d.shipments.map(shipment=>{const customer=customerById.get(shipment.customer_id);const linked=d.assignments.filter(a=>a.shipment_id===shipment.id);return <div key={shipment.id} style={detailCard}><b>{customer?.display_name||shipment.customer_name||"לקוח לא צוין"}</b><div>משלוח: {shipment.delivery_reference||shipment.customer_reference||"—"} · סטטוס: {shipment.status}</div>{shipment.notes&&<p>{shipment.notes}</p>}{linked.map(link=>{const stop=stopById.get(link.shipment_stop_id);const rows=d.stopLines.filter(x=>x.stop_id===link.shipment_stop_id);return <div key={link.shipment_stop_id} style={{marginTop:8,paddingTop:8,borderTop:"1px solid #edf0f5"}}><b>תחנת משלוח {stop?.sequence_no??"—"} · {stop?.address||"כתובת לא צוינה"}</b><div>סטטוס: {stop?.status||"—"} · {stop?.exception_reason||""}</div>{rows.map(row=>{const line=lineById.get(row.shipment_line_id);return <div key={row.id} style={{fontSize:13,marginTop:4}}>{line?.description||line?.item_code||"פריט"} · מתוכנן {row.planned_quantity??"—"} · נמסר {row.delivered_quantity??"—"} · אושר {row.accepted_quantity??"לא תועד"} · פגום {row.damaged_quantity??"—"} · נדחה {row.rejected_quantity??"—"} · הוחזר {row.returned_quantity??"—"}</div>})}</div>})}</div>})}</>}
               {d.shipments.length===0&&d.plan&&<p>לא נמצאו משלוחים מקושרים לתוכנית זו.</p>}
+              {d.shipments.length===0&&!d.plan&&<p>לא קיימים משלוחים משויכים ישירות לנסיעה זו. המערכת אינה משייכת משלוחים לפי התאמת נהג או רכב בלבד, כדי למנוע הצגת נתוני לקוח שגויים.</p>}
               {d.proofs.length>0&&<><h3>אישורי מסירה והוכחות</h3>{d.proofs.map(proof=><div key={proof.id} style={detailCard}><b>{proof.recipient_name||"מקבל לא צוין"} · {proof.proof_status}</b><div>תאריך: {date(proof.created_at)} · משטחים: נמסרו {proof.pallets_delivered??"—"}, התקבלו {proof.pallets_received??"—"}, פגומים {proof.pallets_damaged??"—"}</div>{proof.recipient_note&&<p>הערה: {proof.recipient_note}</p>}{proof.exception_reason&&<p>חריגה: {proof.exception_reason}</p>}{proof.signatureUrl&&<p><a href={proof.signatureUrl} target="_blank" rel="noreferrer">צפה בחתימה</a></p>}{proof.photoUrls.map((url,index)=><a key={index} href={url} target="_blank" rel="noreferrer" style={{marginInlineEnd:10}}>תמונת מסירה {index+1}</a>)}{proof.mediaUnavailable&&<small>חלק מקובצי ההוכחה לא זמינים כרגע לצפייה.</small>}<div>GPS מסירה: {proof.gps_evidence_status||"לא תועד"} · דיוק: {proof.gps_accuracy_m??"—"} מ׳ · זמן קליטה: {date(proof.gps_received_at)}</div></div>)}</>}
               {d.notes.length>0&&<><h3>תעודות משלוח – צילום המסמך שהונפק</h3>{d.notes.map(note=>{const snapshot=note.document_snapshot||{};const issuer=snapshot.issuer||{};const customer=snapshot.customer||{};const stop=snapshot.stop||{};const exchange=snapshot.pallet_exchange||{};const proof=d.proofs.find(item=>item.id===note.proof_id);return <div key={note.id} style={detailCard}>
                 <b>תעודת משלוח {snapshot.note_number||note.note_number}</b><div>הופקה: {date(snapshot.issued_at||note.issued_at)} · {snapshot.legal_notice||"תעודת משלוח"}</div>
@@ -268,6 +269,7 @@ export default function TripHistoryPage() {
                 {proof?.mediaUnavailable&&<small>חלק מקובצי ההוכחה אינם זמינים כרגע לצפייה.</small>}
               </div>})}</>}
               {d.costs.length>0&&<><h3>הוצאות ישירות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · {cost.allocation_status}</div>)}</>}
+              <h3>דלק ואנרגיה</h3><p>רישומי הדלק נשמרים כרגע בספר הדלק לפי רכב ומד אוץ ואינם מקושרים לנסיעה מסוימת. לכן הם אינם מוצגים כאן כדי למנוע שיוך שגוי.</p>
               {d.inspections.length>0&&<><h3>בדיקות רכב לפני נסיעה</h3>{d.inspections.map(item=><div key={item.id} style={detailCard}> {date(item.inspected_at)} · {item.passed?"עבר":"נכשל"} · {item.defects||"לא דווחו ליקויים"}<details><summary>רשימת בדיקה</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(item.checklist,null,2)}</pre></details></div>)}</>}
               {d.incidents.length>0&&<><h3>אירועי בטיחות בנסיעה</h3>{d.incidents.map(item=><div key={item.id} style={detailCard}>{item.severity} · {item.incident_type} · {item.status}<p>{item.description}</p><small>{date(item.reported_at)} · {item.location_text||"מיקום לא צוין"}</small></div>)}</>}
               <button className="trip-history-action" onClick={()=>window.print()} style={{...btn,marginTop:12}}>הדפסה / שמירה כ־PDF</button>
