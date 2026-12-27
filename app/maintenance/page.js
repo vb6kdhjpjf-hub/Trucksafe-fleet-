@@ -18,7 +18,7 @@ export default function MaintenancePage() {
   const [fleet,setFleet]=useState(null), [vehicles,setVehicles]=useState([]), [records,setRecords]=useState([]), [incidents,setIncidents]=useState([]), [financialRecords,setFinancialRecords]=useState([]), [reserveRows,setReserveRows]=useState([]);
   const [form,setForm]=useState(blank), [showForm,setShowForm]=useState(false), [message,setMessage]=useState(""), [financeRetry,setFinanceRetry]=useState(null);
   const [compliance,setCompliance]=useState({}), [financialVoidId,setFinancialVoidId]=useState(""), [financialVoidReason,setFinancialVoidReason]=useState("");
-  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadRequestGenerationRef=useRef(0), saveInFlightRef=useRef(false), createRequestRef=useRef(null);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadRequestGenerationRef=useRef(0), saveInFlightRef=useRef(null), createRequestRef=useRef(null);
 
   useEffect(()=>{
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
@@ -26,7 +26,7 @@ export default function MaintenancePage() {
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadRequestGenerationRef.current+=1;
       setFleet(null);setVehicles([]);setRecords([]);setIncidents([]);setFinancialRecords([]);setReserveRows([]);setCompliance({});
-      setForm(blank);setShowForm(false);setBusy(false);saveInFlightRef.current=false;createRequestRef.current=null;setMessage("");setFinanceRetry(null);setFinancialVoidId("");setFinancialVoidReason("");
+      setForm(blank);setShowForm(false);setBusy(false);saveInFlightRef.current=null;createRequestRef.current=null;setMessage("");setFinanceRetry(null);setFinancialVoidId("");setFinancialVoidReason("");
     };
     const initialAuthGeneration=authGenerationRef.current;
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
@@ -77,7 +77,7 @@ export default function MaintenancePage() {
   }
   const canManageMaintenance = ["owner", "fleet_manager"].includes(fleet?.role);
   async function save(e){
-    e.preventDefault(); if(!fleet || !canManageMaintenance){setMessage("אין לך הרשאה לניהול תחזוקה.");return;} if(busy||saveInFlightRef.current)return;
+    e.preventDefault(); const generation=authGenerationRef.current,requestingUserId=authUserIdRef.current,fleetId=fleet?.id; const isCurrent=()=>generation===authGenerationRef.current&&Boolean(requestingUserId)&&requestingUserId===authUserIdRef.current; if(!fleet || !canManageMaintenance){setMessage("אין לך הרשאה לניהול תחזוקה.");return;} if(!isCurrent()||busy||saveInFlightRef.current)return;
     if(!form.vehicle_id || !form.maintenance_type){setMessage("יש לבחור רכב וסוג טיפול.");return;}
     if(!vehicles.some(vehicle=>vehicle.id===form.vehicle_id)){setMessage("הרכב שנבחר אינו שייך לצי הפעיל. רענן את הרשימה ובחר רכב תקין.");return;}
     if(form.incident_id){const linkedIncident=incidents.find(item=>item.id===form.incident_id);if(!linkedIncident||linkedIncident.vehicle_id!==form.vehicle_id){setMessage("התקלה המקושרת חייבת להיות קיימת ומשויכת לאותו רכב שנבחר לטיפול.");return;}}
@@ -88,14 +88,16 @@ export default function MaintenancePage() {
     if(form.cost_kind!=="none"&&(!Number.isFinite(Number(form.financial_amount))||Number(form.financial_amount)<=0)){setMessage("יש להזין עלות גדולה מאפס או לבחור ללא נתון כספי.");return;}
     if(form.cost_kind==="planned_service"&&(form.status==="completed"||form.basis_odometer_km===""||form.target_odometer_km===""||!Number.isFinite(Number(form.basis_odometer_km))||!Number.isFinite(Number(form.target_odometer_km))||Number(form.basis_odometer_km)<0||Number(form.target_odometer_km)<=Number(form.basis_odometer_km))){setMessage("לתחזוקה מתוכננת יש להזין מד אוץ בסיס ויעד טיפול גבוה ממנו, ולבחור סטטוס מתוכנן או בתהליך.");return;}
     if(["actual_service","direct_repair"].includes(form.cost_kind)&&form.status!=="completed"){setMessage("עלות טיפול שבוצע או תיקון יש להזין רק לאחר סימון הרישום כהושלם.");return;}
-    saveInFlightRef.current=true;setBusy(true);setMessage("");
+    const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
     try{
       const payload={fleet_id:fleet.id,vehicle_id:form.vehicle_id,incident_id:form.incident_id||null,maintenance_type:form.maintenance_type,description:form.description.trim()||null,scheduled_at:form.scheduled_at||null,completed_at:form.completed_at||null,odometer_km:form.odometer_km===""?null:Number(form.odometer_km),status:form.status};
       const requestPayload=JSON.stringify(payload);
       if(!createRequestRef.current||createRequestRef.current.payload!==requestPayload)createRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
       const {data:created,error}=await withTimeout(supabase.from("maintenance_records").insert({...payload,id:createRequestRef.current.id}).select("id").single(),15000,"שמירת רישום התחזוקה ארכה יותר מדי. ניתן לנסות שוב; מזהה הבקשה נשמר כדי למנוע כפילות.");
+      if(!isCurrent())return;
       if(error||!created?.id){
-        const {data:existing,error:lookupError}=await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status").eq("fleet_id",fleet.id).eq("id",createRequestRef.current.id).maybeSingle(),10000,"אימות שמירת הטיפול ארך יותר מדי.");
+        const {data:existing,error:lookupError}=await withTimeout(supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status").eq("fleet_id",fleetId).eq("id",createRequestRef.current.id).maybeSingle(),10000,"אימות שמירת הטיפול ארך יותר מדי.");
+        if(!isCurrent())return;
         if(lookupError){setMessage("לא ניתן לוודא אם רישום התחזוקה נשמר. רענן ובדוק לפני ניסיון נוסף.");return;}
         const matches=existing&&existing.vehicle_id===payload.vehicle_id&&existing.incident_id===payload.incident_id&&existing.maintenance_type===payload.maintenance_type&&existing.description===payload.description&&existing.scheduled_at===payload.scheduled_at&&existing.completed_at===payload.completed_at&&Number(existing.odometer_km??0)===Number(payload.odometer_km??0)&&existing.status===payload.status;
         if(!matches)throw error||new Error("לא התקבל אישור שמירת הטיפול.");
@@ -108,20 +110,23 @@ export default function MaintenancePage() {
         setFinanceRetry(pending);
         let financialError=null;
         try{
-          const result=await withTimeout(supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleet.id,p_maintenance_record_id:pending.recordId,p_cost_kind:pending.kind,p_amount:pending.amount,p_basis_odometer_km:pending.basis,p_target_odometer_km:pending.target,p_idempotency_key:pending.key}),15000,"שמירת הנתון הכספי ארכה יותר מדי.");
+          const result=await withTimeout(supabase.rpc("record_vehicle_maintenance_financial",{p_fleet_id:fleetId,p_maintenance_record_id:pending.recordId,p_cost_kind:pending.kind,p_amount:pending.amount,p_basis_odometer_km:pending.basis,p_target_odometer_km:pending.target,p_idempotency_key:pending.key}),15000,"שמירת הנתון הכספי ארכה יותר מדי.");
           financialError=result.error;
         }catch(error){financialError=error;}
+        if(!isCurrent())return;
         if(financialError){
-          await load(fleet.id,authGenerationRef.current,canManageMaintenance);
+          await load(fleetId,generation,canManageMaintenance);
+          if(!isCurrent())return;
           setMessage("רישום הטיפול נשמר, אך הנתון הכספי עדיין לא אומת. השתמש בכפתור ניסיון חוזר לנתון הכספי; אל תיצור טיפול נוסף.");
           return;
         }
         setFinanceRetry(null);
       }
-      const refreshed=await load(fleet.id,authGenerationRef.current,canManageMaintenance);
+      const refreshed=await load(fleetId,generation,canManageMaintenance);
+      if(!isCurrent())return;
       setMessage(refreshed?"רישום התחזוקה נשמר בהצלחה.":"רישום התחזוקה נשמר, אך הרשימה לא התרעננה. רענן לפני ניסיון נוסף.");
-    }catch(error){setMessage("שמירת רישום התחזוקה נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
-    finally{saveInFlightRef.current=false;setBusy(false);}
+    }catch(error){if(isCurrent())setMessage("שמירת רישום התחזוקה נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
+    finally{if(saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(isCurrent())setBusy(false);}
   }
   async function retryFinancial(){
     if(!financeRetry||!fleet||busy)return;
