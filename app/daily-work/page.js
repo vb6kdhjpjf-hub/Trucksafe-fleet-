@@ -53,6 +53,7 @@ export default function DailyWorkPage() {
   const [routeTasks, setRouteTasks] = useState([]);
   const [selectedTaskByPlan, setSelectedTaskByPlan] = useState({});
   const [selectedShipmentStopByDailyStop, setSelectedShipmentStopByDailyStop] = useState({});
+  const [selectedShipmentStopIdsByDailyStop, setSelectedShipmentStopIdsByDailyStop] = useState({});
   const [form, setForm] = useState(blankForm);
   const [measurements, setMeasurements] = useState({});
   const [showForm, setShowForm] = useState(false);
@@ -290,6 +291,56 @@ export default function DailyWorkPage() {
       if (generation === authGenerationRef.current) notify(refreshed?"תחנת הלקוח צורפה לקו החלוקה. אישור המסירה נשאר נפרד למשלוח וללקוח.":"תחנת הלקוח צורפה, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
       if (generation === authGenerationRef.current) notify("לא ניתן לצרף את תחנת המשלוח: " + (error?.message || "שגיאה לא ידועה"), "error");
+    } finally {
+      if (generation === authGenerationRef.current) setBusy(false);
+    }
+  }
+
+  async function attachSelectedShipmentStops(plan, dailyStop) {
+    if (!canManage || !plan || plan.status !== "planned" || busy) return;
+    const candidates = availableShipmentStops(plan, dailyStop);
+    const selectedIds = [...new Set(selectedShipmentStopIdsByDailyStop[dailyStop.id] || [])];
+    const selected = candidates.filter(candidate => selectedIds.includes(candidate.id));
+    if (!selected.length) {
+      notify("בחר לפחות תחנת משלוח אחת לשיוך.", "error");
+      return;
+    }
+    if (selected.length > 60) {
+      notify("אפשר לשייך עד 60 תחנות משלוח בפעולה אחת. פצל את הבחירה לקבוצות קטנות יותר.", "error");
+      return;
+    }
+    const confirmed = window.confirm(
+      "לשייך " + selected.length + " תחנות משלוח שנבחרו לכתובת הפיזית הזו? כל לקוח, משלוח ואישור מסירה יישארו נפרדים."
+    );
+    if (!confirmed) return;
+    const generation = authGenerationRef.current;
+    setBusy(true); notify("");
+    try {
+      const { error } = await withTimeout(supabase.rpc("attach_daily_work_stop_shipment_stops", {
+        p_fleet_id: fleet.id,
+        p_plan_id: plan.id,
+        p_assignments: selected.map(candidate => ({
+          daily_work_stop_id: dailyStop.id,
+          shipment_stop_id: candidate.id
+        }))
+      }), 20000, "שיוך משלוחי הלקוחות שנבחרו ארך יותר מדי.");
+      if (generation !== authGenerationRef.current) return;
+      if (error) throw error;
+      setSelectedShipmentStopIdsByDailyStop(old => ({ ...old, [dailyStop.id]: [] }));
+      let refreshed = false;
+      try { refreshed = await loadData(session.user, generation); } catch (refreshError) { refreshed = false; }
+      if (generation === authGenerationRef.current) {
+        notify(
+          refreshed
+            ? selected.length + " תחנות משלוח שנבחרו שויכו לקו. כל לקוח נשאר עם מסמכי מסירה נפרדים."
+            : "השיוך נשמר, אך הרשימה לא התרעננה. רענן את המסך לפני פעולה נוספת.",
+          refreshed ? "success" : "error"
+        );
+      }
+    } catch (error) {
+      if (generation === authGenerationRef.current) {
+        notify("לא ניתן לשייך את משלוחי הלקוחות שנבחרו: " + (error?.message || "שגיאה לא ידועה"), "error");
+      }
     } finally {
       if (generation === authGenerationRef.current) setBusy(false);
     }
@@ -663,16 +714,32 @@ export default function DailyWorkPage() {
                   <small>כל לקוח נשאר במשלוח נפרד ומקבל תעודת מסירה נפרדת.</small>
                 </div>}
                 {canManage && plan.status === "planned" && stop.operation_kind === "unload" && <div className="daily-run-link-form">
-                  <label>הוספת משלוח לקוח לתחנה
-                    <select value={selectedShipmentStopByDailyStop[stop.id] || ""} onChange={e => setSelectedShipmentStopByDailyStop(old => ({ ...old, [stop.id]: e.target.value }))}>
-                      <option value="">בחירת לקוח / משלוח</option>
-                      {candidates.map(candidate => {
-                        const shipment = shipmentsById.get(candidate.shipment_id);
-                        return <option key={candidate.id} value={candidate.id}>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנת משלוח {candidate.sequence_no}</option>;
-                      })}
-                    </select>
-                  </label>
-                  <button type="button" className="secondary-btn" disabled={busy || !selectedShipmentStopByDailyStop[stop.id] || !candidates.some(candidate => candidate.id === selectedShipmentStopByDailyStop[stop.id])} onClick={() => attachShipmentStop(plan, stop)}>שיוך לקו</button>
+                  <div className="daily-shipment-multi-select">
+                    <b>בחירת לקוחות ומשלוחים לתחנה זו</b>
+                    <small>מוצגים רק משלוחים פתוחים של הנהג והרכב המשויכים לקו, בתאריך המתאים ובכתובת זהה לתחנה.</small>
+                    {candidates.map(candidate => {
+                      const shipment = shipmentsById.get(candidate.shipment_id);
+                      const selectedIds = selectedShipmentStopIdsByDailyStop[stop.id] || [];
+                      return <label key={candidate.id} className="daily-shipment-choice" style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 4px", borderBottom: "1px solid var(--border, #e5e7eb)" }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(candidate.id)}
+                          disabled={busy}
+                          onChange={event => setSelectedShipmentStopIdsByDailyStop(old => {
+                            const current = old[stop.id] || [];
+                            const next = event.target.checked
+                              ? [...new Set([...current, candidate.id])]
+                              : current.filter(id => id !== candidate.id);
+                            return { ...old, [stop.id]: next };
+                          })}
+                        />
+                        <span>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנת משלוח {candidate.sequence_no}</span>
+                      </label>;
+                    })}
+                    <button type="button" className="secondary-btn" disabled={busy || !(selectedShipmentStopIdsByDailyStop[stop.id] || []).some(id => candidates.some(candidate => candidate.id === id))} onClick={() => attachSelectedShipmentStops(plan, stop)}>
+                      שיוך הבחירות ({(selectedShipmentStopIdsByDailyStop[stop.id] || []).filter(id => candidates.some(candidate => candidate.id === id)).length})
+                    </button>
+                  </div>
                   {candidates.length > 1 && <button type="button" className="secondary-btn" disabled={busy} onClick={() => attachAllMatchingShipmentStops(plan, stop)}>שיוך כל {candidates.length} תחנות המשלוח בכתובת זו</button>}
                   {candidates.length === 0 && <small>אין כרגע תחנות משלוח פתוחות לנהג ולרכב של הקו בכתובת זו. יש לוודא שהמשלוח משויך לאותו נהג ורכב, שתאריך האספקה תואם לתאריך הקו ושהכתובת תואמת.</small>}
                 </div>}
