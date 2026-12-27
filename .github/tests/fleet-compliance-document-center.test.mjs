@@ -169,3 +169,14 @@ test("Turnstile loader times out, clears stale scripts and offers an explicit re
  assert.match(turnstile,/נסה לטעון שוב/);
  assert.match(turnstile,/"error-callback": \(code\) => fail\(code \|\| "widget-error"\)/);
 });
+
+test("compliance document center clears private data and ignores stale requests on account changes",()=>{
+ assert.match(docs,/authGenerationRef=useRef\(0\)/);
+ assert.match(docs,/authUserIdRef=useRef\(null\)/);
+ assert.match(docs,/onAuthStateChange/);
+ assert.match(docs,/clearPrivateState/);
+ assert.match(docs,/window\.location\.reload\(\)/);
+ assert.match(docs,/initialAuthGeneration!==authGenerationRef\.current/);
+ assert.match(docs,/if\(!isCurrent\(\)\)return/);
+ assert.match(docs,/if\(!isCurrent\(\)\)\{if\(!tab\.closed\)tab\.close\(\);return;\}/);
+});
