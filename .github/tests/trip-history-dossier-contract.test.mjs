@@ -169,4 +169,5 @@ test("cached trip dossier renews short-lived private proof URLs when reopened",(
  assert.match(history,/refreshTripProofMedia\(trip, cached\)/);
  assert.match(history,/mediaRefreshInFlightRef\.current\.get\(trip\.id\) === requestToken/);
  assert.match(history,/mediaRefreshInFlightRef\.current\.clear\(\)/);
+ assert.match(history,/קישורי התמונות והחתימות מאובטחים ותקפים לחמש דקות/);
 });
