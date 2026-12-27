@@ -317,7 +317,7 @@ test("trailer creation keeps the same idempotency UUID across uncertain retries"
 
 test("a stale compliance upload cannot release a newer account's in-flight lock",()=>{
  assert.match(docs,/const uploadLockToken=\{\};uploadInFlightRef\.current=uploadLockToken/);
- assert.match(docs,/if\(uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
+ assert.match(docs,/if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
 
 test("document review and archive actions serialize requests without retaining locks after validation or cancellation",()=>{
@@ -342,4 +342,22 @@ test("ambiguous compliance document inserts retain the uploaded file and block d
  assert.match(docs,/if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
  assert.match(docs,/if\(!preserveUploadLock&&isCurrent\(\)\)setBusy\(false\)/);
  assert.match(docs,/הקובץ נשמר מטעמי בטיחות/);
+});
+
+test("compliance upload retries reuse the same content fingerprint, document ID and object path",()=>{
+ assert.match(docs,/async function fingerprintComplianceFile\(file\)/);
+ assert.match(docs,/crypto\.subtle\.digest\("SHA-256"/);
+ assert.match(docs,/trucksafe:compliance-document-upload:/);
+ assert.match(docs,/matchingAttempt\?\.id\|\|globalThis\.crypto\.randomUUID\(\)/);
+ assert.match(docs,/matchingAttempt\?\.path\|\|/);
+ assert.match(docs,/ageMs<120000/);
+ assert.match(docs,/duplicateUpload/);
+});
+
+test("ambiguous compliance storage and database outcomes preserve the same request for refresh-safe retry",()=>{
+ assert.match(docs,/storageUploadAttempted=false,databaseInsertAttempted=false,preserveUploadLock=false/);
+ assert.match(docs,/databaseInsertAttempted=true/);
+ assert.match(docs,/if\(\(databaseInsertAttempted&&!definitiveDatabaseRejection\)\|\|/);
+ assert.match(docs,/if\(!preserveUploadLock&&isCurrent\(\)\)setBusy\(false\)/);
+ assert.match(docs,/רענן ובדוק אם המסמך מופיע לפני ניסיון נוסף/);
 });
