@@ -259,7 +259,7 @@ test("reports reject stale concurrent fleet loads after a newer report request s
   assert.ok(source.includes("const reportRequestGenerationRef = useRef(0)"));
   assert.ok(source.includes("const requestGeneration = ++reportRequestGenerationRef.current"));
   assert.ok(source.includes("requestGeneration === reportRequestGenerationRef.current"));
-  assert.ok(source.includes("if (!isCurrent()) return;"));
+  assert.ok(source.includes("if (!isCurrent()) return false;"));
   assert.ok(source.includes("reportRequestGenerationRef.current += 1"));
 });
 
