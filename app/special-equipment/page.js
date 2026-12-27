@@ -122,9 +122,9 @@ export default function SpecialEquipmentPage(){
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
     const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
+    uploadedPaths.push(path);
     const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
     if(error)throw error;
-    uploadedPaths.push(path);
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
     return path;
    };
@@ -132,8 +132,23 @@ export default function SpecialEquipmentPage(){
    if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf");
    if(!isCurrent())return;
    const payload={fleet_id:fleet.id,vehicle_id:vehicle.id,equipment_kind:form.equipment_kind,manufacturer:form.manufacturer.trim()||null,model:form.model.trim()||null,serial_number:form.serial_number.trim()||null,...values,axle_configuration:form.axle_configuration.trim(),lifting_chart_document_path:chartPath,operating_manual_document_path:manualPath};
-   const {error}=await withTimeout(supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"}),15000,"שמירת פרופיל הציוד ארכה יותר מדי.");
-   if(error)throw error;
+   let writeError=null;
+   try{
+    const result=await withTimeout(supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"}),15000,"שמירת פרופיל הציוד ארכה יותר מדי.");
+    writeError=result.error;
+   }catch(error){writeError=error;}
+   if(writeError){
+    const {data:stored,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
+      .select("fleet_id,vehicle_id,equipment_kind,manufacturer,model,serial_number,travel_height_cm,travel_width_cm,travel_length_cm,working_height_cm,working_width_cm,working_length_cm,max_outreach_cm,max_lifting_capacity_kg,axle_configuration,lifting_chart_document_path,operating_manual_document_path")
+      .eq("fleet_id",fleet.id).eq("vehicle_id",vehicle.id).maybeSingle(),12000,"לא ניתן לאמת אם פרופיל הציוד נשמר.");
+    if(verifyError){
+      uploadedPaths.length=0;
+      throw new Error("לא ניתן לוודא אם פרופיל הציוד נשמר. המסמכים הזמניים נשמרו כדי לא למחוק קובץ שאולי כבר מקושר. רענן ובדוק לפני ניסיון נוסף.");
+    }
+    const committed=!!stored&&Object.entries(payload).every(([key,value])=>
+      value==null?stored[key]==null:String(stored[key])===String(value));
+    if(!committed)throw writeError;
+   }
    uploadedPaths.length=0;
    if(!isCurrent())return;
    setChart(null);setManual(null);
@@ -155,9 +170,24 @@ export default function SpecialEquipmentPage(){
   const note=(notes[row.id]||"").trim();if(note.length<5){setMessage("יש לכתוב הערת בדיקה באורך 5 תווים לפחות.");return;}
   setBusy(true);reviewInFlightRef.current=true;setMessage("");
   try{
-   const {error}=await withTimeout(supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note}),15000,"בדיקת הציוד ארכה יותר מדי.");
+   let reviewError=null;
+   try{
+    const result=await withTimeout(supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note}),15000,"בדיקת הציוד ארכה יותר מדי.");
+    reviewError=result.error;
+   }catch(error){reviewError=error;}
    if(!isCurrent())return;
-   if(error){setMessage("בדיקת הציוד נכשלה: "+error.message);return;}
+   if(reviewError){
+    const {data:current,error:verifyError}=await withTimeout(supabase.from("vehicle_special_equipment")
+      .select("evidence_status,evidence_verified_by,evidence_review_note")
+      .eq("fleet_id",fleet.id).eq("vehicle_id",row.vehicle_id).eq("id",row.id).maybeSingle(),12000,"לא ניתן לאמת את תוצאת בדיקת הציוד.");
+    if(verifyError){
+      if(isCurrent())setMessage("לא ניתן לוודא אם בדיקת הציוד נשמרה. רענן את הרשימה לפני ניסיון נוסף.");
+      return;
+    }
+    const committed=!!current&&current.evidence_status===decision&&current.evidence_review_note===note&&
+      (decision!=="verified"||current.evidence_verified_by===authUserIdRef.current);
+    if(!committed){setMessage("בדיקת הציוד נכשלה: "+(reviewError.message||"לא התקבל אישור שמירה."));return;}
+   }
    try{
     const refreshed=await load(authGeneration);
     if(!isCurrent())return;
