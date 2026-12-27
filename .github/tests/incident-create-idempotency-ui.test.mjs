@@ -36,3 +36,9 @@ test("ambiguous incident writes keep the submit lock until a safe reload retry",
   assert.match(page,/if\(!preserveLock\)incidentSubmitInFlightRef\.current=false/);
   assert.match(page,/רענן את המסך לפני ניסיון חוזר עם אותם פרטים/);
 });
+
+test("incident changed submissions wait for the previous request to settle before using a new ID",()=>{
+  assert.match(page,/ageMs<30000/);
+  assert.match(page,/createdAt:stored\?\.createdAt\|\|Date\.now\(\)/);
+  assert.match(page,/דיווח קודם עדיין עשוי להישמר/);
+});
