@@ -71,3 +71,13 @@ test("driver can open the exact customer shipment from an active multi-task rout
   assert.ok(shipmentsPage.includes('id={"shipment-" + shipment.id}'));
   assert.ok(shipmentsPage.includes("<DeliveryProofPanel"));
 });
+
+
+test("active route driver view presents ordered physical stops and focuses the next pending stop", () => {
+  assert.ok(tasksPage.includes('supabase.from("daily_work_stops")'));
+  assert.ok(tasksPage.includes('.in("plan_id", [...activePlanIds]).order("sequence_no")'));
+  assert.ok(tasksPage.includes('stop.status === "pending"'));
+  assert.ok(tasksPage.includes('className="task-route-next-stop"'));
+  assert.ok(tasksPage.includes('stop.sequence_no - b.sequence_no'));
+  assert.ok(tasksPage.includes('setRouteStops([])'));
+});
