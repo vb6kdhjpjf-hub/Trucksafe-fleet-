@@ -63,3 +63,9 @@ test("ambiguous special-equipment upserts retain uploaded evidence instead of ri
  assert.ok(writeErrorIndex>=0&&preserveIndex>writeErrorIndex&&preserveIndex<verifyIndex);
  assert.match(page,/המסמכים שהועלו נשמרו מטעמי בטיחות/);
 });
+
+test("ambiguous special-equipment saves keep the submit lock until the user refreshes",()=>{
+ assert.match(page,/let preserveSaveLock=false/);
+ assert.match(page,/if\(!preserveSaveLock&&saveInFlightRef\.current===saveLockToken\)saveInFlightRef\.current=null/);
+ assert.match(page,/if\(!preserveSaveLock&&isCurrent\(\)\)setBusy\(false\)/);
+});
