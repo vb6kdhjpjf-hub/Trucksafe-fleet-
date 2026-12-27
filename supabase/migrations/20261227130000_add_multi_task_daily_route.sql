@@ -550,6 +550,33 @@ begin
     for update of st;
   end if;
 
+  if v_candidate_plan_id is not null then
+    -- Keep evidence locks before the trip row, matching delivery lifecycle ordering.
+    perform 1 from public.tasks t
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=t.fleet_id and rpt.task_id=t.id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
+    order by t.id for update of t;
+    perform 1 from public.shipments s
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=s.fleet_id and rpt.task_id=s.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
+    order by s.id for update of s;
+    perform 1 from public.shipment_stops st
+    join public.shipments s on s.fleet_id=st.fleet_id and s.id=st.shipment_id
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=s.fleet_id and rpt.task_id=s.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
+    order by s.id,st.sequence_no for update of st;
+    perform 1 from public.delivery_proofs dp
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dp.fleet_id
+    join public.shipments s on s.fleet_id=dp.fleet_id and s.id=dp.shipment_id and s.task_id=rpt.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
+    order by dp.id for update of dp;
+    perform 1 from public.delivery_notes dn
+    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dn.fleet_id
+    join public.shipments s on s.fleet_id=dn.fleet_id and s.id=dn.shipment_id and s.task_id=rpt.task_id
+    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_candidate_plan_id
+    order by dn.id for update of dn;
+  end if;
+
   select * into v_trip from public.trips
   where id=p_trip_id and fleet_id=p_fleet_id for update;
   if not found then raise exception 'הנסיעה לא נמצאה בצי'; end if;
@@ -630,30 +657,6 @@ begin
   end if;
 
   if v_trip.daily_work_plan_id is not null then
-    perform 1 from public.tasks t
-    join public.daily_work_plan_tasks rpt on rpt.fleet_id=t.fleet_id and rpt.task_id=t.id
-    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
-    order by t.id for update of t;
-    perform 1 from public.shipments s
-    join public.daily_work_plan_tasks rpt on rpt.fleet_id=s.fleet_id and rpt.task_id=s.task_id
-    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
-    order by s.id for update of s;
-    perform 1 from public.shipment_stops st
-    join public.shipments s on s.fleet_id=st.fleet_id and s.id=st.shipment_id
-    join public.daily_work_plan_tasks rpt on rpt.fleet_id=s.fleet_id and rpt.task_id=s.task_id
-    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
-    order by s.id,st.sequence_no for update of st;
-    perform 1 from public.delivery_proofs dp
-    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dp.fleet_id
-    join public.shipments s on s.fleet_id=dp.fleet_id and s.id=dp.shipment_id and s.task_id=rpt.task_id
-    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
-    order by dp.id for update of dp;
-    perform 1 from public.delivery_notes dn
-    join public.daily_work_plan_tasks rpt on rpt.fleet_id=dn.fleet_id
-    join public.shipments s on s.fleet_id=dn.fleet_id and s.id=dn.shipment_id and s.task_id=rpt.task_id
-    where rpt.fleet_id=p_fleet_id and rpt.plan_id=v_trip.daily_work_plan_id
-    order by dn.id for update of dn;
-
     if exists (
       select 1 from public.daily_work_plan_tasks rpt
       join public.tasks t on t.fleet_id=rpt.fleet_id and t.id=rpt.task_id
