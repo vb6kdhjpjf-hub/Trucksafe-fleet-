@@ -84,7 +84,7 @@ export default function DocumentsPage() {
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;
       setFleet(null);setSession(null);setVehicles([]);setDrivers([]);setTrailers([]);setMaintenanceRecords([]);setDocuments([]);
-      setEntityId("");setFile(null);setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setMessage("");
+      setEntityType("vehicle");setEntityId("");setDocumentType("vehicle_test");setFile(null);setTitle("");setDocumentNumber("");setIssuedAt("");setExpiresAt("");setReviewId("");setReviewNote("");setPendingTarget(null);setBusy(false);setLoading(true);setMessage("");
     };
     const initialAuthGeneration=authGenerationRef.current;
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
@@ -249,7 +249,7 @@ export default function DocumentsPage() {
         await load(fleetId,fleet.role,authGeneration);
         if(isCurrent())setMessage("המסמך הועלה ונשמר לבדיקה. הוא אינו נחשב מאומת עד לאישור מורשה.");
       } catch (refreshError) {
-        setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
+        if(isCurrent())setMessage("המסמך נשמר בהצלחה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את הופעתו.");
       }
     }catch(error){if(isCurrent())setMessage("העלאת המסמך נכשלה: "+(error?.message||"שגיאה לא ידועה"));}
     finally{if(isCurrent())setBusy(false);}
