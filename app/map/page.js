@@ -63,22 +63,22 @@ export default function FleetMapPage() {
       const activeTripIds = new Set((trips || []).map(trip => trip.id));
       const nextHistoryByTrip = new Map(historyByTrip.current);
       pruneInactiveTripHistory(nextHistoryByTrip, activeTripIds);
-      const points = await Promise.all((trips || []).map(async trip => {
+      const {data:latestRows,error:latestError}=await withTimeout(
+        supabase.rpc("get_latest_trip_locations",{p_fleet_id:id}),
+        15000,
+        "טעינת מיקומי הנהגים ארכה יותר מדי."
+      );
+      if(latestError)throw latestError;
+      const latestByTrip=new Map((latestRows||[]).map(location=>[location.trip_id,location]));
+      const points = await withTimeout(Promise.all((trips || []).map(async trip => {
         const cachedHistory = nextHistoryByTrip.get(trip.id);
         const historyQuery = cachedHistory
           ? Promise.resolve({ data: null, error: null })
           : supabase.from("trip_locations").select("latitude,longitude,recorded_at")
-              .eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(3000);
-        const [latest, historyResult, driverResult, vehicleResult] = await Promise.all([
-          supabase.from("trip_locations").select("id,latitude,longitude,speed_kmh,recorded_at")
-            .eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
-          historyQuery,
-          supabase.from("drivers").select("full_name").eq("id", trip.driver_id).maybeSingle(),
-          supabase.from("vehicles").select("registration_number").eq("id", trip.vehicle_id).maybeSingle()
-        ]);
-        const childError = latest.error || historyResult.error || driverResult.error || vehicleResult.error;
-        if (childError) throw childError;
-        const loc = latest.data;
+              .eq("fleet_id",id).eq("trip_id", trip.id).order("recorded_at", { ascending: false }).limit(3000);
+        const historyResult=await historyQuery;
+        if(historyResult.error)throw historyResult.error;
+        const loc=latestByTrip.get(trip.id);
         if (!loc || !isValidIsraelGpsPoint(loc)) return null;
         const history = (cachedHistory || (historyResult.data || []).reverse())
           .filter(point => isValidIsraelGpsPoint(point));
@@ -88,8 +88,8 @@ export default function FleetMapPage() {
           if (history.length > 3000) history.shift();
         }
         nextHistoryByTrip.set(trip.id, history);
-        return { ...trip, ...loc, history, driver: driverResult.data?.full_name || "נהג", vehicle: vehicleResult.data?.registration_number || "רכב" };
-      }));
+        return { ...trip, ...loc, id:trip.id, history, driver: loc.driver_name || "נהג", vehicle: loc.vehicle_registration || "רכב" };
+      })),20000,"טעינת מסלולי הנסיעה למפה ארכה יותר מדי.");
       if (authGeneration !== authGenerationRef.current || requestGeneration !== locationRequestGenerationRef.current || activeFleetIdRef.current !== id) return;
       historyByTrip.current = nextHistoryByTrip;
       setLocations(points.filter(Boolean));
