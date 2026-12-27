@@ -70,7 +70,7 @@ export default function ReportsPage() {
     const distanceByTrip=new Map((distanceRows||[]).map(row=>[row.trip_id,row]));
     const rows=(data||[]).map(trip=>{
       const summary=distanceByTrip.get(trip.id);
-      return {...trip,pointCount:Number(summary?.point_count||0),km:summary?.distance_km==null?null:Number(summary.gps_distance_km),minutes:durationFor(trip)};
+      return {...trip,pointCount:Number(summary?.point_count||0),km:summary?.distance_km==null?null:Number(summary.distance_km),minutes:durationFor(trip)};
     });
     if (!isCurrent()) return;
     setDrivers(driverRows.data || []);
