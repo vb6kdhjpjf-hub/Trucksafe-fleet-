@@ -476,6 +476,8 @@ begin
             or st.status not in ('completed','partially_completed')
             or dp.id is null
             or dn.id is null
+            or s.customer_id is null
+            or s.status not in ('delivered','partially_delivered')
             or s.assigned_driver_id is distinct from v_trip.driver_id
             or s.assigned_vehicle_id is distinct from v_trip.vehicle_id
           )
