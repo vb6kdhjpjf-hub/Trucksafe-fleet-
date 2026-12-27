@@ -49,6 +49,9 @@ PR #70 adds `20261227130000_revoke_legacy_non_idempotent_create_rpcs.sql` to rev
 ### P1 — Supabase advisor findings: distinguish intended hardening from the remaining auth setting
 The Test project reports 42 authenticated-executable `SECURITY DEFINER` routines. Inspection found all use an empty `search_path` and explicit fleet-role/member or driver checks; the older 14-argument `complete_delivery_document` overload is only a wrapper delegating to the newer checked overload. The four RLS-enabled tables with no policies are backend-only idempotency/staging tables, intentionally inaccessible to direct clients. These are generic advisor warnings, not proof of an exploitable bypass. The remaining actionable security setting is **Leaked Password Protection disabled** in Supabase Auth; enable it before a production pilot. Do not open client policies on the backend-only tables.
 
+### P2 — Price-list draft creation still lacks request idempotency
+The price-list UI has an in-flight guard and post-save refresh recovery, and unique indexes protect customer-specific names and active base-list names. However, non-default inactive base-list drafts do not have a server-side request key or equivalent unique identity, so an ambiguous create response could leave duplicate drafts. Add a private request-binding wrapper before high-volume commercial use.
+
 ### P2 — Database index hygiene needs a controlled pass
 The Test advisor reports 49 foreign keys without covering indexes and 48 indexes not yet used. Missing FK indexes can hurt delete/update joins and larger-fleet queries; unused indexes may simply reflect the tiny Test dataset. Add indexes for hot tenant-scoped joins after query-plan review, and do not drop unused indexes based only on Test telemetry.
 
