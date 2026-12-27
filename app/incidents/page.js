@@ -177,16 +177,30 @@ export default function IncidentsPage() {
       const storageKey="trucksafe:incident-create:"+fleetId+":"+requestingUserId;
       let pending=incidentCreateRequestRef.current;
       if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestFingerprint){
-        let stored=null;
+        let storedAttempt=null;
         try{
           if(typeof window!=="undefined"){
             const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");
-            if(parsed?.fingerprint===requestFingerprint&&typeof parsed.id==="string")stored=parsed;
+            if(parsed&&typeof parsed.id==="string"&&typeof parsed.fingerprint==="string")storedAttempt=parsed;
           }
         }catch{}
-        if(pending?.photoPath&&pending.fingerprint!==requestFingerprint){
-          try{await withTimeout(supabase.storage.from("incident-photos").remove([pending.photoPath]),5000,"");}catch{}
+        const previousAttempt=pending?.storageKey===storageKey?pending:storedAttempt;
+        if(previousAttempt&&previousAttempt.fingerprint!==requestFingerprint){
+          const {data:previousIncident,error:previousLookupError}=await withTimeout(
+            supabase.from("incidents").select("id,created_by").eq("fleet_id",fleetId).eq("id",previousAttempt.id).maybeSingle(),
+            10000,
+            "בדיקת הדיווח הקודם ארכה יותר מדי."
+          );
+          if(!isCurrent())return;
+          if(previousLookupError)throw previousLookupError;
+          if(previousIncident&&previousIncident.created_by===requestingUserId){
+            incidentCreateRequestRef.current=null;
+            try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+            setMessage("הדיווח הקודם כבר נשמר. רענן את הרשימה לפני יצירת דיווח חדש.");
+            return;
+          }
         }
+        const stored=storedAttempt?.fingerprint===requestFingerprint?storedAttempt:null;
         const requestId=stored?.id||globalThis.crypto.randomUUID();
         const extension=photoFile?(photoFile.type==="image/png"?"png":photoFile.type==="image/webp"?"webp":"jpg"):null;
         pending={
