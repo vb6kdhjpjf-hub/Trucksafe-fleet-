@@ -98,3 +98,24 @@ test("trip dossier exposes full audit payloads without flattening or discarding 
   assert.match(history,/JSON\.stringify\(event\.raw,null,2\)/);
   assert.match(history,/פרטים מלאים/);
 });
+
+test("trip history bounds auth, list, detail, GPS and signed-media requests and deduplicates detail loads",()=>{
+ assert.match(history,/function withTimeout\(promise, ms, message\)/);
+ assert.match(history,/withTimeout\(supabase\.auth\.getSession\(\), 10000/);
+ assert.match(history,/withTimeout\(resolveFleetWorkspace\(/);
+ assert.match(history,/withTimeout\(supabase\.from\("trips"\)/);
+ assert.match(history,/withTimeout\(query, 12000/);
+ assert.match(history,/withTimeout\(Promise\.all\(proofs\.map/);
+ assert.match(history,/withTimeout\(supabase\.from\("trip_locations"\)/);
+ assert.match(history,/detailsInFlightRef\.current\.has\(trip\.id\)/);
+ assert.match(history,/detailsInFlightRef\.current\.delete\(trip\.id\)/);
+});
+
+test("trip dossier includes the immutable daily load and weighbridge event history",()=>{
+ assert.match(history,/from\("daily_load_events"\)/);
+ assert.match(history,/dailyLoadEvents: dailyLoadEvents/);
+ assert.match(history,/יומן שקילות ושינויי מטען/);
+ assert.match(history,/previous_gross_weight_kg/);
+ assert.match(history,/resulting_gross_weight_kg/);
+ assert.match(history,/measurement_reference/);
+});
