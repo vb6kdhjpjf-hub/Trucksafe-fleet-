@@ -10,6 +10,22 @@ import { Truck, ArrowRight, Plus, Wrench, RefreshCw, CalendarDays } from "lucide
 
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
+async function loadAllRows(buildQuery,{pageSize=500,maxRows=10000,message="טעינת הרשומות נכשלה."}={}){
+  const rows=[];
+  try{
+    for(let offset=0;offset<maxRows;offset+=pageSize){
+      const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+pageSize,maxRows)-1),15000,message+" הבקשה ארכה יותר מדי.");
+      if(error)return {data:null,error};
+      const page=data||[];rows.push(...page);
+      if(page.length<pageSize)return {data:rows,error:null};
+    }
+    const {data,error}=await withTimeout(buildQuery().range(maxRows,maxRows),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+    if(error)return {data:null,error};
+    if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגה רשימה חלקית."}};
+    return {data:rows,error:null};
+  }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
+
 const blank = { vehicle_id: "", incident_id: "", maintenance_type: "טיפול תקופתי", description: "", scheduled_at: "", completed_at: "", odometer_km: "", status: "scheduled", cost_kind: "none", financial_amount: "", basis_odometer_km: "", target_odometer_km: "" };
 
 export default function MaintenancePage() {
@@ -61,12 +77,12 @@ export default function MaintenancePage() {
     const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
     try{
     const [v,r,i,f,res]=await withTimeout(Promise.all([
-      supabase.from("vehicles").select("id,registration_number,make,model,odometer_km,next_service_at,test_due_at,insurance_due_at,registration_due_at").eq("fleet_id",id).order("registration_number"),
-      supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status,created_at").eq("fleet_id",id).order("scheduled_at",{ascending:true}),
-      supabase.from("incidents").select("id,vehicle_id,incident_type,description,status,reported_at").eq("fleet_id",id).neq("status","resolved").order("reported_at",{ascending:false}),
-      manager ? supabase.from("vehicle_maintenance_financials").select("id,maintenance_record_id,vehicle_id,cost_kind,amount,currency_code,basis_odometer_km,target_odometer_km,status,void_reason,created_at").eq("fleet_id",id).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
-      manager ? supabase.from("vehicle_maintenance_reserve_view").select("financial_id,maintenance_record_id,vehicle_id,maintenance_type,description,scheduled_at,maintenance_status,planned_cost_ils,currency_code,basis_odometer_km,target_odometer_km,current_odometer_km,reserve_cost_per_km_ils,accrued_reserve_ils,reserve_quality,km_until_service").eq("fleet_id",id) : Promise.resolve({data:[],error:null})
-    ]),15000,"טעינת נתוני התחזוקה ארכה יותר מדי.");
+      loadAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model,odometer_km,next_service_at,test_due_at,insurance_due_at,registration_due_at").eq("fleet_id",id).order("registration_number").order("id"),{message:"טעינת כלי הרכב נכשלה."}),
+      loadAllRows(()=>supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status,created_at").eq("fleet_id",id).order("scheduled_at",{ascending:true}).order("id"),{message:"טעינת היסטוריית התחזוקה נכשלה."}),
+      loadAllRows(()=>supabase.from("incidents").select("id,vehicle_id,incident_type,description,status,reported_at").eq("fleet_id",id).neq("status","resolved").order("reported_at",{ascending:false}).order("id"),{message:"טעינת התקלות הפתוחות נכשלה."}),
+      manager ? loadAllRows(()=>supabase.from("vehicle_maintenance_financials").select("id,maintenance_record_id,vehicle_id,cost_kind,amount,currency_code,basis_odometer_km,target_odometer_km,status,void_reason,created_at").eq("fleet_id",id).order("created_at",{ascending:false}).order("id"),{message:"טעינת נתוני העלויות נכשלה."}) : Promise.resolve({data:[],error:null}),
+      manager ? loadAllRows(()=>supabase.from("vehicle_maintenance_reserve_view").select("financial_id,maintenance_record_id,vehicle_id,maintenance_type,description,scheduled_at,maintenance_status,planned_cost_ils,currency_code,basis_odometer_km,target_odometer_km,current_odometer_km,reserve_cost_per_km_ils,accrued_reserve_ils,reserve_quality,km_until_service").eq("fleet_id",id).order("financial_id"),{message:"טעינת עתודות התחזוקה נכשלה."}) : Promise.resolve({data:[],error:null})
+    ]),60000,"טעינת נתוני התחזוקה ארכה יותר מדי.");
     if(!isCurrent())return false;
     if(v.error || r.error || i.error || f.error || res.error){setMessage("שגיאה בטעינת הנתונים: "+(v.error?.message||r.error?.message||i.error?.message||f.error?.message||res.error?.message));return false;}
     setVehicles(v.data||[]);setIncidents(i.data||[]);setCompliance(Object.fromEntries((v.data||[]).map(x=>[x.id,{test_due_at:x.test_due_at||"",insurance_due_at:x.insurance_due_at||"",registration_due_at:x.registration_due_at||""}])));setRecords(r.data||[]);setFinancialRecords(f.data||[]);setReserveRows(res.data||[]);return true;
