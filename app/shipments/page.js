@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibility.mjs";
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
+import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
 import { normalizeDeliveryGpsEvidence } from "../../lib/delivery-gps.mjs";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
@@ -129,6 +130,8 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
       const messages={too_many:"אפשר לצרף עד 8 תמונות לאישור מסירה.",invalid_file:"אפשר לצרף רק PNG, JPG או WEBP, עד 10MB לכל תמונה.",total_too_large:"הנפח הכולל של התמונות לאישור אחד מוגבל ל־40MB. אפשר לבחור פחות תמונות או להקטין אותן.",invalid_selection:"בחירת התמונות אינה תקינה."};
       notify(messages[photoIssue]||messages.invalid_selection,"error");return;
     }
+    const signaturesValid=await Promise.all(photos.map(validateFileSignature));
+    if(signaturesValid.some(valid=>!valid)){notify("אחת התמונות אינה תואמת לסוג הקובץ שהוצהר. בחר תמונות JPG, PNG או WEBP תקינות.","error");return;}
     // Bind every object path to the user who starts this proof attempt.
     // Cleanup is attempted only while that same signed-in identity is still active.
     const {data:{user:submittedBy},error:sessionError}=await supabase.auth.getUser();
