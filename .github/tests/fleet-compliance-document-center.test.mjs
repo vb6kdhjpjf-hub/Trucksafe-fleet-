@@ -198,7 +198,7 @@ test("document upload prevents duplicate submits and verifies ambiguous database
  assert.match(docs,/select\("id,file_path"\)\.eq\("id",documentId\)\.eq\("fleet_id",fleetId\)\.maybeSingle\(\)/);
  assert.match(docs,/לא ניתן לוודא אם המסמך נשמר/);
  assert.match(docs,/ניקוי הקובץ הזמני לא הושלם/);
- assert.match(docs,/finally\{if\(uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
+ assert.match(docs,/finally\{if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
 });
 
 test("compliance alerts prefer a verified document matching the entity's current legal expiry",()=>{
@@ -332,4 +332,14 @@ test("document review and archive actions serialize requests without retaining l
  assert.match(archive,/if\(!window\.confirm/);
  assert.match(archive,/documentActionInFlightRef\.current===actionLockToken\)documentActionInFlightRef\.current=null/);
  assert.match(archive,/finally\{if\(documentActionInFlightRef\.current===actionLockToken\)documentActionInFlightRef\.current=null/);
+});
+
+test("ambiguous compliance document inserts retain the uploaded file and block duplicate retry until refresh",()=>{
+ assert.match(docs,/let databaseInsertAttempted=false,preserveUploadLock=false/);
+ assert.match(docs,/databaseInsertAttempted=true/);
+ assert.match(docs,/if\(!existing&&!definitiveDatabaseRejection\)/);
+ assert.match(docs,/preserveUploadLock=true/);
+ assert.match(docs,/if\(!preserveUploadLock&&uploadInFlightRef\.current===uploadLockToken\)uploadInFlightRef\.current=null/);
+ assert.match(docs,/if\(!preserveUploadLock&&isCurrent\(\)\)setBusy\(false\)/);
+ assert.match(docs,/הקובץ נשמר מטעמי בטיחות/);
 });
