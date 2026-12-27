@@ -568,3 +568,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .task-route-delivery>span{display:block;color:#526174;font-size:12px;line-height:1.5}
 .task-route-delivery .nav-link{width:fit-content;max-width:100%;white-space:normal;line-height:1.45}
 @media(max-width:700px){.task-route-delivery .nav-link{width:100%;justify-content:center;text-align:center}}
+
+.task-route-stops{display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch}
+.task-route-next-stop{display:grid;gap:4px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;background:#f1f5f9}
+.task-route-next-stop>span{font-size:11px;font-weight:700;color:#334155}
+.task-route-next-stop>strong{font-size:14px;color:#0f172a;line-height:1.45}
+.task-route-next-stop>small,.task-route-stop>small{font-size:12px;color:#64748b;line-height:1.45}
+.task-route-stop{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:8px 10px;border-bottom:1px solid #e8edf3;font-size:12px}
+@media(max-width:700px){.task-route-stop{display:grid;grid-template-columns:1fr}}
