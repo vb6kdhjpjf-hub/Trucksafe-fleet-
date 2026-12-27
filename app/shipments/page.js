@@ -259,7 +259,8 @@ export default function ShipmentsPage(){
   const router=useRouter();
   const [user,setUser]=useState(null),[fleet,setFleet]=useState(null);
   const [shipments,setShipments]=useState([]),[drivers,setDrivers]=useState([]),[vehicles,setVehicles]=useState([]),[customers,setCustomers]=useState([]);
-  const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);\n  const [shipmentHistoryCapped,setShipmentHistoryCapped]=useState(false),[deliveryNotesCapped,setDeliveryNotesCapped]=useState(false);
+  const [notes,setNotes]=useState([]),[settings,setSettings]=useState(null);
+  const [shipmentHistoryCapped,setShipmentHistoryCapped]=useState(false),[deliveryNotesCapped,setDeliveryNotesCapped]=useState(false);
   const [form,setForm]=useState(emptyForm),[showForm,setShowForm]=useState(false);
   const [results,setResults]=useState({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
   const [message,setMessage]=useState(""),[messageKind,setMessageKind]=useState("info");
