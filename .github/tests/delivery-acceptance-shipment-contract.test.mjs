@@ -23,3 +23,11 @@ test("existing shipment workflow submits, validates and displays accepted quanti
 test("shipment workflow exposes the dedicated delivery acceptance workspace", () => {
   assert.match(shipmentPage, /href="\/delivery-acceptance"/);
 });
+
+test("shipment history explicitly warns when the 100-row shipment or delivery-note query cap is reached",()=>{
+ assert.match(shipmentPage,/setShipmentHistoryCapped\(\(ship\.data\|\|\[\]\)\.length===100\)/);
+ assert.match(shipmentPage,/setDeliveryNotesCapped\(\(doc\.data\|\|\[\]\)\.length===100\)/);
+ assert.match(shipmentPage,/נטענו 100 המשלוחים האחרונים בלבד/);
+ assert.match(shipmentPage,/נטענו 100 תעודות המשלוח האחרונות בלבד/);
+ assert.match(shipmentPage,/אין להשתמש במספרים המוצגים כסיכום מלא/);
+});
