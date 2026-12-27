@@ -90,7 +90,7 @@ test("customer and site creation RPCs persist request identity and reject key re
 });
 
 test("legacy non-idempotent customer creation RPCs are not directly executable by clients",()=>{
-  const revoke=readFileSync(new URL("../../supabase/migrations/20261227130000_revoke_legacy_non_idempotent_create_rpcs.sql",import.meta.url),"utf8");
+  const revoke=readFileSync(new URL("../../supabase/migrations/20261227090110_revoke_legacy_non_idempotent_create_rpcs.sql",import.meta.url),"utf8");
   assert.match(revoke,/revoke all on function public\.create_customer\(uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
   assert.match(revoke,/revoke all on function public\.create_customer_site\(uuid,uuid,text,text,text,text,text,text,text\) from public,anon,authenticated/);
 });
@@ -104,3 +104,5 @@ test("idempotent customer and site replays revalidate active fleet-manager autho
   assert.ok(fn.indexOf("has_fleet_role")<fn.indexOf("from private.customer_write_idempotency"));
  }
 });
+
+test("customer idempotency audit actor references do not block Auth account deletion",()=>{const actorReference=readFileSync(new URL("../../supabase/migrations/20261227090249_make_customer_idempotency_actor_reference_nonblocking.sql",import.meta.url),"utf8");assert.match(actorReference,/drop constraint if exists customer_write_idempotency_actor_id_fkey/);});
