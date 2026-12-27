@@ -41,7 +41,7 @@ export default function TasksPage() {
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
   const taskCreateRequestRef=useRef(null);
-  const taskSaveInFlightRef=useRef(false);
+  const taskSaveInFlightRef=useRef(null);
   const loadRequestGenerationRef=useRef(0);
 
   function isCurrentAuthSession(generation = authGenerationRef.current, userId = authUserIdRef.current) {
@@ -69,7 +69,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false);taskCreateRequestRef.current=null;taskSaveInFlightRef.current=false;
+        setForm(emptyForm); setShowForm(false); setBusy(false);taskCreateRequestRef.current=null;taskSaveInFlightRef.current=null;
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -196,7 +196,7 @@ export default function TasksPage() {
         return;
       }
     }
-    taskSaveInFlightRef.current=true;
+    const taskSaveLockToken={};taskSaveInFlightRef.current=taskSaveLockToken;
     setBusy(true); setMessage("");
     const storageKey="trucksafe:task-create:"+fleet.id+":"+requestingUserId;
     let requestStarted=false,preserveLock=false;
@@ -277,7 +277,7 @@ export default function TasksPage() {
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) {preserveLock=requestStarted;setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". מפתח הבקשה נשמר כדי למנוע כפילות; רענן לפני ניסיון חוזר.");}
     } finally {
-      if(!preserveLock)taskSaveInFlightRef.current=false;
+      if(!preserveLock&&taskSaveInFlightRef.current===taskSaveLockToken)taskSaveInFlightRef.current=null;
       if (isCurrentAuthSession(generation, requestingUserId)) setBusy(false);
     }
   }
