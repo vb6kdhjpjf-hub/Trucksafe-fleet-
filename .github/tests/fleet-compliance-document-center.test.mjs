@@ -361,3 +361,12 @@ test("ambiguous compliance storage and database outcomes preserve the same reque
  assert.match(docs,/if\(!preserveUploadLock&&isCurrent\(\)\)setBusy\(false\)/);
  assert.match(docs,/רענן ובדוק אם המסמך מופיע לפני ניסיון נוסף/);
 });
+
+test("compliance upload retry detection does not interpret load's void return as a refresh failure",()=>{
+ const previousAttemptStart=docs.indexOf("if(previous?.file_path===storedAttempt.path)");
+ const previousAttemptEnd=docs.indexOf("storedAttempt=null",previousAttemptStart);
+ const previousAttempt=docs.slice(previousAttemptStart,previousAttemptEnd);
+ assert.match(previousAttempt,/await load\(fleetId,fleet\.role,authGeneration\)/);
+ assert.match(previousAttempt,/המסמך מהניסיון הקודם כבר נשמר/);
+ assert.doesNotMatch(previousAttempt,/const refreshed=await load/);
+});
