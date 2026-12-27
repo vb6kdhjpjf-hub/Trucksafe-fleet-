@@ -209,7 +209,7 @@ export default function TripHistoryPage() {
       const rows = [];
       for (let offset = 0; offset < 10000; offset += 500) {
         const { data, error } = await withTimeout(
-          query.range(offset, Math.min(offset + 500, 10000) - 1),
+          query.order("id").range(offset, Math.min(offset + 500, 10000) - 1),
           12000,
           "טעינת פרטי הנסיעה ארכה יותר מדי. בדוק את החיבור ונסה שוב."
         );
