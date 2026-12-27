@@ -62,3 +62,11 @@ test("trip cost workspace loads complete fleet finance data with stable paginati
  assert.match(page,/טעינת נתוני הרווחיות והקצאת העלויות ארכה יותר מדי/);
  assert.doesNotMatch(page,/\.limit\((250|500|2000)\)/);
 });
+
+test("allocation recovery never claims refresh succeeded when the refresh failed",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/החלוקה נשמרה בהצלחה, אך רענון הנתונים נכשל/);
+ assert.match(page,/אין לנסות לחלק את ההוצאה שוב/);
+ assert.match(page,/לא ניתן לאמת אם החלוקה הושלמה/);
+ assert.match(page,/if\(latest\?\.allocation_status==="allocated"\)[\s\S]*?try\{[\s\S]*?await load\(fleet\.id,actionGeneration\)[\s\S]*?catch\(refreshError\)/);
+});
