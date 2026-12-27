@@ -300,7 +300,7 @@ export default function ShipmentsPage(){
         ?supabase.from("shipment_vehicle_assignment_events").select("id,shipment_id,previous_registration_number,new_registration_number,reason,created_at").eq("fleet_id",currentFleet.id).order("created_at",{ascending:false}).limit(200)
         :Promise.resolve({data:[],error:null}),
       ["owner","fleet_manager","dispatcher"].includes(currentFleet.role)
-        ?supabase.from("tasks").select("id,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id",currentFleet.id).in("status",["pending","assigned","in_progress"]).order("created_at",{ascending:false})
+        ?supabase.from("tasks").select("id,title,task_type,status,assigned_driver_id,assigned_vehicle_id").eq("fleet_id",currentFleet.id).eq("status","assigned").order("created_at",{ascending:false})
         :Promise.resolve({data:[],error:null})
     ]),15000,"טעינת נתוני המשלוחים ארכה יותר מדי.");
     if(!isCurrent())return false;
