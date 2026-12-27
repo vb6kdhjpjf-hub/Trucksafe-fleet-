@@ -171,7 +171,6 @@ export default function DeliveryAcceptancePage() {
   }, [router]);
 
   useEffect(() => {
-    let alive=true;
     const clearPrivateState=()=>{
       authGenerationRef.current+=1;loadGenerationRef.current+=1;submitKeysRef.current.clear();
       setSession(null);setFleet(null);setRole("");setStops([]);setResults({});setReasons({});setBusyStop("");setMessage("");setMessageKind("info");setLoading(true);
@@ -184,7 +183,7 @@ export default function DeliveryAcceptancePage() {
       else authUserIdRef.current=nextUserId;
     });
     loadData(initialAuthGeneration);
-    return()=>{alive=false;authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
+    return()=>{authGenerationRef.current+=1;loadGenerationRef.current+=1;subscription.unsubscribe();};
   }, [loadData,router]);
 
   function updateQuantity(lineId, field, value) {
