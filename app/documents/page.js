@@ -18,6 +18,18 @@ function withTimeout(promise, ms, message) {
     new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
   ]).finally(() => clearTimeout(timer));
 }
+
+async function fetchAllRows(queryFactory,pageSize=500,maxRows=10000){
+  const rows=[];
+  for(let offset=0;offset<maxRows;offset+=pageSize){
+    const {data,error}=await queryFactory().range(offset,Math.min(offset+pageSize-1,maxRows-1));
+    if(error)throw error;
+    const page=data||[];
+    rows.push(...page);
+    if(page.length<pageSize)return {data:rows,error:null};
+  }
+  throw new Error("היקף הרשומות עבר את מגבלת הטעינה הבטוחה. יש להשתמש בסינון לפי צי/תאריך או בייצוא מנהלי.");
+}
 const TYPE_OPTIONS = {
   vehicle: [
     ["vehicle_test", "אישור טסט"], ["vehicle_insurance", "ביטוח רכב"],
@@ -65,13 +77,13 @@ export default function DocumentsPage() {
       ? supabase.from("fleet_compliance_document_audit").select("id,document_id,event_type,actor_id,details,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(50)
       : Promise.resolve({data:[],error:null});
     const [v,d,t,m,docs,audit] = await withTimeout(Promise.all([
-      supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number"),
-      supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name"),
-      supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number"),
-      supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}),
-      supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false}),
+      fetchAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number").order("id")),
+      fetchAllRows(()=>supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name").order("id")),
+      fetchAllRows(()=>supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number").order("id")),
+      fetchAllRows(()=>supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id")),
+      fetchAllRows(()=>supabase.from("fleet_compliance_documents").select("id,fleet_id,entity_type,vehicle_id,driver_id,trailer_id,maintenance_record_id,document_type,title,file_path,original_filename,mime_type,file_size_bytes,document_number,issued_at,expires_at,verification_status,verified_at,verified_by,verification_note,rejection_reason,uploaded_at,archived_at").eq("fleet_id",fleetId).is("archived_at",null).order("uploaded_at",{ascending:false}).order("id")),
       auditQuery
-    ]),15000,"הטעינה ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
+    ]),30000,"טעינת נתוני הצי ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
     if(!isCurrent())return;
     const error=v.error||d.error||t.error||m.error||docs.error||audit.error;
     if(error) throw error;
