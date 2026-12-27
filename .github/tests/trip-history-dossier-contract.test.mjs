@@ -153,3 +153,10 @@ test("trip dossier shows elapsed trip duration separately from the GPS-derived e
  assert.match(history,/elapsedDuration\(trip\.started_at,trip\.ended_at\)/);
  assert.match(history,/נסיעה פעילה/);
 });
+
+test("trip dossier resolves shipments referenced only by direct trip costs",()=>{
+ assert.match(history,/costRows\.map\(row => row\.direct_shipment_id\)/);
+ assert.match(history,/referencedShipmentIds/);
+ assert.match(history,/missingReferencedShipmentIds/);
+ assert.match(history,/shipmentById\.get\(cost\.direct_shipment_id\)/);
+});
