@@ -656,6 +656,7 @@ export default function DailyWorkPage() {
                     const shipmentStop = shipmentStops.find(item => item.id === link.shipment_stop_id);
                     return <div className="daily-linked-shipment" key={link.id}>
                       <span>{shipment?.customer_name || "לקוח"}{shipment?.delivery_reference ? " · " + shipment.delivery_reference : ""} · תחנה {shipmentStop?.sequence_no || "—"}</span>
+                      {shipment && <a className="nav-link" href={"/shipments#shipment-" + shipment.id}>פתיחת המשלוח ותעודת המסירה</a>}
                       {canManage && ["planned","cancelled","completed"].includes(plan.status) && ["pending","skipped","delivery_exception"].includes(shipmentStop?.status) && <button type="button" className="secondary-btn" disabled={busy} onClick={() => detachShipmentStop(plan, link)}>הסרה מהקו</button>}
                     </div>;
                   })}
