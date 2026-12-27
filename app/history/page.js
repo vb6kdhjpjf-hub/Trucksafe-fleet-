@@ -89,8 +89,9 @@ export default function TripHistoryPage() {
     const requestGeneration = append ? historyRequestGenerationRef.current : ++historyRequestGenerationRef.current;
     const isCurrent = () => authGeneration === authGenerationRef.current && requestGeneration === historyRequestGenerationRef.current;
     const cursor = append ? historyCursor : null;
+    const pageRequestToken = append ? `${authGeneration}:${requestGeneration}:${cursor?.id || "start"}` : null;
     if (append) {
-      historyPageInFlightRef.current = true;
+      historyPageInFlightRef.current = pageRequestToken;
       setLoadingMoreTrips(true);
     } else {
       setLoadingMoreTrips(false);
@@ -140,7 +141,7 @@ export default function TripHistoryPage() {
     } catch (error) {
       if (isCurrent()) setError("שגיאה בטעינת היסטוריית הנסיעות: " + (error?.message || "שגיאה לא ידועה"));
     } finally {
-      if (append) {
+      if (append && historyPageInFlightRef.current === pageRequestToken) {
         historyPageInFlightRef.current = null;
         if (isCurrent()) setLoadingMoreTrips(false);
       }
