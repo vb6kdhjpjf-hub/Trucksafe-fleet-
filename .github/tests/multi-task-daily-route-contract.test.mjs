@@ -78,6 +78,6 @@ test("active route driver view presents ordered physical stops and focuses the n
   assert.ok(tasksPage.includes('.in("plan_id", [...activePlanIds]).order("sequence_no")'));
   assert.ok(tasksPage.includes('stop.status === "pending"'));
   assert.ok(tasksPage.includes('className="task-route-next-stop"'));
-  assert.ok(tasksPage.includes('stop.sequence_no - b.sequence_no'));
+  assert.ok(tasksPage.includes('a.sequence_no - b.sequence_no'));
   assert.ok(tasksPage.includes('setRouteStops([])'));
 });
