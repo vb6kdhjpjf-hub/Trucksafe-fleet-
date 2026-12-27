@@ -11,6 +11,22 @@ const blank=()=>({trip_id:"",category:"fuel",amount:"",description:"",direct_shi
 const money=value=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",maximumFractionDigits:2}).format(Number(value)||0);
 const km=value=>new Intl.NumberFormat("he-IL",{maximumFractionDigits:3}).format(Number(value)||0);
 const managers=["owner","fleet_manager"];
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
+async function loadAllRows(buildQuery,message){
+ const rows=[];
+ try{
+  for(let offset=0;offset<10000;offset+=500){
+   const {data,error}=await withTimeout(buildQuery().range(offset,Math.min(offset+500,10000)-1),15000,message+" הבקשה ארכה יותר מדי.");
+   if(error)return {data:null,error};
+   const page=data||[];rows.push(...page);
+   if(page.length<500)return {data:rows,error:null};
+  }
+  const {data,error}=await withTimeout(buildQuery().range(10000,10000),15000,message+" בדיקת שלמות הנתונים ארכה יותר מדי.");
+  if(error)return {data:null,error};
+  if((data||[]).length)return {data:null,error:{message:message+" מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצגו נתונים חלקיים."}};
+  return {data:rows,error:null};
+ }catch(error){return {data:null,error:{message:error?.message||message}};}
+}
 
 export default function TripCostsPage(){
  const router=useRouter();
@@ -25,17 +41,17 @@ export default function TripCostsPage(){
  const load=useCallback(async (fleetId,authGeneration=authGenerationRef.current)=>{
   const requestGeneration=++loadGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadGenerationRef.current;
-  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await Promise.all([
-   supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).in("status",["active","completed"]).order("started_at",{ascending:false}).limit(250),
-   supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(500),
-   supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(2000),
-   supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name"),
-   supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId),
-   supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId),
-   supabase.from("daily_work_stops").select("id,plan_id").eq("fleet_id",fleetId),
-   supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId),
-   supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId)
-  ]);
+  const [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult]=await withTimeout(Promise.all([
+   loadAllRows(()=>supabase.from("trips").select("id,status,started_at,ended_at,origin_address,destination_address,daily_work_plan_id,vehicle_id,driver_id").eq("fleet_id",fleetId).in("status",["active","completed"]).order("started_at",{ascending:false}).order("id"),"טעינת הנסיעות להקצאת עלויות נכשלה."),
+   loadAllRows(()=>supabase.from("trip_cost_entries").select("id,trip_id,vehicle_id,category,amount,currency,description,allocation_status,direct_shipment_id,allocated_at,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת הוצאות הנסיעה נכשלה."),
+   loadAllRows(()=>supabase.from("trip_cost_allocations").select("id,cost_entry_id,customer_id,shipment_id,amount,allocated_distance_km,allocation_method,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id"),"טעינת חלוקות העלויות נכשלה."),
+   loadAllRows(()=>supabase.from("customers").select("id,display_name").eq("fleet_id",fleetId).order("display_name").order("id"),"טעינת הלקוחות נכשלה."),
+   loadAllRows(()=>supabase.from("vehicles").select("id,registration_number").eq("fleet_id",fleetId).order("registration_number").order("id"),"טעינת כלי הרכב נכשלה."),
+   loadAllRows(()=>supabase.from("drivers").select("id,full_name").eq("fleet_id",fleetId).order("full_name").order("id"),"טעינת הנהגים נכשלה."),
+   loadAllRows(()=>supabase.from("daily_work_stops").select("id,plan_id").eq("fleet_id",fleetId).order("id"),"טעינת תחנות קווי החלוקה נכשלה."),
+   loadAllRows(()=>supabase.from("daily_work_stop_shipment_stops").select("daily_work_stop_id,shipment_id").eq("fleet_id",fleetId).order("daily_work_stop_id").order("shipment_id"),"טעינת שיוכי המשלוחים נכשלה."),
+   loadAllRows(()=>supabase.from("shipments").select("id,customer_id,customer_name,delivery_reference,customer_reference").eq("fleet_id",fleetId).order("id"),"טעינת המשלוחים נכשלה.")
+  ]),60000,"טעינת נתוני הרווחיות והקצאת העלויות ארכה יותר מדי. בדוק את החיבור ונסה לרענן.");
   if(!isCurrent())return;
   for(const r of [tripResult,costResult,allocationResult,customerResult,vehicleResult,driverResult,stopResult,assignmentResult,shipmentResult])if(r.error)throw new Error(r.error.message);
   const vehicleById=new Map((vehicleResult.data||[]).map(v=>[v.id,v]));
