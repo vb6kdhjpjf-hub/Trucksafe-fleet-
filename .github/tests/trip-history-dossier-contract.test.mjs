@@ -160,3 +160,13 @@ test("trip dossier resolves shipments referenced only by direct trip costs",()=>
  assert.match(history,/missingReferencedShipmentIds/);
  assert.match(history,/shipmentById\.get\(cost\.direct_shipment_id\)/);
 });
+
+test("cached trip dossier renews short-lived private proof URLs when reopened",()=>{
+ assert.match(history,/mediaUrlsCreatedAt: Date\.now\(\)/);
+ assert.match(history,/async function refreshTripProofMedia\(trip, cachedDetails\)/);
+ assert.match(history,/Date\.now\(\) - Number\(cached\.mediaUrlsCreatedAt \|\| 0\) >= 240000/);
+ assert.match(history,/if \(!cached\) loadTripDetails\(trip\)/);
+ assert.match(history,/refreshTripProofMedia\(trip, cached\)/);
+ assert.match(history,/mediaRefreshInFlightRef\.current\.get\(trip\.id\) === requestToken/);
+ assert.match(history,/mediaRefreshInFlightRef\.current\.clear\(\)/);
+});
