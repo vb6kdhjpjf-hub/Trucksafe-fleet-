@@ -36,8 +36,8 @@ test("trip dossier includes delivery proof, issued notes, costs, inspections and
   assert.match(history, /proof\?\.photoUrls/);
   assert.match(history, /gps_evidence_status/);
   assert.match(history, /shipmentById\.get\(cost\.direct_shipment_id\)/);
-  assert.match(history, /trip\.start_lat>=-90/);
-  assert.match(history, /proof\.gps_latitude>=-90/);
+  assert.match(history, /Number\(trip\.start_lat\)>=-90/);
+  assert.match(history, /Number\(proof\.gps_latitude\)>=-90/);
 });
 
 test("private delivery proof media is exposed only through short-lived signed URLs", () => {
