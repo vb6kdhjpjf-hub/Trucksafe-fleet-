@@ -95,7 +95,7 @@ export default function TripHistoryPage() {
       const [driversResult, vehiclesResult] = await withTimeout(Promise.all([
         driverIds.length ? supabase.from("drivers").select("id,full_name").eq("fleet_id", id).in("id", driverIds) : Promise.resolve({ data: [], error: null }),
         vehicleIds.length ? supabase.from("vehicles").select("id,registration_number").eq("fleet_id", id).in("id", vehicleIds) : Promise.resolve({ data: [], error: null })
-      ]);
+      ]), 15000, "טעינת שמות הנהגים והרכבים ארכה יותר מדי.");
       if (driversResult.error || vehiclesResult.error) throw driversResult.error || vehiclesResult.error;
       const driversById = new Map((driversResult.data || []).map(driver => [driver.id, driver]));
       const vehiclesById = new Map((vehiclesResult.data || []).map(vehicle => [vehicle.id, vehicle]));
@@ -119,6 +119,7 @@ export default function TripHistoryPage() {
       authGenerationRef.current += 1;
       historyRequestGenerationRef.current += 1;
       gpsRequestGenerationRef.current.clear();
+      detailsInFlightRef.current.clear();
       setFleetId(null); setTrips([]); setExpanded({}); setPointsByTrip({}); setPointsLoading({}); setDetailsExpanded({}); setDetailsByTrip({}); setDetailsLoading({}); setDetailsError({}); setError("");
     };
     const initialAuthGeneration = authGenerationRef.current;
@@ -154,7 +155,7 @@ export default function TripHistoryPage() {
     }).catch(error => {
       if (alive && initialAuthGeneration === authGenerationRef.current) { setError("שגיאה בטעינת ההיסטוריה: " + error.message); setLoading(false); }
     });
-    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; gpsRequestGenerationRef.current.clear(); subscription.unsubscribe(); };
+    return () => { alive = false; authGenerationRef.current += 1; historyRequestGenerationRef.current += 1; gpsRequestGenerationRef.current.clear(); detailsInFlightRef.current.clear(); subscription.unsubscribe(); };
   }, [router]);
 
   async function loadTripDetails(trip) {
@@ -269,6 +270,7 @@ export default function TripHistoryPage() {
     } catch (error) {
       if (isCurrent()) setDetailsError(old => ({ ...old, [trip.id]: error?.message || "לא ניתן לטעון את תיק הנסיעה." }));
     } finally {
+      detailsInFlightRef.current.delete(trip.id);
       if (isCurrent()) setDetailsLoading(old => ({ ...old, [trip.id]: false }));
     }
   }
