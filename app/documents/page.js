@@ -305,8 +305,22 @@ export default function DocumentsPage() {
       const payload=status==="verified"
         ?{verification_status:"verified",verified_at:new Date().toISOString(),verified_by:session.user.id,verification_note:note,rejection_reason:null,updated_at:new Date().toISOString()}
         :{verification_status:"rejected",verified_at:null,verified_by:null,verification_note:null,rejection_reason:note,updated_at:new Date().toISOString()};
-      const {error}=await supabase.from("fleet_compliance_documents").update(payload).eq("id",doc.id).eq("fleet_id",fleet.id);
-      if(error)throw error;
+      const result=await supabase.from("fleet_compliance_documents").update(payload)
+        .eq("id",doc.id).eq("fleet_id",fleet.id).select("id").maybeSingle();
+      if(result.error||!result.data?.id){
+        const {data:existing,error:lookupError}=await supabase.from("fleet_compliance_documents")
+          .select("id,verification_status,verified_by,verification_note,rejection_reason")
+          .eq("id",doc.id).eq("fleet_id",fleetId).maybeSingle();
+        const committed=!!existing&&existing.verification_status===status&&
+          (status==="verified"
+            ?existing.verified_by===requestingUserId&&existing.verification_note===note
+            :existing.rejection_reason===note);
+        if(lookupError||!committed){
+          if(isCurrent()&&lookupError)setMessage("לא ניתן לוודא אם בדיקת המסמך נשמרה. רענן את הרשימה לפני ניסיון נוסף.");
+          else if(!lookupError)throw result.error||new Error("לא התקבל אישור לשמירת בדיקת המסמך.");
+          return;
+        }
+      }
       if(!isCurrent())return;
       setReviewId("");setReviewNote("");
       try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("הבדיקה נשמרה, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
@@ -322,8 +336,19 @@ export default function DocumentsPage() {
     if(!window.confirm("להעביר את המסמך לארכיון? הקובץ המקורי יישאר שמור ולא יימחק."))return;
     setBusy(true);setMessage("");
     try{
-      const {error}=await supabase.from("fleet_compliance_documents").update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",doc.id).eq("fleet_id",fleet.id);
-      if(error)throw error;
+      const archiveTimestamp=new Date().toISOString();
+      const result=await supabase.from("fleet_compliance_documents")
+        .update({archived_at:archiveTimestamp,updated_at:archiveTimestamp})
+        .eq("id",doc.id).eq("fleet_id",fleet.id).select("id").maybeSingle();
+      if(result.error||!result.data?.id){
+        const {data:existing,error:lookupError}=await supabase.from("fleet_compliance_documents")
+          .select("id,archived_at").eq("id",doc.id).eq("fleet_id",fleetId).maybeSingle();
+        if(lookupError||!existing?.archived_at){
+          if(isCurrent()&&lookupError)setMessage("לא ניתן לוודא אם המסמך הועבר לארכיון. רענן את הרשימה לפני ניסיון נוסף.");
+          else if(!lookupError)throw result.error||new Error("לא התקבל אישור להעברת המסמך לארכיון.");
+          return;
+        }
+      }
       if(!isCurrent())return;
       try{await load(fleetId,fleet.role,authGeneration);}catch(refreshError){if(isCurrent())setMessage("המסמך הועבר לארכיון, אך הרשימה לא התרעננה. לחץ על רענון כדי לוודא את העדכון.");return;}
       if(isCurrent())setMessage("המסמך הועבר לארכיון ונשמר ביומן הביקורת.");
