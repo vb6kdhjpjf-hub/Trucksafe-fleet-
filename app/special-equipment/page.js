@@ -104,14 +104,14 @@ export default function SpecialEquipmentPage(){
   event.preventDefault();
   const authGeneration=authGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  if(!fleet||!form.vehicle_id||!["owner","fleet_manager"].includes(fleet.role))return;
+  if(!fleet||!form.vehicle_id||!["owner","fleet_manager"].includes(fleet.role)||busy||saveInFlightRef.current)return;
   const vehicle=vehicles.find(v=>v.id===form.vehicle_id);
   if(!vehicle||vehicle.is_demo){setMessage("לא ניתן לשמור ציוד לרכב הדגמה או לרכב שאינו בצי.");return;}
   const values={travel_height_cm:num(form.travel_height_cm),travel_width_cm:num(form.travel_width_cm),travel_length_cm:num(form.travel_length_cm),working_height_cm:num(form.working_height_cm),working_width_cm:num(form.working_width_cm),working_length_cm:num(form.working_length_cm),max_outreach_cm:num(form.max_outreach_cm),max_lifting_capacity_kg:num(form.max_lifting_capacity_kg)};
   if(!values.travel_height_cm||!values.travel_width_cm||!values.travel_length_cm||!form.axle_configuration.trim()){setMessage("חובה למלא מידות נסיעה ותצורת סרנים.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
-  setBusy(true);setMessage("");
+  saveInFlightRef.current=true;setBusy(true);setMessage("");
   const uploadedPaths=[];
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
@@ -122,7 +122,7 @@ export default function SpecialEquipmentPage(){
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
     const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
-    const {error}=await supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false});
+    const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
     if(error)throw error;
     uploadedPaths.push(path);
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
@@ -132,35 +132,43 @@ export default function SpecialEquipmentPage(){
    if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf");
    if(!isCurrent())return;
    const payload={fleet_id:fleet.id,vehicle_id:vehicle.id,equipment_kind:form.equipment_kind,manufacturer:form.manufacturer.trim()||null,model:form.model.trim()||null,serial_number:form.serial_number.trim()||null,...values,axle_configuration:form.axle_configuration.trim(),lifting_chart_document_path:chartPath,operating_manual_document_path:manualPath};
-   const {error}=await supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"});
+   const {error}=await withTimeout(supabase.from("vehicle_special_equipment").upsert(payload,{onConflict:"fleet_id,vehicle_id"}),15000,"שמירת פרופיל הציוד ארכה יותר מדי.");
    if(error)throw error;
    uploadedPaths.length=0;
    if(!isCurrent())return;
    setChart(null);setManual(null);
-   await load(authGeneration);
-   if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו ונשלחו לבדיקה מחדש. הם עדיין אינם מאושרים לניווט.");
+   try{
+    await load(authGeneration);
+    if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו ונשלחו לבדיקה מחדש. הם עדיין אינם מאושרים לניווט.");
+   }catch(refreshError){
+    if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.");
+   }
   }catch(error){
    if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{if(isCurrent())setBusy(false);}
+  }finally{saveInFlightRef.current=false;if(isCurrent())setBusy(false);}
  }
  async function review(row,decision){
   const authGeneration=authGenerationRef.current;
   const isCurrent=()=>authGeneration===authGenerationRef.current;
-  if(!fleet||!["owner","fleet_manager"].includes(fleet.role)){setMessage("אין הרשאה לבדוק ציוד מיוחד.");return;}
+  if(!fleet||!["owner","fleet_manager"].includes(fleet.role)||busy||reviewInFlightRef.current){setMessage("אין הרשאה לבדוק ציוד מיוחד או שהפעולה כבר מתבצעת.");return;}
   const note=(notes[row.id]||"").trim();if(note.length<5){setMessage("יש לכתוב הערת בדיקה באורך 5 תווים לפחות.");return;}
-  setBusy(true);setMessage("");
+  setBusy(true);reviewInFlightRef.current=true;setMessage("");
   try{
-   const {error}=await supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note});
+   const {error}=await withTimeout(supabase.rpc("review_vehicle_special_equipment",{p_equipment_id:row.id,p_decision:decision,p_note:note}),15000,"בדיקת הציוד ארכה יותר מדי.");
    if(!isCurrent())return;
    if(error){setMessage("בדיקת הציוד נכשלה: "+error.message);return;}
-   await load(authGeneration);
-   if(!isCurrent())return;
-   setNotes(current=>({...current,[row.id]:""}));
-   setMessage(decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
+   try{
+    await load(authGeneration);
+    if(!isCurrent())return;
+    setNotes(current=>({...current,[row.id]:""}));
+    setMessage(decision==="verified"?"הציוד עבר בדיקה פנימית. אין בכך אישור חוקי או אישור מסלול.":"הציוד נדחה ולא ניתן להשתמש בו לניתוב.");
+   }catch(refreshError){
+    if(isCurrent())setMessage("תוצאת בדיקת הציוד נשמרה, אך הרשימה לא התרעננה. רענן את המסך.");
+   }
   }catch(error){
    if(isCurrent())setMessage("בדיקת הציוד נכשלה: "+(error?.message||"שגיאה לא ידועה"));
-  }finally{if(isCurrent())setBusy(false);}
+  }finally{reviewInFlightRef.current=false;if(isCurrent())setBusy(false);}
  }
  if(loading)return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20}}>טוען סביבת עבודה מאובטחת…</main>;
  return <main dir="rtl" style={{maxWidth:1100,margin:"0 auto",padding:20,fontFamily:"Arial,sans-serif",color:"#182230"}}>
