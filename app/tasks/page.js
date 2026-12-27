@@ -199,6 +199,7 @@ export default function TasksPage() {
     taskSaveInFlightRef.current=true;
     setBusy(true); setMessage("");
     const storageKey="trucksafe:task-create:"+fleet.id+":"+requestingUserId;
+    let requestStarted=false,preserveLock=false;
     try {
       const payload = {
         fleet_id: fleet.id,
@@ -215,18 +216,38 @@ export default function TasksPage() {
       const requestPayload=JSON.stringify(payload);
       let pending=taskCreateRequestRef.current;
       if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestPayload){
-        let stored=null;
+        let storedAttempt=null;
         try {
           if(typeof window!=="undefined"){
             const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");
-            if(parsed?.fingerprint===requestPayload&&typeof parsed.id==="string")stored=parsed;
+            if(parsed&&typeof parsed.id==="string"&&typeof parsed.fingerprint==="string")storedAttempt=parsed;
           }
         } catch {}
-        pending=stored?{...stored,storageKey}:{fingerprint:requestPayload,id:globalThis.crypto.randomUUID(),storageKey};
+        const previousAttempt=pending?.storageKey===storageKey?pending:storedAttempt;
+        if(previousAttempt&&previousAttempt.fingerprint!==requestPayload){
+          const ageMs=Date.now()-Number(previousAttempt.createdAt||0);
+          if(ageMs<30000){setMessage("ניסיון שמירה קודם עדיין עשוי להסתיים. המתן מעט ורענן לפני שינוי פרטי המשימה.");return;}
+          const {data:previousTask,error:previousError}=await withTimeout(
+            supabase.from("tasks").select("id,created_by").eq("fleet_id",fleet.id).eq("id",previousAttempt.id).maybeSingle(),
+            10000,
+            "בדיקת המשימה הקודמת ארכה יותר מדי."
+          );
+          if(!isCurrentAuthSession(generation,requestingUserId))return;
+          if(previousError)throw previousError;
+          if(previousTask&&previousTask.created_by===requestingUserId){
+            taskCreateRequestRef.current=null;
+            try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
+            setMessage("המשימה הקודמת כבר נשמרה. רענן את הרשימה לפני יצירת משימה חדשה.");
+            return;
+          }
+        }
+        const stored=storedAttempt?.fingerprint===requestPayload?storedAttempt:null;
+        pending=stored?{...stored,storageKey}:{fingerprint:requestPayload,id:globalThis.crypto.randomUUID(),storageKey,createdAt:Date.now()};
         taskCreateRequestRef.current=pending;
-        if(!stored)try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify({fingerprint:requestPayload,id:pending.id}));}catch{}
+        if(!stored)try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(pending));}catch{}
       }
       const requestId=pending.id;
+      requestStarted=true;
       const {error}=await withTimeout(
         supabase.from("tasks").insert({...payload,id:requestId}),
         15000,
@@ -254,9 +275,9 @@ export default function TasksPage() {
         if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה, אך הרשימה לא התרעננה. רענן את המסך לפני ניסיון נוסף.");
       }
     } catch (error) {
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". מפתח הבקשה נשמר כדי למנוע כפילות.");
+      if (isCurrentAuthSession(generation, requestingUserId)) {preserveLock=requestStarted;setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". מפתח הבקשה נשמר כדי למנוע כפילות; רענן לפני ניסיון חוזר.");}
     } finally {
-      taskSaveInFlightRef.current=false;
+      if(!preserveLock)taskSaveInFlightRef.current=false;
       if (isCurrentAuthSession(generation, requestingUserId)) setBusy(false);
     }
   }
