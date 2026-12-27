@@ -7,6 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight, MapPin, RefreshCw, Truck, AlertTriangle } from "lucide-react";
 import { getDemoRoadEvents, getVisibleDemoRoadEvents, getNearestFreshVehicleLocation } from "../../lib/road-event-demo.mjs";
 import { isValidIsraelGpsPoint, pruneInactiveTripHistory } from "../../lib/map-location-safety.mjs";
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function FleetMapPage() {
   const router = useRouter();
@@ -55,9 +56,9 @@ export default function FleetMapPage() {
     if (loadingLocations.current.get(id) === requestGeneration) return;
     loadingLocations.current.set(id, requestGeneration);
     try {
-      const { data: trips, error: tripError } = await supabase.from("trips")
+      const { data: trips, error: tripError } = await withTimeout(supabase.from("trips")
         .select("id,driver_id,vehicle_id,origin_address,destination_address,started_at")
-        .eq("fleet_id", id).eq("status", "active");
+        .eq("fleet_id", id).eq("status", "active"),15000,"טעינת הנסיעות הפעילות למפה ארכה יותר מדי.");
       if (tripError) throw tripError;
       const activeTripIds = new Set((trips || []).map(trip => trip.id));
       const nextHistoryByTrip = new Map(historyByTrip.current);
@@ -134,12 +135,12 @@ export default function FleetMapPage() {
       }
     });
     const initialAuthGeneration = authGenerationRef.current;
-    supabase.auth.getSession().then(async ({ data, error: sessionError }) => {
+    withTimeout(supabase.auth.getSession(),10000,"בדיקת ההתחברות ארכה יותר מדי.").then(async ({ data, error: sessionError }) => {
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (sessionError || !data.session) { router.replace("/"); return; }
       authUserIdRef.current = data.session.user.id;
       setSession(data.session);
-      const { data: workspace, error: workspaceError } = await resolveFleetWorkspace(supabase, data.session.user.id);
+      const { data: workspace, error: workspaceError } = await withTimeout(resolveFleetWorkspace(supabase, data.session.user.id),12000,"טעינת סביבת החברה ארכה יותר מדי.");
       if (!alive || initialAuthGeneration !== authGenerationRef.current) return;
       if (workspaceError) {
         if (workspaceError.code === "AUTH_REQUIRED" || workspaceError.code === "NO_FLEET") router.replace("/");
