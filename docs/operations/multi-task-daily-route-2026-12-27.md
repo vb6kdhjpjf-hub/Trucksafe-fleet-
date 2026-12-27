@@ -56,3 +56,33 @@ The experience must reduce taps and duplicate data without weakening compliance,
 5. Present a driver-first stop workflow with independent customer evidence and one route completion action.
 6. Add contract, migration, concurrency/idempotency, security, and mobile acceptance tests.
 7. Validate locally and on Supabase Test/Preview only; Production remains untouched until separately approved.
+
+
+## Verified current-code findings (2026-12-27)
+
+The existing implementation already has the right route foundation:
+
+- `daily_work_plans` and `daily_work_stops` represent one physical driver/vehicle run with ordered stops and a single GPS trip.
+- `daily_work_stop_shipment_stops` explicitly links customer shipment stops to physical route stops, supports multiple customer shipments at a stop, and prevents attaching the same shipment stop twice.
+- The daily-work UI already supports attaching shipment stops to a planned route and retains separate shipment records.
+
+The missing relationship is task-to-route membership. The current shipment association (`shipments.task_id`) does not by itself mean that a task belongs to a daily route.
+
+Three lifecycle guards must be addressed together; changing only the UI or only the completion function would leave the workflow inconsistent:
+
+1. `private.reject_daily_plan_if_other_work_active` currently rejects activation when the route's vehicle has any assigned/in-progress task, including tasks intended for that route.
+2. `start_daily_work_plan_trip` currently rejects assigned/in-progress tasks for the route's driver or vehicle and creates a trip with `task_id = NULL`.
+3. `finish_trip` currently validates and completes a single `trip.task_id`; for a daily-plan trip it closes the plan but does not complete the tasks represented by its shipment stops.
+
+The next database increment must introduce an explicit, fleet-scoped route-task association with uniqueness/locking rules, then update all three lifecycle paths in the same migration. The association must be validated against the task's explicit shipment links and the route's shipment-stop assignments. Route completion must lock and validate every associated task, shipment, stop, proof, and delivery note before changing any task or route status.
+
+Do not ship a partial version that adds a task selector but leaves the activation/start guards blocking those tasks, or that closes a route while its tasks remain open. Do not loosen existing single-task trip validation as a workaround.
+
+## Implementation safety gate
+
+- Migration must be additive and preserve existing route, shipment, and trip rows.
+- All new reads/writes must remain fleet-scoped and protected by explicit role checks, RLS/grants, and security-definer search paths.
+- Route/task association must be editable only while the route is planned; once active, route membership is frozen.
+- Completion must be one database transaction and safe under concurrent retries.
+- Before any hosted migration, verify the target project is the Test project `yxxrgblpqzhnnyojbwcr`; never target Production `jqebxlhhffwiebijiugx`.
+- Preview acceptance must cover the existing single-task path as a regression test as well as the new multi-task route path.
