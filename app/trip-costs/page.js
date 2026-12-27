@@ -66,7 +66,11 @@ export default function TripCostsPage(){
   })();
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
    if(!session){authUserIdRef.current=null;setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);router.replace("/");return;}
-   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){authUserIdRef.current=session.user.id;setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);router.replace("/");}
+   if(authUserIdRef.current&&session.user.id!==authUserIdRef.current){
+    authUserIdRef.current=session.user.id;setFleet(null);setTrips([]);setEntries([]);setAllocations([]);setCustomers([]);
+    setForm(blank());setShowForm(false);requestKeyRef.current=null;setSaving(false);setAllocating("");setMessage("");setError("");
+    if(typeof window!=="undefined")window.location.replace("/");
+   }
   });
   return()=>{alive=false;subscription.unsubscribe();};
  },[router,load]);
