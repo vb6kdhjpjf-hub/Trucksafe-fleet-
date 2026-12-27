@@ -103,7 +103,7 @@ test("trip history bounds auth, list, detail, GPS and signed-media requests and 
  assert.match(history,/function withTimeout\(promise, ms, message\)/);
  assert.match(history,/withTimeout\(supabase\.auth\.getSession\(\), 10000/);
  assert.match(history,/withTimeout\(resolveFleetWorkspace\(/);
- assert.match(history,/withTimeout\(supabase\.from\("trips"\)/);
+ assert.match(history,/let query = supabase\.from\("trips"\)/);
  assert.match(history,/withTimeout\(query, 12000/);
  assert.match(history,/withTimeout\(Promise\.all\(proofs\.map/);
  assert.match(history,/withTimeout\(supabase\.from\("trip_locations"\)/);
@@ -113,7 +113,7 @@ test("trip history bounds auth, list, detail, GPS and signed-media requests and 
 
 test("trip dossier includes the immutable daily load and weighbridge event history",()=>{
  assert.match(history,/from\("daily_load_events"\)/);
- assert.match(history,/dailyLoadEvents: dailyLoadEvents/);
+ assert.match(history,/dailyLoadEvents,/);
  assert.match(history,/יומן שקילות ושינויי מטען/);
  assert.match(history,/previous_gross_weight_kg/);
  assert.match(history,/resulting_gross_weight_kg/);
