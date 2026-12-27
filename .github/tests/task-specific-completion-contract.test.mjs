@@ -11,6 +11,8 @@ test("shipment creation can atomically associate an eligible task without replac
   assert.ok(migration.includes("p_task_id uuid"));
   assert.ok(migration.includes("return public.create_shipment_for_customer("));
   assert.ok(migration.includes("p_idempotency_key"));
+  assert.ok(migration.includes("if v_task.status<>'assigned' and not exists"));
+  assert.ok(migration.includes("s.id=v_shipment_id and s.task_id=p_task_id"));
   assert.ok(migration.includes("foreign key (fleet_id,task_id)"));
   assert.ok(migration.includes("references public.tasks(fleet_id,id)"));
   assert.ok(migration.includes("for update"));
