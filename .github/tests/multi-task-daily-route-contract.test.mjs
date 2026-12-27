@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync(new URL("../../supabase/migrations/20261227130000_add_multi_task_daily_route.sql", import.meta.url), "utf8");
 const dailyWorkPage = readFileSync(new URL("../../app/daily-work/page.js", import.meta.url), "utf8");
 const tasksPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+const shipmentsPage = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 
 test("route-task membership is explicit, fleet-scoped, unique, and read through RLS", () => {
   assert.ok(migration.includes("create table if not exists public.daily_work_plan_tasks"));
@@ -56,4 +57,14 @@ test("active trip UI displays the route's attached tasks and their live task sta
   assert.ok(tasksPage.includes("labels[task.status] || task.status"));
   assert.ok(tasksPage.includes("setRouteTasks(routeTaskResult.data || [])"));
   assert.ok(tasksPage.includes("setRouteTasks([])"));
+});
+
+test("driver can open the exact customer shipment from an active multi-task route", () => {
+  assert.ok(tasksPage.includes('supabase.from("shipments").select("id,task_id,customer_name,delivery_reference,status,assigned_driver_id,assigned_vehicle_id")'));
+  assert.ok(tasksPage.includes("routeShipments.filter(shipment => shipment.task_id === task.id)"));
+  assert.ok(tasksPage.includes('href={"/shipments#shipment-" + shipment.id}'));
+  assert.ok(tasksPage.includes("setRouteShipments(routeShipmentResult.data || [])"));
+  assert.ok(tasksPage.includes("setRouteShipments([])"));
+  assert.ok(shipmentsPage.includes('id={"shipment-" + shipment.id}'));
+  assert.ok(shipmentsPage.includes("<DeliveryProofPanel"));
 });
