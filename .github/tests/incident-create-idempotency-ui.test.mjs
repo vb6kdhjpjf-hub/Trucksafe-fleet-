@@ -33,7 +33,7 @@ test("incident resolution is bounded and reports committed updates separately fr
 test("ambiguous incident writes keep the submit lock until a safe reload retry",()=>{
   assert.match(page,/let requestStarted=false,preserveLock=false/);
   assert.match(page,/preserveLock=requestStarted/);
-  assert.match(page,/if\(!preserveLock\)incidentSubmitInFlightRef\.current=false/);
+  assert.match(page,/if\(!preserveLock&&incidentSubmitInFlightRef\.current===incidentLockToken\)incidentSubmitInFlightRef\.current=null/);
   assert.match(page,/רענן את המסך לפני ניסיון חוזר עם אותם פרטים/);
 });
 
