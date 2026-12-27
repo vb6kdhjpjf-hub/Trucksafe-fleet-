@@ -6,6 +6,46 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { ArrowRight, History, MapPin, RefreshCw } from "lucide-react";
 
+function summarizeGps(points) {
+  if (!Array.isArray(points) || points.length === 0) return null;
+  const valid = points.map(point => ({
+    latitude: Number(point.latitude),
+    longitude: Number(point.longitude),
+    timestamp: Date.parse(point.recorded_at)
+  })).filter(point =>
+    Number.isFinite(point.latitude) && point.latitude >= -90 && point.latitude <= 90 &&
+    Number.isFinite(point.longitude) && point.longitude >= -180 && point.longitude <= 180 &&
+    Number.isFinite(point.timestamp)
+  );
+  let distanceKm = 0, gaps = 0, segments = 0, previous = null;
+  const radians = value => value * Math.PI / 180;
+  for (const point of valid) {
+    if (previous) {
+      const minutes = (point.timestamp - previous.timestamp) / 60000;
+      if (minutes <= 0 || minutes > 15) gaps += 1;
+      else {
+        const dLat = radians(point.latitude - previous.latitude);
+        const dLon = radians(point.longitude - previous.longitude);
+        const a = Math.sin(dLat / 2) ** 2 +
+          Math.cos(radians(previous.latitude)) * Math.cos(radians(point.latitude)) *
+          Math.sin(dLon / 2) ** 2;
+        distanceKm += 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+        segments += 1;
+      }
+    }
+    previous = point;
+  }
+  return {
+    pointCount: points.length,
+    validPointCount: valid.length,
+    distanceKm,
+    durationMinutes: valid.length > 1 ? Math.max(0, (valid[valid.length - 1].timestamp - valid[0].timestamp) / 60000) : 0,
+    gaps,
+    segments,
+    truncated: points.length >= 3000
+  };
+}
+
 export default function TripHistoryPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -234,7 +274,7 @@ export default function TripHistoryPage() {
     const isCurrent = () => authGeneration === authGenerationRef.current && gpsRequestGenerationRef.current.get(trip.id) === requestGeneration;
     try {
       const { data, error: pointsError } = await supabase.from("trip_locations")
-        .select("latitude,longitude,recorded_at").eq("trip_id", trip.id)
+        .select("latitude,longitude,recorded_at").eq("fleet_id", fleetId).eq("trip_id", trip.id)
         .order("recorded_at", { ascending: true }).limit(3000);
       if (!isCurrent()) return;
       if (pointsError) setError("לא ניתן לטעון נקודות GPS לנסיעה: " + pointsError.message);
@@ -271,6 +311,7 @@ export default function TripHistoryPage() {
         {detailsExpanded[trip.id] && <section style={{ marginTop: 14, borderTop: "1px solid #edf0f5", paddingTop: 14 }}>
           {detailsLoading[trip.id] ? <p>טוען את כל פרטי הנסיעה...</p> : detailsError[trip.id] ? <p role="alert" style={{ color: "#a33" }}>לא ניתן לטעון את תיק הנסיעה: {detailsError[trip.id]} <button onClick={() => { setDetailsByTrip(old => { const next={...old}; delete next[trip.id]; return next; }); loadTripDetails(trip); }} style={btn}>נסה שוב</button></p> : detailsByTrip[trip.id] && (() => {
             const d=detailsByTrip[trip.id];
+            const gpsSummary=summarizeGps(pointsByTrip[trip.id]||[]);
             const customerById=new Map(d.customers.map(x=>[x.id,x]));
             const shipmentById=new Map(d.shipments.map(x=>[x.id,x]));
             const stopById=new Map(d.shipmentStops.map(x=>[x.id,x]));
@@ -285,6 +326,7 @@ export default function TripHistoryPage() {
                 <div><b>קואורדינטות התחלה</b><div>{trip.start_lat!=null&&trip.start_lng!=null&&Number.isFinite(Number(trip.start_lat))&&Number.isFinite(Number(trip.start_lng))&&Number(trip.start_lat)>=-90&&Number(trip.start_lat)<=90&&Number(trip.start_lng)>=-180&&Number(trip.start_lng)<=180?<a href={"https://www.google.com/maps?q="+trip.start_lat+","+trip.start_lng} target="_blank" rel="noreferrer">פתח מפה</a>:"לא נשמרו"}</div></div>
                 <div><b>קואורדינטות סיום</b><div>{trip.end_lat!=null&&trip.end_lng!=null&&Number.isFinite(Number(trip.end_lat))&&Number.isFinite(Number(trip.end_lng))&&Number(trip.end_lat)>=-90&&Number(trip.end_lat)<=90&&Number(trip.end_lng)>=-180&&Number(trip.end_lng)<=180?<a href={"https://www.google.com/maps?q="+trip.end_lat+","+trip.end_lng} target="_blank" rel="noreferrer">פתח מפה</a>:"לא נשמרו"}</div></div>
               </div>
+              {gpsSummary&&<div style={detailCard}><h3 style={{marginTop:0}}>סיכום GPS — מרחק משוער</h3><div>נקודות שנשמרו: {gpsSummary.pointCount} · נקודות תקינות: {gpsSummary.validPointCount}</div><div>מרחק משוער: {gpsSummary.distanceKm.toFixed(2)} ק״מ · משך בין נקודה ראשונה לאחרונה: {Math.floor(gpsSummary.durationMinutes/60)} שעות ו־{Math.round(gpsSummary.durationMinutes%60)} דקות</div><small>המרחק מחושב מנקודות GPS בלבד ואינו מד אוץ או מרחק מסלול מאושר.{gpsSummary.gaps>0 ? " נמצאו "+gpsSummary.gaps+" פערי מעקב מעל 15 דקות, ולכן המרחק עשוי להיות חלקי." : ""}{gpsSummary.truncated ? " הוצגו 3,000 נקודות לכל היותר; ייתכנו נקודות נוספות." : ""}</small></div>}
               {d.task&&<><h3>משימה מקורית</h3><p><b>{d.task.reference_code||d.task.title}</b> · {d.task.description||"—"}</p><p>{d.task.pickup_address||"—"} ← {d.task.delivery_address||"—"} · {d.task.status} · מועד מתוכנן: {date(d.task.scheduled_at)}</p></>}
               {d.plan&&<><h3>תוכנית חלוקה ומשקל</h3><p>תאריך: {d.plan.work_date} · סטטוס: {d.plan.status} · משקל נוכחי: {d.plan.current_gross_weight_kg??"—"} ק״ג · מגבלת משקל כולל: {d.plan.registered_gross_limit_kg??"—"} ק״ג · מגבלת סרן: {d.plan.registered_axle_limit_kg??"—"} ק״ג</p><p>משקל טרה: {d.plan.tare_weight_kg??"—"} ק״ג · עומס סרן מרבי נמדד: {d.plan.current_heaviest_axle_kg??"—"} ק״ג</p><p>אסמכתת שקילה: {d.plan.measurement_reference||"—"} · מקור: {d.plan.measurement_source||"—"} · נמדד: {date(d.plan.measurement_at)}</p></>}
               {d.stops.length>0&&<><h3>תחנות מסלול העבודה</h3>{d.stops.map(stop=><div key={stop.id} style={detailCard}><b>תחנה {stop.sequence_no} · {stop.operation_kind==="unload"?"פריקה":"איסוף"}</b><div>{stop.address}</div><small>סטטוס: {stop.status} · מתוכנן: {stop.planned_quantity_kg??"—"} ק״ג · בפועל: {stop.actual_quantity_kg??"—"} ק״ג · הושלם: {date(stop.completed_at)}</small>{stop.skipped_reason&&<p>סיבת דילוג: {stop.skipped_reason} · מועד דילוג: {date(stop.skipped_at)}</p>}</div>)}</>}
