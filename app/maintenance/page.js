@@ -16,13 +16,13 @@ export default function MaintenancePage() {
   const [fleet,setFleet]=useState(null), [vehicles,setVehicles]=useState([]), [records,setRecords]=useState([]), [incidents,setIncidents]=useState([]), [financialRecords,setFinancialRecords]=useState([]), [reserveRows,setReserveRows]=useState([]);
   const [form,setForm]=useState(blank), [showForm,setShowForm]=useState(false), [message,setMessage]=useState(""), [financeRetry,setFinanceRetry]=useState(null);
   const [compliance,setCompliance]=useState({}), [financialVoidId,setFinancialVoidId]=useState(""), [financialVoidReason,setFinancialVoidReason]=useState("");
-  const authGenerationRef=useRef(0), authUserIdRef=useRef(null);
+  const authGenerationRef=useRef(0), authUserIdRef=useRef(null), loadRequestGenerationRef=useRef(0);
 
   useEffect(()=>{
     if(!isSupabaseConfigured){setMessage("החיבור למסד הנתונים אינו מוגדר.");setLoading(false);return;}
     let alive=true;
     const clearPrivateState=()=>{
-      authGenerationRef.current+=1;
+      authGenerationRef.current+=1;loadRequestGenerationRef.current+=1;
       setFleet(null);setVehicles([]);setRecords([]);setIncidents([]);setFinancialRecords([]);setReserveRows([]);setCompliance({});
       setForm(blank);setShowForm(false);setBusy(false);setMessage("");setFinanceRetry(null);setFinancialVoidId("");setFinancialVoidReason("");
     };
@@ -51,10 +51,12 @@ export default function MaintenancePage() {
       const current=workspace.fleet;
       setFleet(current); await load(current.id,initialAuthGeneration,["owner","fleet_manager"].includes(current.role)); if(alive&&initialAuthGeneration===authGenerationRef.current)setLoading(false);
     }).catch(error=>{if(alive&&initialAuthGeneration===authGenerationRef.current){setMessage("שגיאה בטעינת התחזוקה: "+(error?.message||"שגיאה לא ידועה"));setLoading(false);}});
-    return ()=>{alive=false;authGenerationRef.current+=1;subscription.unsubscribe();};
+    return ()=>{alive=false;authGenerationRef.current+=1;loadRequestGenerationRef.current+=1;subscription.unsubscribe();};
   },[router]);
 
   async function load(id,authGeneration=authGenerationRef.current,manager=false){
+    const requestGeneration=++loadRequestGenerationRef.current;
+    const isCurrent=()=>authGeneration===authGenerationRef.current&&requestGeneration===loadRequestGenerationRef.current;
     const [v,r,i,f,res]=await Promise.all([
       supabase.from("vehicles").select("id,registration_number,make,model,odometer_km,next_service_at,test_due_at,insurance_due_at,registration_due_at").eq("fleet_id",id).order("registration_number"),
       supabase.from("maintenance_records").select("id,vehicle_id,incident_id,maintenance_type,description,scheduled_at,completed_at,odometer_km,status,created_at").eq("fleet_id",id).order("scheduled_at",{ascending:true}),
@@ -62,7 +64,7 @@ export default function MaintenancePage() {
       manager ? supabase.from("vehicle_maintenance_financials").select("id,maintenance_record_id,vehicle_id,cost_kind,amount,currency_code,basis_odometer_km,target_odometer_km,status,void_reason,created_at").eq("fleet_id",id).order("created_at",{ascending:false}) : Promise.resolve({data:[],error:null}),
       manager ? supabase.from("vehicle_maintenance_reserve_view").select("financial_id,maintenance_record_id,vehicle_id,maintenance_type,description,scheduled_at,maintenance_status,planned_cost_ils,currency_code,basis_odometer_km,target_odometer_km,current_odometer_km,reserve_cost_per_km_ils,accrued_reserve_ils,reserve_quality,km_until_service").eq("fleet_id",id) : Promise.resolve({data:[],error:null})
     ]);
-    if(authGeneration!==authGenerationRef.current)return;
+    if(!isCurrent())return;
     if(v.error || r.error || i.error || f.error || res.error){setMessage("שגיאה בטעינת הנתונים: "+(v.error?.message||r.error?.message||i.error?.message||f.error?.message||res.error?.message));return;}
     setVehicles(v.data||[]);setIncidents(i.data||[]);setCompliance(Object.fromEntries((v.data||[]).map(x=>[x.id,{test_due_at:x.test_due_at||"",insurance_due_at:x.insurance_due_at||"",registration_due_at:x.registration_due_at||""}])));setRecords(r.data||[]);setFinancialRecords(f.data||[]);setReserveRows(res.data||[]);
   }
