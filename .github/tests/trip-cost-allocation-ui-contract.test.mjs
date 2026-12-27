@@ -26,6 +26,9 @@ test("trip cost workspace uses authenticated fleet resolution and controlled RPC
  assert.doesNotMatch(page,/\.insert\(|\.update\(|\.upsert\(/);
  assert.match(page,/בדוק את מצב ההוצאה לפני ניסיון חוזר/);
  assert.match(page,/רכישת דלק אינה בהכרח צריכת דלק/);
+ assert.match(page,/מקטע החזרה מחולק בין כל לקוחות הקו לפי המשקל המתוכנן המקורי/);
+ assert.match(page,/כלל חלוקה חשבונאי, ולא מדידה של המטען שנשאר בפועל ברכב/);
+ assert.doesNotMatch(page,/מקטע החזרה ללא מטען מתחלק/);
 });
 
 test("finance navigation exposes trip cost allocation only to finance managers",async()=>{
