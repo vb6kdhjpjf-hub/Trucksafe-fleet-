@@ -10,6 +10,8 @@ test("special equipment authentication, fleet reads and signed evidence URLs are
  assert.match(page,/resolveFleetWorkspace\(supabase,userId\),12000/);
  assert.match(page,/טעינת ציוד מיוחד ארכה יותר מדי/);
  assert.match(page,/טעינת קישורי מסמכי הציוד ארכה יותר מדי/);
+ assert.match(page,/withTimeout\(Promise\.all\(\[/);
+ assert.match(page,/withTimeout\(Promise\.all\(\(e\.data\|\|\[\]\)\.map/);
 });
 
 test("special equipment uploads and review actions prevent duplicate submissions",()=>{
