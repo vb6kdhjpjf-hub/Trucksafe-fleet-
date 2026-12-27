@@ -157,6 +157,9 @@ The customer master uses tenant-scoped RLS and SECURITY DEFINER RPCs, and the sh
 
 **Remaining:** the customer page currently loads active customers/sites without pagination/search and does not expose edit/archive/restore workflows, even though corresponding database RPCs exist. The new idempotency migration is not yet applied to Supabase Test and must wait for migration reconciliation.
 
+### P2 — Non-distribution mileage ledger needed bounded waits
+The non-distribution mileage ledger already uses a server-side idempotency key for create, restricts access to fleet owners/managers, and requires monotonic odometer values and a reasoned void. The page had unbounded auth/workspace/list/create/void calls and could misreport a successful void if the refresh failed. The current branch adds bounded waits and a truthful persisted-but-refresh-failed message.
+
 ### P1 — Maintenance record and financial writes needed a safer two-step recovery path
 The maintenance page separates operational maintenance records from finance-only actual/planned cost records, and the financial RPC already uses an idempotency key. The original maintenance-record insert had no stable request ID; if its response was lost after commit, retry could create a duplicate. A financial RPC timeout could also leave the maintenance form open and encourage a duplicate maintenance record. PR #70 now gives maintenance record creation a stable UUID and read-back verification, bounds authentication/workspace/data/financial calls, closes the maintenance form once the operational record is committed, and leaves a distinct retry action for the financial entry.
 
