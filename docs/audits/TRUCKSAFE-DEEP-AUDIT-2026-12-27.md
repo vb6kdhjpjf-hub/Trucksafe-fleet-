@@ -133,6 +133,11 @@ The Test `fleet_compliance_documents_read_scoped` policy contains the tautology 
 ### P2 — Dashboard live-location reads were N+1 queries
 The dashboard originally loaded active trips and then issued one latest-GPS query per trip, both at initial load and on refresh. The database already has a fleet-scoped `get_latest_trip_locations` RPC backed by the `(trip_id, recorded_at DESC)` index. PR #58 now uses that RPC for both initial and refresh reads, returning driver and vehicle labels in one call. Automated contract coverage was added; actual mobile freshness and role-scope behavior still require Preview acceptance.
 
+### P1 — Customer master had retry, edit and archive gaps
+The customer master uses tenant-scoped RLS and SECURITY DEFINER RPCs, and the shipment workflow snapshots customer identity. However, customer and site creation previously had no server-side idempotency key; a lost response could create duplicate records. The page also loaded customers/sites without bounded waits and reported a successful create as failed if the follow-up refresh failed. PR #70 now adds a private idempotency table plus customer/site idempotent RPCs, stable client request IDs, bounded reads/writes and truthful post-save refresh feedback.
+
+**Remaining:** the customer page currently loads active customers/sites without pagination/search and does not expose edit/archive/restore workflows, even though corresponding database RPCs exist. The new idempotency migration is not yet applied to Supabase Test and must wait for migration reconciliation.
+
 ### P1 — Fuel ledger is fleet-level, not yet trip-reconciled
 The fuel ledger has owner/fleet-manager-only RLS, bounded list sizes (250 entries/100 efficiency periods), immutable read/insert-only records, positive-volume and price limits, full/partial tank classification, and a stable request UUID with duplicate-retry verification. The full-to-full efficiency model preserves empty intervals and flags unclassified fills/out-of-range odometer readings. The fuel page now has bounded authentication, workspace, read and write waits.
 
