@@ -80,7 +80,7 @@ export default function DocumentsPage() {
       ? supabase.from("fleet_compliance_document_audit").select("id,document_id,event_type,actor_id,details,created_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).limit(50)
       : Promise.resolve({data:[],error:null});
     const [v,d,t,m,docs,audit] = await withTimeout(Promise.all([
-      fetchAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number").order("id")),
+      fetchAllRows(()=>supabase.from("vehicles").select("id,registration_number,make,model,status,test_due_at,insurance_due_at,registration_due_at,registration_verification_status,registration_document_path").eq("fleet_id",fleetId).order("registration_number").order("id")),
       fetchAllRows(()=>supabase.from("drivers").select("id,full_name,license_number,license_class,license_expires_at,status").eq("fleet_id",fleetId).order("full_name").order("id")),
       fetchAllRows(()=>supabase.from("trailers").select("id,registration_number,make,model,test_due_at,insurance_due_at,registration_due_at,status,assigned_vehicle_id,gross_weight_kg,tare_weight_kg,length_cm,width_cm,height_cm,axle_count").eq("fleet_id",fleetId).order("registration_number").order("id")),
       fetchAllRows(()=>supabase.from("maintenance_records").select("id,vehicle_id,maintenance_type,scheduled_at,completed_at").eq("fleet_id",fleetId).order("created_at",{ascending:false}).order("id")),
@@ -187,6 +187,7 @@ export default function DocumentsPage() {
       add("vehicle",v.id,name,"vehicle_test","טסט",v.test_due_at,test);
       add("vehicle",v.id,name,"vehicle_insurance","ביטוח",v.insurance_due_at,insurance);
       add("vehicle",v.id,name,"vehicle_registration","רישיון רכב",v.registration_due_at,v.registration_verification_status==="verified"&&v.registration_document_path?{verification_status:"verified",expires_at:v.registration_due_at}:null,true);
+      if(!["available","assigned"].includes(v.status))alerts.push({entityType:"vehicle",entityId:v.id,entityName:name,documentType:null,label:"סטטוס רכב",message:v.status==="on_trip"?"הרכב כבר בנסיעה פעילה":v.status==="maintenance"?"הרכב בתחזוקה":"הרכב אינו פעיל",severity:"missing",legacy:false});
     }
     for(const d of drivers){
       const document=findComplianceDocument("driver",d.id,"driver_license",d.license_expires_at);
@@ -205,7 +206,7 @@ export default function DocumentsPage() {
       add("trailer",t.id,name,"trailer_registration","רישיון נגרר",t.registration_due_at,registration);
       add("trailer",t.id,name,"trailer_test","טסט נגרר",t.test_due_at,test);
       add("trailer",t.id,name,"trailer_insurance","ביטוח נגרר",t.insurance_due_at,insurance);
-      if(t.status==="inactive"||t.status==="maintenance")alerts.push({entityType:"trailer",entityId:t.id,entityName:name,documentType:"trailer_registration",label:"סטטוס נגרר",message:t.status==="maintenance"?"הנגרר בתחזוקה":"הנגרר אינו פעיל",severity:"missing",legacy:false});
+      if(t.status==="in_use"||t.status==="inactive"||t.status==="maintenance"||(t.status==="assigned"&&!t.assigned_vehicle_id))alerts.push({entityType:"trailer",entityId:t.id,entityName:name,documentType:"trailer_registration",label:"סטטוס נגרר",message:t.status==="in_use"?"הנגרר בשימוש ואינו זמין לנסיעה חדשה":t.status==="maintenance"?"הנגרר בתחזוקה":t.status==="assigned"?"הנגרר מסומן כמשויך אך לא הוגדר לו רכב גורר":"הנגרר אינו פעיל",severity:"missing",legacy:false});
       if(!t.gross_weight_kg||t.tare_weight_kg==null||!t.length_cm||!t.width_cm||!t.height_cm||!t.axle_count)alerts.push({entityType:"trailer",entityId:t.id,entityName:name,documentType:null,label:"נתוני נגרר",message:"חסרים משקל או מידות הנדרשים לבדיקת שילוב גרירה",severity:"missing",legacy:false});
     }
     const order={expired:0,missing:1,soon:2};
