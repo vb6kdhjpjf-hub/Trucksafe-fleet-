@@ -574,7 +574,7 @@ export default function ShipmentsPage(){
       </form>}
       <div className="shipments-section-head"><div><h3>משלוחים פעילים והיסטוריה</h3><p>הצג כמויות מתוכננות, תוצאות מסירה ואישורים.</p></div><span>{shipments.length} משלוחים</span></div>
       {shipments.length===0?<div className="fleet-panel fleet-empty"><Package size={32}/><p>אין משלוחים להצגה כרגע.</p><span>{canManage?"צור משלוח ראשון כדי להתחיל.":"משלוחים שישויכו אליך יופיעו כאן."}</span></div>:
-      shipments.map(shipment=><article className="fleet-panel shipment-card" key={shipment.id}>
+      shipments.map(shipment=><article id={"shipment-" + shipment.id} className="fleet-panel shipment-card" key={shipment.id}>
         <div className="fleet-panel-head"><div><h3>{shipment.customer_name}</h3><p>אסמכתה: {shipment.delivery_reference||shipment.customer_reference||"—"} · {shipment.scheduled_at?new Date(shipment.scheduled_at).toLocaleString("he-IL"):"ללא מועד"}{shipment.task_id&&<span> · משימה: {tasks.find(task=>task.id===shipment.task_id)?.title||"משימה מקושרת"}</span>}</p></div><span className="task-status">{({planned:"מתוכנן",assigned:"שויך לנהג",in_transit:"בדרך",partially_delivered:"נמסר חלקית",delivered:"נמסר",delivery_exception:"חריגת מסירה",cancelled:"בוטל"})[shipment.status]||shipment.status}</span></div>
         <div className="shipment-assignment-summary">
           <span><Truck size={14}/> רכב: {vehicles.find(v=>v.id===shipment.assigned_vehicle_id)?.registration_number||"לא שויך"}</span>
