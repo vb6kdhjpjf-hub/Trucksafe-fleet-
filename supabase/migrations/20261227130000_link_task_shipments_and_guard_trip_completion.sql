@@ -75,7 +75,7 @@ begin
   if not found then
     raise exception 'המשימה שנבחרה אינה קיימת בצי';
   end if;
-  if v_task.status not in ('assigned','in_progress') then
+  if v_task.status<>'assigned' then
     raise exception 'יש לשייך נהג ורכב למשימה לפני יצירת משלוח מקושר';
   end if;
   if v_task.assigned_driver_id is null or v_task.assigned_vehicle_id is null
@@ -143,7 +143,7 @@ declare
   v_candidate_vehicle_id uuid;
   v_candidate_plan_id uuid;
   v_stop_count bigint;
-  v_shipment_count bigint;
+  v_customer_count bigint;
 begin
   if auth.uid() is null then raise exception 'יש להתחבר כדי לסיים נסיעה'; end if;
   if not private.is_fleet_member(p_fleet_id) then
@@ -215,12 +215,12 @@ begin
       if v_stop_count=0 then
         raise exception 'לא ניתן לסיים: למשלוחים המקושרים אין תחנות';
       end if;
-      select count(distinct s.id)
-        into v_shipment_count
+      select count(distinct s.customer_id)
+        into v_customer_count
       from public.shipments s
       where s.fleet_id=p_fleet_id and s.task_id=v_trip.task_id;
-      if v_task_type='multi_stop_delivery' and v_shipment_count<2 then
-        raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת לפחות שני משלוחים ללקוחות שונים';
+      if v_task_type='multi_stop_delivery' and v_customer_count<2 then
+        raise exception 'לא ניתן לסיים: חלוקה למספר לקוחות מחייבת משלוחים לשני לקוחות שונים לפחות';
       end if;
 
       if exists (
