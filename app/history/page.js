@@ -214,12 +214,12 @@ export default function TripHistoryPage() {
   }
 
   const date = value => value ? new Date(value).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" }) : "—";
-  return <main dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
+  return <main className="trip-history-page" dir="rtl" style={{ minHeight: "100vh", padding: 24, background: "#f5f7fb", color: "#172338" }}>
     <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
       <div><h1 style={{ margin: 0 }}>היסטוריית נסיעות</h1><p style={{ color: "#718096" }}>עד 100 הנסיעות האחרונות, כולל מסלולי GPS שנשמרו</p></div>
       <div style={{ display: "flex", gap: 8 }}>
-        <button onClick={() => loadHistory(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button>
-        <button onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button>
+        <button className="trip-history-action" onClick={() => loadHistory(fleetId)} style={btn}><RefreshCw size={16}/> רענון</button>
+        <button className="trip-history-action" onClick={() => router.push("/")} style={btn}><ArrowRight size={16}/> לוח הבקרה</button>
       </div>
     </header>
     {error && <p style={{ background: "#fff0f0", padding: 12, borderRadius: 10 }}>{error}</p>}
@@ -232,8 +232,8 @@ export default function TripHistoryPage() {
         <p style={{ marginBottom: 8 }}>{trip.origin_address || "מוצא לא צוין"} ← {trip.destination_address || "יעד לא צוין"}</p>
         <div style={{ color: "#718096", fontSize: 13 }}>סיום: {date(trip.ended_at)} · נקודות GPS: {Object.prototype.hasOwnProperty.call(pointsByTrip, trip.id) ? pointsByTrip[trip.id].length : "ייטענו בעת פתיחת הנסיעה"}</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-          <button onClick={() => toggleDetails(trip)} style={btn}><History size={16}/>{detailsExpanded[trip.id] ? "הסתר תיק נסיעה" : "פתח תיק נסיעה מלא"}</button>
-          <button onClick={() => toggleTrip(trip)} style={btn}><MapPin size={16}/>{pointsLoading[trip.id] ? "טוען GPS..." : expanded[trip.id] && Object.prototype.hasOwnProperty.call(pointsByTrip, trip.id) ? "הסתר נקודות GPS" : "הצג נקודות GPS"}</button>
+          <button className="trip-history-action" onClick={() => toggleDetails(trip)} style={btn}><History size={16}/>{detailsExpanded[trip.id] ? "הסתר תיק נסיעה" : "פתח תיק נסיעה מלא"}</button>
+          <button className="trip-history-action" onClick={() => toggleTrip(trip)} style={btn}><MapPin size={16}/>{pointsLoading[trip.id] ? "טוען GPS..." : expanded[trip.id] && Object.prototype.hasOwnProperty.call(pointsByTrip, trip.id) ? "הסתר נקודות GPS" : "הצג נקודות GPS"}</button>
         </div>
         {detailsExpanded[trip.id] && <section style={{ marginTop: 14, borderTop: "1px solid #edf0f5", paddingTop: 14 }}>
           {detailsLoading[trip.id] ? <p>טוען את כל פרטי הנסיעה...</p> : detailsError[trip.id] ? <p role="alert" style={{ color: "#a33" }}>לא ניתן לטעון את תיק הנסיעה: {detailsError[trip.id]} <button onClick={() => { setDetailsByTrip(old => { const next={...old}; delete next[trip.id]; return next; }); loadTripDetails(trip); }} style={btn}>נסה שוב</button></p> : detailsByTrip[trip.id] && (() => {
@@ -270,7 +270,7 @@ export default function TripHistoryPage() {
               {d.costs.length>0&&<><h3>הוצאות ישירות לנסיעה</h3>{d.costs.map(cost=><div key={cost.id} style={detailCard}>{cost.category} · {cost.amount} {cost.currency} · {cost.description||"—"} · {cost.allocation_status}</div>)}</>}
               {d.inspections.length>0&&<><h3>בדיקות רכב לפני נסיעה</h3>{d.inspections.map(item=><div key={item.id} style={detailCard}> {date(item.inspected_at)} · {item.passed?"עבר":"נכשל"} · {item.defects||"לא דווחו ליקויים"}<details><summary>רשימת בדיקה</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(item.checklist,null,2)}</pre></details></div>)}</>}
               {d.incidents.length>0&&<><h3>אירועי בטיחות בנסיעה</h3>{d.incidents.map(item=><div key={item.id} style={detailCard}>{item.severity} · {item.incident_type} · {item.status}<p>{item.description}</p><small>{date(item.reported_at)} · {item.location_text||"מיקום לא צוין"}</small></div>)}</>}
-              <button onClick={()=>window.print()} style={{...btn,marginTop:12}}>הדפסה / שמירה כ־PDF</button>
+              <button className="trip-history-action" onClick={()=>window.print()} style={{...btn,marginTop:12}}>הדפסה / שמירה כ־PDF</button>
             </div>;
           })()}
           {pointsLoading[trip.id] ? <p>טוען נקודות GPS...</p> : (pointsByTrip[trip.id] || []).length === 0 ? <p>לא נשמרו נקודות GPS בנסיעה זו.</p> : (pointsByTrip[trip.id] || []).map((point, index) =>
