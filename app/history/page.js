@@ -142,8 +142,8 @@ export default function TripHistoryPage() {
               ? read(supabase.from("shipment_stops").select("id,shipment_id,sequence_no,stop_type,address,scheduled_at,status,completed_at,exception_reason").eq("fleet_id", fleetId).in("id", stopIds))
               : Promise.resolve([]),
             read(supabase.from("shipment_lines").select("id,shipment_id,line_no,item_code,description,unit,planned_quantity,unit_weight_kg").eq("fleet_id", fleetId).in("shipment_id", shipmentIds)),
-            read(supabase.from("delivery_proofs").select("id,shipment_id,stop_id,proof_status,recipient_name,signature_object_path,photo_object_paths,recipient_note,exception_reason,pallets_delivered,pallets_received,pallets_damaged,created_at,gps_latitude,gps_longitude,gps_fix_at,gps_accuracy_m,gps_received_at,gps_evidence_status,gps_evidence_reason").eq("fleet_id", fleetId).in("shipment_id", shipmentIds)),
-            read(supabase.from("delivery_notes").select("id,shipment_id,stop_id,proof_id,note_number,document_snapshot,issued_at").eq("fleet_id", fleetId).in("shipment_id", shipmentIds))
+            read(supabase.from("delivery_proofs").select("id,shipment_id,stop_id,proof_status,recipient_name,signature_object_path,photo_object_paths,recipient_note,exception_reason,pallets_delivered,pallets_received,pallets_damaged,created_at,gps_latitude,gps_longitude,gps_fix_at,gps_accuracy_m,gps_received_at,gps_evidence_status,gps_evidence_reason").eq("fleet_id", fleetId).in("shipment_id", shipmentIds).in("stop_id", stopIds)),
+            read(supabase.from("delivery_notes").select("id,shipment_id,stop_id,proof_id,note_number,document_snapshot,issued_at").eq("fleet_id", fleetId).in("shipment_id", shipmentIds).in("stop_id", stopIds))
           ]);
           if (!isCurrent()) return;
           const customerIds = [...new Set(shipments.map(row => row.customer_id).filter(Boolean))];
