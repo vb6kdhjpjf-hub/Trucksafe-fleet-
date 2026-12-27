@@ -73,10 +73,12 @@ test("trip cost creation is idempotent and direct creation is atomic",async()=>{
  assert.match(migration,/revoke all on function public\.create_trip_cost_entry\(uuid,uuid,text,numeric,text\) from public,anon,authenticated/);
 });
 
-test("automatic trip cost allocation rejects linked delivery stops without cargo-line snapshots",async()=>{
+test("automatic trip cost allocation rejects incomplete cargo snapshots and partial deliveries",async()=>{
  const migration=await read("supabase/migrations/20261227210000_require_cargo_lines_for_trip_cost_allocation.sql");
  assert.match(migration,/Every linked customer delivery must contain at least one cargo line/);
  assert.match(migration,/not exists\\([\\s\\S]*?from public\\.shipment_stop_lines sl[\\s\\S]*?sl\\.stop_id=a\\.shipment_stop_id/);
+ assert.match(migration,/Automatic cost allocation is blocked for partial deliveries/);
+ assert.match(migration,/ss\\.status=''partially_completed''/);
  assert.match(migration,/pg_get_functiondef\\('public\\.allocate_trip_cost_by_route_distance/);
  assert.match(migration,/regexp_count\\(v_definition,v_anchor\\)<>1/);
  assert.match(migration,/regexp_replace\\(v_definition,v_anchor/);
