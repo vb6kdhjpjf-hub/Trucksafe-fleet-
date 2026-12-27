@@ -86,7 +86,7 @@ export default function TrailersPage(){
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
    status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
   };
-  const requestPayload=JSON.stringify(payload);
+  const requestPayload=JSON.stringify({...payload,updated_at:null});
   if(!editing&&(!createRequestRef.current||createRequestRef.current.payload!==requestPayload)){
    createRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
   }
@@ -104,7 +104,7 @@ export default function TrailersPage(){
     const committed=!!existing&&existing.registration_number===payload.registration_number&&
       (!editing||Date.parse(existing.updated_at)===Date.parse(payload.updated_at));
     if(lookupError||!committed){
-     if(lookupError)setMessage("לא ניתן לוודא אם הנגרר נשמר. רענן את הרשימה ובדוק לפני ניסיון נוסף.");
+     if(lookupError&&isCurrent())setMessage("לא ניתן לוודא אם הנגרר נשמר. רענן את הרשימה ובדוק לפני ניסיון נוסף.");
      else throw result.error||new Error("לא התקבל אישור שמירת הנגרר.");
      return;
     }
