@@ -27,3 +27,17 @@ test("daily-work mutations have bounded server calls and truthful refresh feedba
  assert.match(page,/נסיעת החלוקה נפתחה ונשמרה, אך הרשימה לא התרעננה/);
  assert.match(page,/התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה/);
 });
+
+
+test("daily route planning lookup datasets use deterministic bounded pagination",()=>{
+ assert.match(page,/async function loadAllRows\(buildQuery/);
+ assert.match(page,/pageSize=500,maxRows=10000/);
+ assert.match(page,/buildQuery\(\)\.range\(offset,Math\.min\(offset\+pageSize,maxRows\)-1\)/);
+ assert.match(page,/לא הוצגה רשימה חלקית/);
+ for(const table of ["drivers","vehicles","shipments","shipment_stops","daily_work_stop_shipment_stops","tasks","daily_work_plan_tasks","daily_work_stops","trips"]){
+  assert.ok(page.includes('from("'+table+'")'),"missing query for "+table);
+ }
+ assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("daily_work_stops"\)/);
+ assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("trips"\)/);
+ assert.match(page,/טעינת נתוני קווי החלוקה ארכה יותר מדי/);
+});
