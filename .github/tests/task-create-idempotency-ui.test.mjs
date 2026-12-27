@@ -44,7 +44,7 @@ test("task status, trip lifecycle and GPS writes have bounded waits",()=>{
 test("task create ambiguity holds the in-flight lock and checks old attempts before changed submissions",()=>{
   assert.match(page,/let requestStarted=false,preserveLock=false/);
   assert.match(page,/preserveLock=requestStarted/);
-  assert.match(page,/if\(!preserveLock\)taskSaveInFlightRef\.current=false/);
+  assert.match(page,/if\(!preserveLock&&taskSaveInFlightRef\.current===taskSaveLockToken\)taskSaveInFlightRef\.current=null/);
   assert.match(page,/ageMs<30000/);
   assert.match(page,/בדיקת המשימה הקודמת ארכה יותר מדי/);
   assert.match(page,/המשימה הקודמת כבר נשמרה/);
