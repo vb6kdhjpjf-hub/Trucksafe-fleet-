@@ -31,7 +31,7 @@ test("driver off-duty changes check trips, tasks, daily plans and shipments with
 test("driver invite and recovery use bounded requests and recovery returns to the current host", () => {
   assert.match(page, /שליחת ההזמנה ארכה יותר מדי/);
   assert.match(page, /שליחת קישור איפוס הסיסמה ארכה יותר מדי/);
-  assert.match(page, /new URL\("\/?reset=1",window\.location\.origin\)/);
+  assert.match(page, /new URL\("\/\?reset=1",window\.location\.origin\)/);
   assert.doesNotMatch(page, /https:\/\/trucksafe-fleet-v1\.vercel\.app\/\?reset=1/);
   assert.match(page, /if\(recoveryInFlightRef\.current===recoveryLockToken\)recoveryInFlightRef\.current=null/);
 });
