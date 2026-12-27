@@ -12,6 +12,7 @@ import { Truck, ArrowRight, Plus, ClipboardList, MapPin, CalendarClock, Play, Ch
 
 const emptyForm = { title: "", description: "", pickup_address: "", delivery_address: "", scheduled_at: "", assigned_driver_id: "", assigned_vehicle_id: "" };
 const labels = { pending: "ממתינה לשיבוץ", assigned: "שובצה", in_progress: "בתהליך", completed: "הושלמה", cancelled: "בוטלה" };
+function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
 
 export default function TasksPage() {
   const router = useRouter();
@@ -39,6 +40,8 @@ export default function TasksPage() {
   const trackingGenerationRef = useRef(0);
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
+  const taskCreateRequestRef=useRef(null);
+  const taskSaveInFlightRef=useRef(false);
 
   function isCurrentAuthSession(generation = authGenerationRef.current, userId = authUserIdRef.current) {
     return generation === authGenerationRef.current
@@ -65,7 +68,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false);
+        setForm(emptyForm); setShowForm(false); setBusy(false);taskCreateRequestRef.current=null;taskSaveInFlightRef.current=false;
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -169,7 +172,7 @@ export default function TasksPage() {
     e.preventDefault();
     const generation = authGenerationRef.current;
     const requestingUserId = authUserIdRef.current;
-    if (!isCurrentAuthSession(generation, requestingUserId)) return;
+    if (!isCurrentAuthSession(generation, requestingUserId) || taskSaveInFlightRef.current) return;
     if (!fleet || !form.title.trim()) return;
     if (!canManageTasks) { setMessage("אין לך הרשאה לניהול משימות."); return; }
     if (form.assigned_driver_id) {
@@ -190,7 +193,9 @@ export default function TasksPage() {
         return;
       }
     }
+    taskSaveInFlightRef.current=true;
     setBusy(true); setMessage("");
+    const storageKey="trucksafe:task-create:"+fleet.id+":"+requestingUserId;
     try {
       const payload = {
         fleet_id: fleet.id,
@@ -204,15 +209,51 @@ export default function TasksPage() {
         status: form.assigned_driver_id && form.assigned_vehicle_id ? "assigned" : "pending",
         created_by: requestingUserId
       };
-      const { error } = await supabase.from("tasks").insert(payload);
+      const requestPayload=JSON.stringify(payload);
+      let pending=taskCreateRequestRef.current;
+      if(!pending||pending.storageKey!==storageKey||pending.fingerprint!==requestPayload){
+        let stored=null;
+        try {
+          if(typeof window!=="undefined"){
+            const parsed=JSON.parse(window.sessionStorage.getItem(storageKey)||"null");
+            if(parsed?.fingerprint===requestPayload&&typeof parsed.id==="string")stored=parsed;
+          }
+        } catch {}
+        pending=stored?{...stored,storageKey}:{fingerprint:requestPayload,id:globalThis.crypto.randomUUID(),storageKey};
+        taskCreateRequestRef.current=pending;
+        if(!stored)try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify({fingerprint:requestPayload,id:pending.id}));}catch{}
+      }
+      const requestId=pending.id;
+      const {error}=await withTimeout(
+        supabase.from("tasks").insert({...payload,id:requestId}),
+        15000,
+        "שמירת המשימה ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים."
+      );
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
-      if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
+      if(error){
+        if(error.code!=="23505")throw error;
+        const {data:existing,error:lookupError}=await withTimeout(
+          supabase.from("tasks").select("id,fleet_id,created_by").eq("fleet_id",fleet.id).eq("id",requestId).maybeSingle(),
+          10000,
+          "אימות שמירת המשימה ארך יותר מדי."
+        );
+        if(lookupError)throw lookupError;
+        if(!existing||existing.created_by!==requestingUserId)throw error;
+      }
+      if (!isCurrentAuthSession(generation, requestingUserId)) return;
+      taskCreateRequestRef.current=null;
+      try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
       setForm(emptyForm); setShowForm(false);
-      await loadWorkspace(session.user, generation);
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+      try{
+        await loadWorkspace(session.user, generation);
+        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+      }catch(refreshError){
+        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה, אך הרשימה לא התרעננה. רענן את המסך לפני ניסיון נוסף.");
+      }
     } catch (error) {
-      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
+      if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה") + ". מפתח הבקשה נשמר כדי למנוע כפילות.");
     } finally {
+      taskSaveInFlightRef.current=false;
       if (isCurrentAuthSession(generation, requestingUserId)) setBusy(false);
     }
   }
