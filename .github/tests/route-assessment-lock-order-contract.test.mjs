@@ -220,4 +220,6 @@ test("daily-plan trip start audit detects its task-row UPDATE after driver, plan
   ]);
   assert.match(lockAudit, /concrete lock-order inversion/i);
   assert.match(lockAudit, /PostgreSQL acquires a row lock for each task updated/i);
+  assert.match(lockAudit, /Candidate remediation sequence — design only, not yet implemented/i);
+  assert.match(lockAudit, /compare it exactly with the pre-locked candidate set/i);
 });
