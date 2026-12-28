@@ -37,7 +37,7 @@ test("new work-order creation locks active customer after idempotent replay chec
   assert.ok(replay >= 0 && customerLock > replay && orderInsert > customerLock);
   assert.equal((workOrderReplayMigration.match(/SECURITY DEFINER/g) ?? []).length, 1);
   assert.equal((workOrderReplayMigration.match(/SET search_path TO ''/g) ?? []).length, 1);
-  assert.equal((workOrderReplayMigration.match(/private\\.has_fleet_role/g) ?? []).length, 1);
+  assert.equal((workOrderReplayMigration.match(/private\.has_fleet_role/g) ?? []).length, 1);
   assert.match(workOrderReplayMigration, /work_order_audit_events/);
 });
 
