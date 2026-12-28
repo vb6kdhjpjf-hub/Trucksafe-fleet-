@@ -1,30 +1,39 @@
-# TruckSafe isolated ClamAV scanner
+# TruckSafe isolated ClamAV scanner and quarantine worker
 
-This is a scanner-service foundation only. It does not yet replace the application's direct Supabase Storage uploads. Do not describe documents as scanned or clean until the upload/quarantine pipeline is integrated and end-to-end tested.
+This is a development implementation of the private scanner and worker. It is not yet connected to the application's upload UI or final-bucket read gates. Do not describe the product as actively scanning user uploads until the Next.js upload/read integration, Test end-to-end checks, and hosting setup are complete.
 
-## Security properties
-- POST /scan accepts raw bytes and does not persist the submitted payload.
-- ClamAV is reachable only over a private Docker network; no daemon port is published.
-- Only the ClamAV container has outbound network access, for FreshClam signature updates. The scanner API has no outbound network route.
-- The API requires a high-entropy bearer token (32+ characters).
-- Request size, upload-read timeout, scan timeout, and concurrent scans are bounded.
-- A clean verdict is returned only for ClamAV's explicit OK response.
-- Infected content returns verdict=infected. Any timeout, malformed response, busy scanner, or daemon failure returns a non-clean response; callers must fail closed.
-- Request logging omits filenames, content, and authorization data.
+## Network layout
+- ClamAV has outbound access only for FreshClam signature updates.
+- scanner_api is attached only to the internal Docker network; it has no published port and no outbound route.
+- scan_worker can reach scanner_api over the internal network and Supabase over a separate egress network.
+- Only scan_worker receives the Supabase service-role secret. Never put it in browser code, scanner_api, or a NEXT_PUBLIC variable.
+
+## Required secrets
+Set these only in a private server-side .env file or secret manager:
+- SUPABASE_URL: the TruckSafe Test project URL during development.
+- SUPABASE_SERVICE_ROLE_KEY: Test service-role key, never Production during development.
+- SCAN_TOKEN: random 32+ character secret shared by scanner_api and scan_worker.
+
+Never commit the .env file or any secret values.
 
 ## Local run
-1. Create a random 32+ character SCAN_TOKEN in a private .env file. Never commit it.
+1. Set the three secrets above in .env.
 2. Run docker compose up --build.
-3. Wait for the ClamAV database initialization and /healthz readiness.
-4. Keep the scanner private. For hosting, use private network ingress or authenticated TLS ingress; never expose port 8080 directly.
+3. Wait for ClamAV database initialization and scanner_api health.
+4. The worker polls service-role-only RPCs, reads the exact quarantine object, validates file signature/size, computes SHA-256, scans bytes, and copies only a clean object to its final private bucket.
+5. The worker records the verdict only after the final copy and quarantine cleanup. A retry can safely recognize an already-copied final object only when its SHA-256 matches exactly.
 
-Example:
-curl --fail-with-body -X POST http://scanner.internal:8080/scan -H "Authorization: Bearer $SCAN_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @sample.pdf
+## Failure behavior
+- Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, and storage failures do not produce a clean verdict.
+- The worker uses a bounded lease and retryable error state.
+- The final bucket object is not created for infected content.
+- Quarantine remains private and has no authenticated Storage policies.
+- Logs contain job IDs and bounded error codes, not file contents, filenames, or auth tokens.
 
-## Required app integration (not yet implemented)
-The app must upload each file to a private quarantine location with a pending status. A trusted server-side worker streams that exact object to this scanner. Only after a clean verdict may a server-side transition mark the object available. Infected, pending, or scan-error objects remain inaccessible; no signed URL is issued. Bind each verdict to object key, tenant, byte size, and SHA-256 digest to prevent substitution/replay. Store an audit record and provide idempotent retries.
-
-Never place the scanner token in browser code or a NEXT_PUBLIC variable. Clients must not set their own scan status. Browser-side MIME/signature validation is not a security boundary.
-
-## Hosting requirements
-Private network ingress, TLS, managed secrets, resource limits, monitoring of memory/disk/database freshness/scan latency, stale-signature alerts, and restricted outbound access for ClamAV database updates. Confirm host region, residency, availability, and recurring cost before provisioning.
+## Remaining integration work
+- Implement authenticated Next.js server routes for creating scan jobs and signed quarantine uploads, then marking uploads complete only after validating object existence/size.
+- Replace direct uploads in vehicle registration, special equipment, compliance documents, incident photos, and delivery proof.
+- Replace client-side signed URL generation with a server endpoint that checks the exact clean job, tenant, and target object before signing.
+- Backfill and scan all existing final-bucket objects before adding clean-scan checks to current read policies.
+- Test EICAR, clean fixtures, cross-tenant IDs, expired leases, replay, object substitution, retries, and idempotent final copy.
+- Do not deploy a public scanner endpoint. Choose a private ingress/host and confirm cost and data-residency before provisioning.

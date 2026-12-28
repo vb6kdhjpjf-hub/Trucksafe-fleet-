@@ -13,8 +13,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 180s
-    # No published ports: clamd is private. Only this service has outbound
-    # network access so FreshClam can update signatures.
   scanner_api:
     build: .
     restart: unless-stopped
@@ -30,10 +28,31 @@ services:
       clamav:
         condition: service_healthy
     networks: [scanner_private]
-    # Do not publish 8080 publicly; use private ingress and TLS.
+  scan_worker:
+    build: .
+    command: ["python", "/app/worker.py"]
+    restart: unless-stopped
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase Test URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the Test service-role key}
+      SCAN_TOKEN: ${SCAN_TOKEN:?Set the scanner token}
+      SCANNER_URL: http://scanner_api:8080/scan
+      SCANNER_VERSION: clamav-service
+      POLL_SECONDS: "5"
+      REQUEST_TIMEOUT_SECONDS: "120"
+      MAX_FILE_BYTES: "10485760"
+    depends_on:
+      clamav:
+        condition: service_healthy
+      scanner_api:
+        condition: service_healthy
+    networks:
+      - scanner_private
+      - worker_egress
 networks:
   scanner_private:
     internal: true
   clamav_egress: {}
+  worker_egress: {}
 volumes:
   clamav_database:
