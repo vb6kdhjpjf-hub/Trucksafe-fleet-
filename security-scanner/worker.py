@@ -151,6 +151,13 @@ def process_job(job):
         verdict = scan_payload(payload)
         if verdict == "infected":
             finish_job(job_id, "infected", digest=digest)
+            if job.get("source_type") == "legacy":
+                try:
+                    delete_object(job["target_bucket"], job["target_path"])
+                except WorkerError:
+                    # The RLS clean-scan gate still blocks this object. Keep
+                    # the quarantine copy for investigation and retry cleanup.
+                    log.warning("infected legacy source cleanup deferred job_id=%s", job_id)
             try:
                 delete_object("truck-safe-quarantine", quarantine_path)
             except WorkerError:
