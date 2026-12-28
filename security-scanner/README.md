@@ -28,6 +28,7 @@ Never commit the .env file or any secret values.
 - Before each scan, the API reads ClamAV's loaded database build timestamp using the documented `VERSION` command. It fails closed when the timestamp is unavailable, more than 72 hours old by default, or implausibly in the future. Tune `MAX_SIGNATURE_AGE_HOURS` only through an explicit operational decision.
 - The worker uses a bounded lease and retryable error state; the database expires jobs after five failed attempts.
 - The worker records clean/infected before best-effort quarantine cleanup, so a cleanup timeout cannot turn a completed scan into a stuck job.
+- A clean final object is not readable until the database has confirmed the clean verdict. The final RLS gate enforces this even if a worker loses its lease after copying the object.
 - Infected legacy evidence is preserved in its original private bucket and in quarantine for controlled remediation; after the final RLS cutover it is unreadable because only a clean verdict grants access. No legacy evidence is automatically deleted.
 - The final bucket object is not created for infected content.
 - Quarantine remains private and has no authenticated Storage policies.
@@ -45,12 +46,13 @@ Do not run this against Production without separate explicit authorization.
 
 ## Final Storage policy cutover
 
-A migration that adds clean-scan checks to all four final-bucket read policies and removes direct authenticated uploads is prepared in the repository but is deliberately not applied yet. Apply it only after the legacy backfill has been scanned and reconciled, because it will make any unscanned final object unreadable. The existing read policies are altered in place; no additional permissive read policy is added.
+A migration that adds clean-scan checks to all four final-bucket read policies and removes direct authenticated uploads is prepared in the repository but is deliberately not applied yet. Apply it only after the legacy backfill has been scanned and reconciled, because it will make any unscanned final object unreadable. The existing read policies are altered in place; no additional permissive read policy is added. This cutover is also what closes the direct-to-final-bucket upload path; do not expose the quarantine workflow while those permissive final-bucket upload policies remain in place.
 
 ## Remaining integration work
 - An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
-- The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off. Safe rollout order: (1) host and verify the worker against Test, (2) backfill and reconcile every live-fleet legacy object, (3) enable the flag on the Preview deployment and verify uploads/reads, then (4) apply the final-bucket RLS cutover. Do not apply the RLS cutover while the flag is off: direct uploads would be blocked and the UI would not yet use quarantine.
+- The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off.
+- Safe rollout order: (1) provision and verify the private worker against Test, (2) backfill and reconcile every eligible live-fleet legacy object, (3) pause file uploads for a short maintenance window, apply the final-bucket RLS cutover while the feature flag is still off, and (4) enable the flag on the Preview deployment and immediately verify uploads, clean reads, and blocked direct uploads. This order intentionally prefers a brief upload interruption over a window in which direct final-bucket uploads could bypass scanning. Do not enable the flag before the RLS cutover.
 - The API verifies fleet membership, role, related record, file size/MIME metadata, and the clean scan record before issuing a signed read URL.
-- Backfill and scan all existing final-bucket objects associated with live fleets before adding clean-scan checks to current read policies. Objects belonging to deleted fleets/users remain untouched and inaccessible; reconcile them separately rather than deleting them automatically.
+- Objects belonging to deleted fleets/users remain untouched; reconcile them separately rather than deleting them automatically.
 - Test EICAR, clean fixtures, cross-tenant IDs, expired leases, replay, object substitution, retries, and idempotent final copy.
 - Do not deploy a public scanner endpoint. Choose a private ingress/host and confirm cost and data-residency before provisioning.
