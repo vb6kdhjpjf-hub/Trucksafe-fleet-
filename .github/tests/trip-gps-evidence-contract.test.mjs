@@ -47,4 +47,9 @@ test("local GPS RBAC integration fixtures use valid metadata so negative cases t
     assert.match(statement, /gps_fix_at/);
     assert.match(statement, /gps_accuracy_m/);
   }
+  assert.match(source, /stale_fix/);
+  assert.match(source, /future_fix/);
+  assert.match(source, /poor_accuracy/);
+  assert.match(source, /outside_israel/);
+  assert.match(source, /server-stamped GPS evidence/);
 });
