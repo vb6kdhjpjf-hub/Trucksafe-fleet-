@@ -72,6 +72,10 @@ async function main() {
   );
   const fleetId = fleet.rows[0].id;
   await sql.query(
+    "INSERT INTO public.fleet_members(fleet_id,user_id,role) VALUES($1,$2,'owner') ON CONFLICT DO NOTHING",
+    [fleetId, ownerId]
+  );
+  await sql.query(
     "INSERT INTO public.fleet_members(fleet_id,user_id,role) VALUES($1,$2,'fleet_manager')",
     [fleetId, managerId]
   );
