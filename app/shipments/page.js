@@ -11,6 +11,7 @@ import { normalizeDeliveryGpsEvidence } from "../../lib/delivery-gps.mjs";
 import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
 const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
+import { shipmentStopAttemptStorageKey, getOrCreateShipmentStopAttempt, clearShipmentStopAttempt } from "../../lib/shipment-stop-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
 
 const units = [
@@ -477,22 +478,38 @@ export default function ShipmentsPage(){
   async function recordStop(shipment,stop){
     if(busy)return;
     const draft=results[stop.id]||{};
-    const payload=stop.items.map(item=>{
+    const proposedPayload=stop.items.map(item=>{
       const value=draft[item.id]||{};
       return {stop_line_id:item.id,delivered_quantity:Number(value.delivered_quantity??item.planned_quantity),
         accepted_quantity:Number(value.accepted_quantity??Number(value.delivered_quantity??item.planned_quantity)-Number(value.returned_quantity??0)),
         damaged_quantity:Number(value.damaged_quantity??0),rejected_quantity:Number(value.rejected_quantity??0),returned_quantity:Number(value.returned_quantity??0)};
     });
-    if(payload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
+    if(proposedPayload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
       notify("הכמות שאושרה יחד עם הכמות שהוחזרה לא יכולה לעלות על הכמות שנמסרה.","error");return;
     }
-    const short=stop.items.some((item,i)=>payload[i].delivered_quantity+payload[i].damaged_quantity+payload[i].rejected_quantity<Number(item.planned_quantity)||payload[i].accepted_quantity+payload[i].returned_quantity<payload[i].delivered_quantity);
+    const short=stop.items.some((item,i)=>proposedPayload[i].delivered_quantity+proposedPayload[i].damaged_quantity+proposedPayload[i].rejected_quantity<Number(item.planned_quantity)||proposedPayload[i].accepted_quantity+proposedPayload[i].returned_quantity<proposedPayload[i].delivered_quantity);
     if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה, דחויה או לא מאושרת במלואה יש לציין סיבה.","error");return;}
+    let attempt;
+    let storageKey;
+    try{
+      storageKey=shipmentStopAttemptStorageKey(user.id,shipment.id,stop.id);
+      attempt=getOrCreateShipmentStopAttempt({
+        storage:window.sessionStorage,storageKey,payload:proposedPayload,
+        exceptionReason:draft.exception_reason||null,createKey:eventKey
+      });
+    }catch(error){
+      notify("לא ניתן לשמור ניסיון מסירה בטוח: "+error.message,"error");return;
+    }
+    if(attempt.reused){
+      notify("מזוהה ניסיון מסירה קודם שלא התקבלה עליו תשובה. TruckSafe שולחת שוב את אותם נתונים כדי למנוע כפילות.","info");
+    }
     setBusy(true);
     try{
-      const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:eventKey(),p_results:payload,p_exception_reason:draft.exception_reason||null});
+      const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:attempt.eventKey,p_results:attempt.payload,p_exception_reason:attempt.exceptionReason});
       if(error)throw error;
-      notify("כמויות המסירה נשמרו. כעת ניתן להשלים אישור מסירה ולהפיק תעודה.","success");await loadData(user);
+      clearShipmentStopAttempt(window.sessionStorage,storageKey,attempt.eventKey);
+      notify("כמויות המסירה נשמרו. כעת ניתן להשלים אישור מסירה ולהפיק תעודה.","success");
+      await loadData(user);
     }catch(error){notify("לא ניתן לשמור את תוצאות הפריקה: "+error.message,"error");}
     finally{setBusy(false);}
   }
