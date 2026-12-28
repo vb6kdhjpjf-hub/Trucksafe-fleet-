@@ -46,7 +46,7 @@ test("a completed attempt is cleared only when the matching event key is supplie
 });
 
 test("storage failure fails closed before submitting a stop result", () => {
-  const storage = { getItem: () => null, setItem: () => { throw new Error("quota"); } };
+  const storage = { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => {} };
   assert.throws(() => getOrCreateShipmentStopAttempt({
     storage, storageKey: "attempt", payload: [{ stop_line_id: "line-1" }],
     createKey: () => "123e4567-e89b-42d3-a456-426614174000"
