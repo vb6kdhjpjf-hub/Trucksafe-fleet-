@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -90,6 +91,18 @@ class WorkerPipelineTests(unittest.TestCase):
         finish.assert_called_once()
         self.assertEqual(finish.call_args.args[1], "retryable_error")
         delete.assert_not_called()
+
+    @patch("worker.http_request", return_value=(200, {}, b"{}"))
+    def test_delete_uses_storage_bucket_remove_endpoint(self, request):
+        import worker
+        worker.SUPABASE_URL = "https://test-project.supabase.co"
+        worker.delete_object("truck-safe-quarantine", "fleet/job/upload")
+        method, url = request.call_args.args[:2]
+        self.assertEqual(method, "DELETE")
+        self.assertEqual(url, "https://test-project.supabase.co/storage/v1/object/truck-safe-quarantine")
+        body = json.loads(request.call_args.kwargs["body"].decode())
+        self.assertEqual(body, {"prefixes": ["fleet/job/upload"]})
+        self.assertEqual(request.call_args.kwargs["headers"]["Content-Type"], "application/json")
 
 
 if __name__ == "__main__":
