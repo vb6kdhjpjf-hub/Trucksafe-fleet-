@@ -62,7 +62,8 @@ def storage_url(bucket, path):
 
 
 def download_object(bucket, path):
-    status, _, body = http_request("GET", storage_url(bucket, path), headers=api_headers())
+    url = f"{SUPABASE_URL}/storage/v1/object/authenticated/{bucket}/{urllib.parse.quote(path, safe='/')}"
+    status, _, body = http_request("GET", url, headers=api_headers())
     if status != 200:
         raise WorkerError("quarantine_download_failed")
     if len(body) > MAX_FILE_BYTES:
@@ -153,14 +154,21 @@ def process_job(job):
     except WorkerError as exc:
         try:
             finish_job(job_id, "retryable_error", error_code=exc.code)
-        except WorkerError:
+        except Exception:
             log.error("could not record retryable scan error job_id=%s", job_id)
         log.warning("scan deferred job_id=%s code=%s", job_id, exc.code)
+        return "retryable_error"
+    except Exception:
+        try:
+            finish_job(job_id, "retryable_error", error_code="worker_unexpected_error")
+        except Exception:
+            log.error("could not record unexpected scan error job_id=%s", job_id)
+        log.error("unexpected worker error job_id=%s", job_id)
         return "retryable_error"
 
 
 def run_once():
-    jobs = rpc("claim_file_scan_jobs", {"p_worker_id": WORKER_ID, "p_limit": 1, "p_lease_seconds": 300})
+    jobs = rpc("claim_file_scan_jobs", {"p_worker_id": WORKER_ID, "p_limit": 1, "p_lease_seconds": 600})
     if not isinstance(jobs, list):
         raise WorkerError("invalid_claim_response")
     for job in jobs:
