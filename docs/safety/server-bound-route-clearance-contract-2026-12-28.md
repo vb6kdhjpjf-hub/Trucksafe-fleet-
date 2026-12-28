@@ -83,3 +83,9 @@ Trailer combinations remain fail-closed until the complete legal combination pro
 ## Explicit non-goals for this stage
 
 This contract does not claim route clearance is implemented, does not turn on the route provider, does not approve national restriction coverage, does not modify Production, and does not enable a paid service. The implementation must not be activated until the required server-only credential and all integration/concurrency tests are verified.
+
+## Implemented client-independent binding primitive (non-authoritative)
+
+The feature branch now includes `lib/route-clearance-binding.mjs` and `.github/tests/route-clearance-binding.test.mjs`. The helper creates deterministic SHA-256 digests for JSON binding snapshots and rejects mismatched fleet/task/driver/vehicle identifiers, changed ordered-stop/cargo/vehicle/provider/restriction digests, non-approved status, replay, future timestamps, stale checks and expired assessments. The test is included in `test:ci`.
+
+This helper is deliberately **not** an authorization boundary and is not yet called by trip-start code. It cannot issue a clearance, authenticate a user, read authoritative database state, or atomically consume a record. The database must repeat all binding checks under locks and consume the assessment in the same transaction that creates the trip. Until that server-side path and the authoritative multi-stop route evaluator exist, trip start is not described as route-cleared and no assessment may be synthesized from browser data.
