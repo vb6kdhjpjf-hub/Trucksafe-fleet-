@@ -131,12 +131,19 @@ export default function SpecialEquipmentPage(){
     const fileIssue=validateVehicleEvidenceFile(file);
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
-    const requestId=crypto.randomUUID();
+    const requestStorageKey=`trucksafe:special-equipment:${fleet.id}:${vehicle.id}:${slot}`;
+    const requestId=FILE_SCAN_ENABLED?getOrCreateFileUploadRequestId(requestStorageKey,file):crypto.randomUUID();
+    if(FILE_SCAN_ENABLED)uploadRequestKeys.push(requestStorageKey);
     let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
     if(FILE_SCAN_ENABLED){
-     const scan=await uploadFileToQuarantine(supabase,file,{targetType:"special_equipment",targetId:vehicle.id,requestId});
-     const clean=await waitForFileScan(supabase,scan.jobId);
-     path=clean.targetPath;
+     try{
+      const scan=await uploadFileToQuarantine(supabase,file,{targetType:"special_equipment",targetId:vehicle.id,requestId});
+      const clean=await waitForFileScan(supabase,scan.jobId);
+      path=clean.targetPath;
+     }catch(error){
+      if(/הקובץ נדחה בבדיקת האבטחה|לא ניתן להשלים את סריקת הקובץ/.test(error?.message||""))clearFileUploadRequestId(requestStorageKey);
+      throw error;
+     }
     }else{
      const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
      if(error)throw error;
@@ -145,8 +152,8 @@ export default function SpecialEquipmentPage(){
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
     return path;
    };
-   if(chart)chartPath=await uploadEvidence(chart,"תרשים היצרן","lifting-chart.pdf");
-   if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf");
+   if(chart)chartPath=await uploadEvidence(chart,"תרשים היצרן","lifting-chart.pdf","chart");
+   if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf","manual");
    if(!isCurrent())return;
    const payload={fleet_id:fleet.id,vehicle_id:vehicle.id,equipment_kind:form.equipment_kind,manufacturer:form.manufacturer.trim()||null,model:form.model.trim()||null,serial_number:form.serial_number.trim()||null,...values,axle_configuration:form.axle_configuration.trim(),lifting_chart_document_path:chartPath,operating_manual_document_path:manualPath};
    let writeError=null;
