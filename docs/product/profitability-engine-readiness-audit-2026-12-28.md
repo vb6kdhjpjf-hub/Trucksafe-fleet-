@@ -205,3 +205,15 @@ The retry gap identified above has since been addressed on the current feature b
 The order-to-delivery attribution gap remains open. `work_order_line_allocations` references `shipment_line_id`, while accepted/damaged/rejected/returned outcomes are stored per `shipment_stop_line`. The schema does not yet provide a direct, quantity-bounded mapping from a work-order allocation to the stop-line quantity it fulfils. No revenue projection should be implemented until a deterministic allocation/reconciliation design is proven, including multiple work orders sharing a shipment line, multiple stops, partial deliveries, reversals and legacy unknown acceptance.
 
 The latest CI run after the retry-storage hardening is pending at the time of this documentation update. This follow-up changes no production system and authorizes no merge or deployment.
+
+
+### Schema verification detail — order allocation to stop outcomes
+
+A read-only information-schema inspection of the Test schema confirms the current relationship:
+
+- `work_order_line_allocations` contains `work_order_line_id`, `shipment_id`, `shipment_line_id` and `allocated_quantity`, plus lifecycle status/release metadata. It does not contain `shipment_stop_line_id` or a stop-level allocated quantity.
+- `shipment_stop_lines` references `shipment_line_id` and `stop_id`, and records planned, delivered, damaged, rejected and returned quantities. `accepted_quantity` is nullable, so NULL must remain “unknown/not recorded”, not be coerced to zero.
+- A shipment line can be represented at physical stops; the stop-line uniqueness is per `(stop_id, shipment_line_id)`, not per work-order allocation. Therefore joining allocations to stop lines only by `shipment_line_id` can multiply quantities and cannot safely decide which customer order's priced line earned each accepted unit.
+- `work_order_lines` already has pricing status/source, currency, unit price, VAT basis, approval metadata and net/VAT/gross line totals. Those fields are not enough to attribute realized delivered revenue until the exact allocation-to-stop relationship and its quantity conservation rules are enforced.
+
+No schema change was made. A future design must model the many-to-many relationship explicitly and enforce per-allocation and per-stop-line quantity ceilings, same-fleet/same-shipment consistency, allocation release/reversal semantics, and idempotent corrections under a canonical transaction lock order. It must also define whether damaged, rejected, returned and unaccepted quantities are billable, and how partial acceptance and later credit notes reverse prior recognized amounts.
