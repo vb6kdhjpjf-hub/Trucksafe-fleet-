@@ -132,7 +132,7 @@ export default function SpecialEquipmentPage(){
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
     const requestStorageKey=`trucksafe:special-equipment:${fleet.id}:${vehicle.id}:${slot}`;
-    const requestId=FILE_SCAN_ENABLED?getOrCreateFileUploadRequestId(requestStorageKey,file):crypto.randomUUID();
+    const requestId=FILE_SCAN_ENABLED?await getOrCreateFileUploadRequestId(requestStorageKey,file):crypto.randomUUID();
     if(FILE_SCAN_ENABLED)uploadRequestKeys.push(requestStorageKey);
     let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
     if(FILE_SCAN_ENABLED){
