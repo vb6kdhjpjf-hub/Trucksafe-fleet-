@@ -81,3 +81,15 @@ The shared plan lock is an important serialization boundary for the daily route'
 ### Assessment snapshot implications
 
 The daily-plan assessment snapshot must be derived only after the plan lock is acquired and must include: the exact `load_revision`; all ordered physical stops including status, operation kind, address and quantities; all current shipment-stop mappings; the linked task/shipment identities and their assignments; and the latest verified gross/axle measurement evidence. A load operation changes the revision; attach/detach changes the mapped customer-stop set; stop skip/completion changes operational state. Any such mutation must make an earlier assessment unusable. A route assessment must not be considered approved merely because the daily plan's weighing checks pass.
+
+
+## Dependency on the separate trailer lock-order hardening change
+
+The current base of this route-clearance branch still contains the earlier trailer-count trigger behavior, so the trailer -> vehicle cycle described above remains a blocker in this branch's ancestry. A separate, still-open draft PR #94 (branch `fix/trailer-vehicle-lock-order-2026-12-28`, head `2851243016cb0f5961ebde29608f2637bd993eff`) contains a candidate resolution:
+
+- `save_trailer` snapshots old/new parent IDs, locks all affected vehicle rows in sorted UUID order, then locks/revalidates the trailer row.
+- The public RPC is SECURITY INVOKER and delegates to a private SECURITY DEFINER implementation; direct authenticated trailer INSERT/UPDATE is revoked.
+- Trailer-count synchronization is limited to assignment changes, so compliance-date, note and trip-status changes no longer acquire a parent vehicle lock after taking a trailer lock.
+- The trip-compliance gate locks the parent vehicle and then assigned trailers in stable ID order.
+
+This is a separate draft and is not part of PR #96's current base. Treat it as a required dependency to reconcile before any route-assessment trip-start migration is authored or merged. Do not assume its protections are active in this branch until the exact migration set is integrated and verified. Its own CI and Test-schema verification remain separate evidence; it does not authorize Production changes.
