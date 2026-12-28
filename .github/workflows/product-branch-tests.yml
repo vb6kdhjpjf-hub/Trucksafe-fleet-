@@ -34,6 +34,7 @@ on:
       - security/clamav-test-worker-rpcs-2026-12-28
       - security/clamav-worker-2026-12-28
       - security/clamav-ui-cutover-2026-12-28
+      - security/clamav-ui-cutover-live-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
