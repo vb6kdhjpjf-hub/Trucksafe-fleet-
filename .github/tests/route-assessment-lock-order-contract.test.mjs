@@ -218,6 +218,6 @@ test("daily-plan trip start audit detects its task-row UPDATE after driver, plan
     "for update;",
     "update public.tasks t set status='in_progress'"
   ]);
-  assert.match(lockAudit, /task-row lock inversion/i);
-  assert.match(lockAudit, /postgresql acquires the task row lock for the UPDATE/i);
+  assert.match(lockAudit, /concrete lock-order inversion/i);
+  assert.match(lockAudit, /PostgreSQL acquires a row lock for each task updated/i);
 });
