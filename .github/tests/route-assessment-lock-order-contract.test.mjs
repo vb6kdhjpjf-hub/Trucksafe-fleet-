@@ -14,6 +14,10 @@ const trailerSyncMigration = readFileSync(
   new URL("../../supabase/migrations/20261224130000_sync_vehicle_trailer_count.sql", import.meta.url),
   "utf8"
 );
+const taskAssignmentMigration = readFileSync(
+  new URL("../../supabase/migrations/20261118194500_guard_task_assignment_eligibility.sql", import.meta.url),
+  "utf8"
+);
 const dailyLoadMigration = readFileSync(
   new URL("../../supabase/migrations/20261112140000_add_daily_work_and_load_ledger.sql", import.meta.url),
   "utf8"
@@ -182,4 +186,29 @@ test("lock audit records the plan-row serialization boundary and snapshot invali
   assert.match(lockAudit, /skip_daily_work_stop/i);
   assert.match(lockAudit, /load_revision/i);
   assert.match(lockAudit, /shipment-stop mappings/i);
+});
+
+
+test("task assignment trigger takes driver then vehicle after the task write has begun", () => {
+  const assignment = section(
+    taskAssignmentMigration,
+    "CREATE OR REPLACE FUNCTION private.validate_task_assignment",
+    "REVOKE ALL ON FUNCTION private.validate_task_assignment"
+  );
+  assertInOrder(assignment, [
+    "FROM public.drivers",
+    "FOR UPDATE;",
+    "FROM public.vehicles",
+    "FOR UPDATE;"
+  ]);
+});
+
+test("daily-plan trip start does not introduce task-row locks after locking the driver", () => {
+  const start = section(
+    dailyRouteMigration,
+    "create or replace function public.start_daily_work_plan_trip",
+    "revoke all on function public.start_daily_work_plan_trip"
+  );
+  assert.equal((start.match(/for update;/gi) || []).length, 3);
+  assert.match(lockAudit, /do not add task-row locks after taking the driver lock/i);
 });
