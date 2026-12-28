@@ -72,7 +72,15 @@ def download_object(bucket, path):
 
 
 def delete_object(bucket, path):
-    status, _, _ = http_request("DELETE", storage_url(bucket, path), headers=api_headers())
+    # Supabase Storage removes object paths through the bucket endpoint with
+    # a prefixes array; the object path is not part of the DELETE URL.
+    body = json.dumps({"prefixes": [path]}).encode()
+    status, _, _ = http_request(
+        "DELETE",
+        f"{SUPABASE_URL}/storage/v1/object/{bucket}",
+        body=body,
+        headers=api_headers("application/json"),
+    )
     if status not in (200, 204):
         raise WorkerError("quarantine_cleanup_failed")
 
