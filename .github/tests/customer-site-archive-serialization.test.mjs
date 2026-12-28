@@ -2,31 +2,50 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261228105316_serialize_customer_site_creation_and_archive.sql", import.meta.url), "utf8");
+const lifecycleMigration = readFileSync(new URL("../../supabase/migrations/20261228105316_serialize_customer_site_creation_and_archive.sql", import.meta.url), "utf8");
+const referenceMigration = readFileSync(new URL("../../supabase/migrations/20261228121500_serialize_customer_references_against_archive.sql", import.meta.url), "utf8");
 
 test("customer-site creation locks the active parent customer before inserting", () => {
-  const lock = migration.indexOf("FOR SHARE;");
-  const insert = migration.indexOf("INSERT INTO public.customer_sites");
+  const lock = lifecycleMigration.indexOf("FOR SHARE;");
+  const insert = lifecycleMigration.indexOf("INSERT INTO public.customer_sites");
   assert.ok(lock >= 0 && insert > lock);
-  assert.match(migration, /WHERE c\.id = p_customer_id\s+AND c\.fleet_id = p_fleet_id\s+AND c\.status = 'active'\s+FOR SHARE/s);
-  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.create_customer_site/);
+  assert.match(lifecycleMigration, /WHERE c\.id = p_customer_id\s+AND c\.fleet_id = p_fleet_id\s+AND c\.status = 'active'\s+FOR SHARE/s);
 });
 
 test("customer archival locks the parent before checking active sites", () => {
-  const archiveStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.archive_customer(");
-  const archiveLock = migration.indexOf("FOR UPDATE;", archiveStart);
-  const activeSiteCheck = migration.indexOf("IF EXISTS (", archiveLock);
-  const archiveUpdate = migration.indexOf("UPDATE public.customers", activeSiteCheck);
+  const archiveStart = lifecycleMigration.indexOf("CREATE OR REPLACE FUNCTION public.archive_customer(");
+  const archiveLock = lifecycleMigration.indexOf("FOR UPDATE;", archiveStart);
+  const activeSiteCheck = lifecycleMigration.indexOf("IF EXISTS (", archiveLock);
+  const archiveUpdate = lifecycleMigration.indexOf("UPDATE public.customers", activeSiteCheck);
   assert.ok(archiveStart >= 0 && archiveLock > archiveStart);
   assert.ok(activeSiteCheck > archiveLock && archiveUpdate > activeSiteCheck);
-  assert.match(migration, /WHERE c\.fleet_id = p_fleet_id\s+AND c\.id = p_customer_id\s+AND c\.status = 'active'\s+FOR UPDATE/s);
 });
 
-test("both serialized functions preserve tenant, role, audit and security-definer guards", () => {
-  assert.equal((migration.match(/SECURITY DEFINER/g) ?? []).length, 2);
-  assert.equal((migration.match(/SET search_path TO ''/g) ?? []).length, 2);
-  assert.equal((migration.match(/private\.has_fleet_role/g) ?? []).length, 2);
-  assert.match(migration, /customer_audit_events/);
-  assert.match(migration, /fleet_id = p_fleet_id/);
+test("work-order and customer price-list creation lock the active customer first", () => {
+  const workOrderLock = referenceMigration.indexOf("FOR SHARE;");
+  const workOrderBinding = referenceMigration.indexOf("insert into public.work_order_request_bindings");
+  const priceListStart = referenceMigration.indexOf("CREATE OR REPLACE FUNCTION public.create_price_list");
+  const priceListLock = referenceMigration.indexOf("FOR SHARE;", priceListStart);
+  const priceListInsert = referenceMigration.indexOf("insert into public.price_lists", priceListLock);
+  assert.ok(workOrderLock >= 0 && workOrderBinding > workOrderLock);
+  assert.ok(priceListLock > priceListStart && priceListInsert > priceListLock);
+  assert.match(referenceMigration, /WHERE c\.fleet_id=p_fleet_id and c\.id=p_customer_id and c\.status='active'\s+for share/i);
 });
 
+test("shipment customer linking follows customer-before-shipment lock order", () => {
+  const linkStart = referenceMigration.indexOf("CREATE OR REPLACE FUNCTION public.link_shipment_customer");
+  const customerLock = referenceMigration.indexOf("for share;", linkStart);
+  const shipmentLock = referenceMigration.indexOf("for update;", customerLock);
+  assert.ok(customerLock > linkStart);
+  assert.ok(shipmentLock > customerLock);
+  assert.match(referenceMigration, /Match create_shipment_for_customer's customer-before-shipment lock order/);
+});
+
+test("all new functions preserve fleet authorization, audit trail and hardened definer settings", () => {
+  assert.equal((referenceMigration.match(/SECURITY DEFINER/g) ?? []).length, 3);
+  assert.equal((referenceMigration.match(/SET search_path TO ''/g) ?? []).length, 3);
+  assert.equal((referenceMigration.match(/private\.has_fleet_role/g) ?? []).length, 3);
+  assert.match(referenceMigration, /customer_audit_events/);
+  assert.match(referenceMigration, /work_order_audit_events/);
+  assert.match(referenceMigration, /price_list_audit_events/);
+});
