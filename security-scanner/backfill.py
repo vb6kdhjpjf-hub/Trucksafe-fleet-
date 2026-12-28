@@ -65,7 +65,7 @@ def queue_legacy_object(item):
     payload = download_object(bucket, path)
     digest = validate_legacy_object(payload, item["expected_size"], item["expected_mime"])
     request_id = deterministic_request_id(bucket, path)
-    jobs = rpc("create_file_scan_job", {
+    jobs = rpc("create_legacy_file_scan_job", {
         "p_fleet_id": item["fleet_id"],
         "p_created_by": item["created_by"],
         "p_request_id": request_id,
@@ -75,16 +75,13 @@ def queue_legacy_object(item):
         "p_expected_mime": item["expected_mime"],
     })
     job = jobs[0] if isinstance(jobs, list) and jobs else jobs
-    if not isinstance(job, dict) or not job.get("job_id") or not job.get("quarantine_path"):
+    if not isinstance(job, dict) or not job.get("job_id"):
         raise WorkerError("invalid_backfill_job")
-    if job.get("state") != "pending_upload":
+    if job.get("state") not in ("uploaded", "scanning", "retryable_error"):
         return "already_queued"
-    upload_quarantine(job["quarantine_path"], payload, item["expected_mime"], digest)
-    state = rpc("mark_file_scan_uploaded", {
-        "p_job_id": job["job_id"],
-        "p_created_by": item["created_by"],
-    })
-    return state if isinstance(state, str) else "uploaded"
+    quarantine_path = item["fleet_id"] + "/" + job["job_id"] + "/legacy"
+    upload_quarantine(quarantine_path, payload, item["expected_mime"], digest)
+    return "uploaded"
 
 
 def main():
