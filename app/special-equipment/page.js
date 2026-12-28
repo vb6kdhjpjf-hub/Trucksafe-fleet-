@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mjs";
-import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl, getOrCreateFileUploadRequestId, clearFileUploadRequestId } from "../../lib/file-scan-upload.mjs";
 const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
@@ -122,7 +122,7 @@ export default function SpecialEquipmentPage(){
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
   const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
-  const uploadedPaths=[];let preserveSaveLock=false;
+  const uploadedPaths=[];const uploadRequestKeys=[];let preserveSaveLock=false;
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
    let chartPath=existing?.lifting_chart_document_path||null;
