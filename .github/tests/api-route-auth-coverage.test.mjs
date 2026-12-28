@@ -25,11 +25,11 @@ test("every API route uses the shared fleet gate or a dedicated documented autho
   for (const path of routeFiles) {
     const source = await readFile(path, "utf8");
     const relativePath = relative(process.cwd(), path);
-    if (relativePath === "app/api/enterprise-import/jobs/route.js") {
+    if (relativePath.startsWith("app/api/enterprise-import/jobs/")) {
       // This endpoint accepts an explicit fleet selector for owners with multiple
       // fleets. Its handler verifies Auth + owner membership, and the RPC re-checks
       // auth.uid() and owner role inside the database transaction.
-      if (!/handleCreateEnterpriseImportJob/.test(source)) failures.push(relativePath);
+      if (!/handle(?:Create|Get)EnterpriseImportJob/.test(source)) failures.push(relativePath);
       continue;
     }
     const importsFleetGate = /from\s+["'][^"']*lib\/fleet-api-access\.mjs["']/.test(source);
