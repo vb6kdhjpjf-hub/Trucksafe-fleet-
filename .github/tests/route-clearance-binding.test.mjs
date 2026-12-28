@@ -4,6 +4,7 @@ import { digestRouteBinding, validateRouteClearanceForTrip } from "../../lib/rou
 
 const ids = {
   fleet_id: "11111111-1111-4111-8111-111111111111",
+  actor_id: "88888888-8888-4888-8888-888888888888",
   task_id: "22222222-2222-4222-8222-222222222222",
   driver_id: "33333333-3333-4333-8333-333333333333",
   vehicle_id: "44444444-4444-4444-8444-444444444444",
@@ -49,7 +50,7 @@ test("accepts a fresh approved assessment bound to the exact daily plan and load
 });
 
 test("rejects cross-fleet, cross-task, driver, vehicle and daily-plan reuse", () => {
-  for (const key of ["fleet_id", "task_id", "driver_id", "vehicle_id", "plan_id"]) {
+  for (const key of ["fleet_id", "actor_id", "task_id", "driver_id", "vehicle_id", "plan_id"]) {
     const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: "66666666-6666-4666-8666-666666666666" }, now });
     assert.equal(result.valid, false, key);
     assert.equal(result.reason, `binding_mismatch:${key}`);
