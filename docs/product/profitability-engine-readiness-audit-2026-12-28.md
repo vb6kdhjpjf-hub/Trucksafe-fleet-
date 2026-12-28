@@ -356,3 +356,15 @@ After applying the serialization migration, the related Test RPCs were re-read:
 - Security Advisor still reports the same baseline categories: six RLS-enabled/no-policy informational findings, 43 authenticated-executable SECURITY DEFINER warnings, and one leaked-password-protection warning. These findings do not show a new advisor category from this migration. The three customer RPC definitions retain empty search_path and anon denial; direct create_customer_site authenticated execution remains denied.
 
 The new lock contract test intentionally checks the two critical lock-order guarantees only. It does not claim a deterministic two-session runtime test. That concurrency integration remains a validation gap before the PR is considered fully verified.
+### Follow-up: all customer-active write paths and retry preservation
+
+A second pass over the Test SECURITY DEFINER definitions found three additional operations that accepted an active-customer ID without locking the parent customer row: `create_work_order`, `create_price_list` for customer-specific lists, and `link_shipment_customer`. The customer-based shipment creation path already uses `FOR SHARE`; `assign_customer_price_list` already uses `FOR UPDATE`.
+
+Two additional Test migrations were applied and included in PR #92:
+
+- `20261228121500_serialize_customer_references_against_archive`: `create_work_order` and customer-specific `create_price_list` now take `FOR SHARE` on the same-fleet active customer before creating their resources. `link_shipment_customer` now locks the active customer `FOR SHARE` before locking the shipment `FOR UPDATE`, matching the customer-before-shipment order used by `create_shipment_for_customer` and avoiding an inverse lock-order cycle.
+- `20261228124500_preserve_work_order_replay_after_customer_archive`: refined the work-order lock position. An already committed, exact idempotent retry returns its original work-order ID **before** requiring the customer to remain active; a new work order must still lock and validate the active customer before inserting. This preserves retry safety after a later customer archive.
+
+Read-back verified all three functions remain SECURITY DEFINER with empty search_path, anon execution denied and authenticated execution preserved. The final `create_work_order` definition has the idempotent replay branch before its customer `FOR SHARE` lock, and the lock before inserting a new work order. No customer, work-order, price-list or shipment rows were changed by these migrations.
+
+The contract test now covers customer-site/archive lock order, customer price-list locking, work-order lock placement after idempotent replay, shipment/customer lock order, and authorization/audit/security-definer invariants. It is included in `test:commercial`. PR #92 is still draft; its own CI has not run yet, and the deterministic two-session concurrency integration test remains outstanding. CI #1716 is a separate successful run for the scanner branch, not evidence for PR #92.
