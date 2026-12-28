@@ -102,10 +102,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"status": "not_found"})
         try:
             with socket.create_connection((HOST, PORT), timeout=3) as sock:
+                sock.settimeout(3)
                 sock.sendall(b"zPING\0")
                 if b"PONG" not in sock.recv(32):
                     raise ScanError("not_ready")
-            ensure_fresh_database()
             return self.reply(200, {"status": "ready"})
         except (OSError, ScanError):
             return self.reply(503, {"status": "not_ready"})
