@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261228110000_idempotent_shipment_stop_result_replay.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261228072810_idempotent_shipment_stop_result_replay.sql", import.meta.url), "utf8");
 const page = readFileSync(new URL("../../app/shipments/page.js", import.meta.url), "utf8");
 
 test("stop-result replay is authorized and checked before terminal shipment rejection", () => {
