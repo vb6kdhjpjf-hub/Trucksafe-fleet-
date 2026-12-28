@@ -257,3 +257,5 @@ The remaining release blockers include:
 - Authoritative, licensed, current Israeli truck restriction data and independent route-safety validation remain mandatory blockers. Never present candidate route checks as a guarantee of safe passage.
 
 PR #89 remains open/draft and candidate-only. No Production change, merge to main, paid worker provisioning, or Production deployment is authorized.
+
+- **Live-trip GPS telemetry:** the driver page currently rejects stale fixes and reported accuracy above 500 m before insert, but the `trip_locations` row stores coordinates, speed and heading only. It does not persist the device-reported fix timestamp or accuracy. Add a separately labelled unverified-evidence contract with server receipt time and database-bound validation before using stored samples for audit or customer-facing proof. Client-side checks alone are bypassable and must not be described as server verification.
