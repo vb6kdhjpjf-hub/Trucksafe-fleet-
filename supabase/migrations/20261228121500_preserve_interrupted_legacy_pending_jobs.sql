@@ -24,6 +24,16 @@ begin
     and j.source_type = 'upload'
     and j.created_at < pg_catalog.now() - interval '2 hours';
 
+  update private.file_scan_jobs j
+  set state = 'expired',
+      error_code = 'retry_limit_exceeded',
+      worker_id = null,
+      lease_expires_at = null,
+      updated_at = pg_catalog.now()
+  where j.state = 'scanning'
+    and j.lease_expires_at < pg_catalog.now()
+    and j.attempt_count >= 5;
+
   return query
   with candidates as (
     select j.id
