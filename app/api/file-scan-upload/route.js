@@ -106,8 +106,9 @@ async function resolveUploadTarget(db, membership, user, body) {
     const { data: existing, error } = await db.from("incidents").select("id,created_by,photo_path")
       .eq("fleet_id", fleetId).eq("id", targetId).maybeSingle();
     if (error) return { error: "לא ניתן לאמת את ניסיון הדיווח.", status: 503 };
+    if (!existing) return { error: "יש ליצור ולשמור את דיווח האירוע לפני העלאת תמונה.", status: 404 };
     const path = fleetId + "/incidents/" + targetId + "." + extensionForMime(mime);
-    if (existing && (existing.created_by !== user.id || existing.photo_path !== path)) {
+    if (existing.created_by !== user.id || existing.photo_path !== path) {
       return { error: "מזהה הדיווח כבר משויך לרשומה אחרת.", status: 409 };
     }
     return { bucket: "incident-photos", path, size, mime };
