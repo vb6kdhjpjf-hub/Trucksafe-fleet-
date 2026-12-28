@@ -1,5 +1,7 @@
 import unittest
-from worker import WorkerError, sniff_mime, validate_payload
+from unittest.mock import patch
+
+from worker import WorkerError, process_job, sniff_mime, validate_payload
 
 
 class WorkerValidationTests(unittest.TestCase):
@@ -29,6 +31,65 @@ class WorkerValidationTests(unittest.TestCase):
         with self.assertRaises(WorkerError) as ctx:
             validate_payload(b"not a known file", 16, "application/pdf")
         self.assertEqual(ctx.exception.code, "mime_mismatch")
+
+
+class WorkerPipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.job = {
+            "id": "job-1",
+            "quarantine_path": "fleet/vehicle/job/file.pdf",
+            "target_bucket": "vehicle-registrations",
+            "target_path": "fleet/vehicle/file.pdf",
+            "expected_size": 8,
+            "expected_mime": "application/pdf",
+        }
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload")
+    @patch("worker.download_object")
+    def test_clean_verdict_is_recorded_before_quarantine_cleanup(
+        self, download, scan, upload, finish, delete
+    ):
+        order = []
+        download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
+        scan.side_effect = lambda *_: (order.append("scan") or "clean")
+        upload.side_effect = lambda *a: order.append("upload")
+        finish.side_effect = lambda *a, **k: order.append("finish")
+        delete.side_effect = lambda *a: order.append("delete")
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.assertEqual(process_job(self.job), "clean")
+        self.assertEqual(order, ["download", "scan", "upload", "finish", "delete"])
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload")
+    @patch("worker.download_object")
+    def test_infected_verdict_never_uploads_final_object(
+        self, download, scan, upload, finish, delete
+    ):
+        order = []
+        download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
+        scan.side_effect = lambda *_: (order.append("scan") or "infected")
+        finish.side_effect = lambda *a, **k: order.append("finish")
+        delete.side_effect = lambda *a: order.append("delete")
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.assertEqual(process_job(self.job), "infected")
+        upload.assert_not_called()
+        self.assertEqual(order, ["download", "scan", "finish", "delete"])
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.scan_payload", side_effect=WorkerError("scanner_unavailable"))
+    @patch("worker.download_object", return_value=b"%PDF-1.7")
+    def test_scan_failure_never_releases_file(self, download, scan, finish, delete):
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.assertEqual(process_job(self.job), "retryable_error")
+        finish.assert_called_once()
+        self.assertEqual(finish.call_args.args[1], "retryable_error")
+        delete.assert_not_called()
 
 
 if __name__ == "__main__":
