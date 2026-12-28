@@ -3,7 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261228040000_enforce_clean_scan_on_private_evidence.sql",
+  "supabase/migrations/20261228042000_enforce_clean_scan_on_private_evidence.sql",
   "utf8"
 );
 
