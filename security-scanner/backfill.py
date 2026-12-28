@@ -77,10 +77,18 @@ def queue_legacy_object(item):
     job = jobs[0] if isinstance(jobs, list) and jobs else jobs
     if not isinstance(job, dict) or not job.get("job_id"):
         raise WorkerError("invalid_backfill_job")
-    if job.get("state") not in ("uploaded", "scanning", "retryable_error"):
+    state = job.get("state")
+    if state not in ("pending_upload", "uploaded", "scanning", "retryable_error"):
         return "already_queued"
     quarantine_path = item["fleet_id"] + "/" + job["job_id"] + "/legacy"
     upload_quarantine(quarantine_path, payload, item["expected_mime"], digest)
+    if state == "pending_upload":
+        marked = rpc("mark_file_scan_uploaded", {
+            "p_job_id": job["job_id"],
+            "p_created_by": item["created_by"],
+        })
+        if marked not in ("uploaded", "scanning"):
+            raise WorkerError("legacy_upload_state_not_confirmed")
     return "uploaded"
 
 
