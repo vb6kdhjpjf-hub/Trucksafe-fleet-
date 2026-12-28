@@ -97,7 +97,7 @@ def storage_upload(bucket, path, payload, mime):
     headers["x-upsert"] = "false"
     headers["Cache-Control"] = "no-store"
     status, body = _request("POST", url, payload, headers)
-    if status in (409, 400) and b"already exists" in body.lower():
+    if status in (409, 400) and (b"already exists" in body.lower() or b"duplicate" in body.lower()):
         raise ObjectAlreadyExists("object_already_exists", status)
     if status < 200 or status >= 300:
         raise WorkerError("storage_upload_failed", status)
