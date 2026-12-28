@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source=readFileSync(new URL("../../app/trailers/page.js",import.meta.url),"utf8");
+
 test("trailer form validates registration, weights and nonnegative dimensions",()=>{
  assert.match(source,/יש להזין מספר רישוי לנגרר/);
  assert.match(source,/המשקל העצמי אינו יכול לעלות על המשקל הכולל המותר/);
@@ -11,10 +12,12 @@ test("trailer form validates registration, weights and nonnegative dimensions",(
  assert.match(source,/Number\.isInteger\(Number\(form\.axle_count\)\)/);
  assert.match(source,/Number\(form\[key\]\)<=0/);
 });
-test("trailer updates are fleet scoped and status changes are explicit",()=>{
+
+test("trailer updates are fleet scoped and status transitions are controlled by trip lifecycle",()=>{
  assert.match(source,/\.eq\("id",trailerId\)\.eq\("fleet_id",fleet\.id\)/);
  assert.match(source,/value="inactive"/);
  assert.match(source,/לא פעיל/);
+ assert.match(source,/בשימוש — מנוהל אוטומטית/);
 });
 
 test("trailer workspace clears tenant data and guards stale reads and writes after account changes",()=>{
@@ -33,15 +36,21 @@ test("trailer page bounds session workspace and list loading on slow mobile netw
  assert.match(source,/טעינת סביבת החברה ארכה יותר מדי/);
 });
 
-test("trailer create and update writes use stable IDs and verify ambiguous commit outcomes",()=>{
- assert.match(source,/const requestPayload=JSON\.stringify\(\{\.\.\.payload,updated_at:null\}\)/);
+test("trailer create and update writes use the guarded RPC and stable request IDs",()=>{
+ assert.match(source,/supabase\.rpc\("save_trailer",\{p_fleet_id:fleet\.id,p_trailer_id:trailerId,p_payload:payload\}\)/);
+ assert.match(source,/const requestPayload=JSON\.stringify\(payload\)/);
  assert.match(source,/createRequestRef\.current=\{payload:requestPayload,id:globalThis\.crypto\.randomUUID\(\)\}/);
  assert.match(source,/const trailerId=editing\?\.id\|\|createRequestRef\.current\.id/);
  assert.match(source,/if\(!editing\)createRequestRef\.current=null/);
- assert.match(source,/\.insert\(\{\.\.\.payload,id:trailerId,fleet_id:fleet\.id\}\)\.select\("id"\)\.single\(\)/);
- assert.match(source,/\.update\(payload\).*\.select\("id"\)\.maybeSingle\(\)/);
- assert.match(source,/select\("id,updated_at,registration_number"\)/);
- assert.match(source,/Date\.parse\(existing\.updated_at\)===Date\.parse\(payload\.updated_at\)/);
+ assert.doesNotMatch(source,/supabase\.from\("trailers"\)\.insert\(/);
+ assert.doesNotMatch(source,/supabase\.from\("trailers"\)\.update\(/);
+});
+
+test("ambiguous trailer RPC outcomes are verified against the same fleet and saved fields",()=>{
+ assert.match(source,/select\("id,updated_at,registration_number,assigned_vehicle_id,notes"\)/);
+ assert.match(source,/existing\.assigned_vehicle_id===payload\.assigned_vehicle_id/);
+ assert.match(source,/existing\.notes===payload\.notes/);
+ assert.match(source,/Date\.parse\(existing\.updated_at\)>Date\.parse\(editing\.updated_at\)/);
  assert.match(source,/לא ניתן לוודא אם הנגרר נשמר/);
  assert.match(source,/saveInFlightRef\.current\)return/);
 });
