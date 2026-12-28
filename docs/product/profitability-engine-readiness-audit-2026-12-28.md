@@ -92,3 +92,27 @@ Integrate wages, insurance, lease/depreciation, permits, external accounting/inv
 ## Release boundary
 
 Do not label the current trip-cost page a profit dashboard. Do not show estimated profit as actual profit. Build Phase A only after confirming the actual delivery-acceptance and work-order completion contracts and the Test migration state. This audit authorizes no hosted schema changes, paid services, Production changes, PR merge or deployment.
+
+
+## Source-contract verification added after the initial audit
+
+A follow-up inspection of the exact work-order and delivery-acceptance contracts confirms a critical boundary:
+
+- A work-order line can be priced and confirmed, and quantities can be allocated to one or more shipment lines. This is a planning/fulfillment relationship only; allocation does not mean delivered or accepted.
+- The delivery-acceptance workflow records delivered, accepted, damaged, rejected and returned quantities separately, in one transaction with stop state and immutable stop event.
+- Historical acceptance was not explicitly captured; those rows remain NULL/unknown and the UI labels them as not recorded. Do not reinterpret historical NULL as accepted quantity zero or as fully accepted.
+- The documented delivery-acceptance contract explicitly says it is operational proof, not an invoice, tax document, payment, revenue-recognition or profit calculation.
+- Work-order confirmation requires approved prices, but confirmation still does not recognize revenue.
+
+This means Phase A must join the active work-order-to-shipment-line allocation with the matching shipment stop-line outcomes, while preserving historical unknowns. A line-level quantity allocation is not enough: the model must establish which stop-line quantities correspond to which allocated order quantity, and prevent counting the same accepted quantity twice across multiple shipments.
+
+### Additional acceptance/revenue gates
+
+Before a revenue projection can be implemented, define and test:
+1. A stable relationship from each allocated work-order quantity to the exact shipment stop line(s) that fulfill it.
+2. A quantity reconciliation rule for accepted, returned, damaged, rejected and still-undelivered balances across partial and multiple shipments.
+3. A policy for when accepted quantities become billable, and a distinct invoice/credit-note lifecycle; do not infer invoice issuance from acceptance.
+4. A safe treatment for historical NULL acceptance and legacy shipment records without a work order.
+5. Idempotent event sourcing and reversal semantics so replayed delivery events cannot duplicate recognized revenue.
+
+The existing immutable price snapshot is the source for price terms; current price lists must never rewrite historical order values.
