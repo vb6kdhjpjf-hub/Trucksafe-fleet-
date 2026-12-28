@@ -17,6 +17,8 @@ test("trip GPS writes persist the device fix timestamp and reported accuracy", (
 test("database INSERT policy enforces the same freshness and accuracy bounds as the client", () => {
   assert.match(migration, /gps_fix_at >= statement_timestamp\(\) - interval '60 seconds'/);
   assert.match(migration, /gps_fix_at <= statement_timestamp\(\) \+ interval '30 seconds'/);
+  assert.match(migration, /trip_locations\.latitude between 29 and 34/);
+  assert.match(migration, /trip_locations\.longitude between 34 and 36/);
   assert.match(migration, /gps_accuracy_m > 0/);
   assert.match(migration, /gps_accuracy_m <= 500/);
   assert.match(migration, /private\.is_fleet_member\(t\.fleet_id\)/);
