@@ -91,7 +91,7 @@ test("rejects unsupported sources, unknown fields, invalid datasets and malforme
     { ...requestBody(), datasetKeys: ["not_a_dataset"] },
     { ...requestBody(), idempotencyKey: "not-a-uuid" },
     { ...requestBody(), sourceLabel: "x".repeat(121) },
-    { ...requestBody(), sourceLabel: "bad\\nlabel" }
+    { ...requestBody(), sourceLabel: "bad\nlabel" }
   ];
   for (const body of invalid) {
     const f = fixture();
