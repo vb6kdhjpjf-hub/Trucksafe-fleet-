@@ -24,7 +24,8 @@ Never commit the .env file or any secret values.
 5. The worker records a clean verdict only after the final copy succeeds, then performs best-effort quarantine cleanup. A retry can safely recognize an already-copied final object only when its SHA-256 matches exactly.
 
 ## Failure behavior
-- Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, and storage failures do not produce a clean verdict.
+- Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, stale/unavailable signature databases, and storage failures do not produce a clean verdict.
+- Before each scan, the API reads ClamAV's loaded database build timestamp using the documented `VERSION` command. It fails closed when the timestamp is unavailable, more than 72 hours old by default, or implausibly in the future. Tune `MAX_SIGNATURE_AGE_HOURS` only through an explicit operational decision.
 - The worker uses a bounded lease and retryable error state; the database expires jobs after five failed attempts.
 - The worker records clean/infected before best-effort quarantine cleanup, so a cleanup timeout cannot turn a completed scan into a stuck job.
 - Infected legacy evidence is preserved in its original private bucket and in quarantine for controlled remediation; after the final RLS cutover it is unreadable because only a clean verdict grants access. No legacy evidence is automatically deleted.
