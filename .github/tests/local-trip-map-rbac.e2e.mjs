@@ -119,8 +119,8 @@ async function main() {
   const tripIds = [tripA, tripB].sort();
 
   await sql.query(
-    "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES " +
-    "($1,$2,32.0001,34.0001),($3,$4,32.0002,34.0002)",
+    "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, gps_fix_at, gps_accuracy_m) VALUES " +
+    "($1,$2,32.0001,34.0001,clock_timestamp(),10),($3,$4,32.0002,34.0002,clock_timestamp(),10)",
     [tripA, driverIds[driverAUser], tripB, driverIds[driverBUser]]
   );
 
@@ -168,14 +168,14 @@ async function main() {
 
   await asAuthenticated(driverAUser, "assigned_driver_a_gps_insert", async () => {
     await sql.query(
-      "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES ($1,$2,32.0003,34.0003)",
+      "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, gps_fix_at, gps_accuracy_m) VALUES ($1,$2,32.0003,34.0003,clock_timestamp(),10)",
       [tripA, driverIds[driverAUser]]
     );
     await sql.query("SAVEPOINT deny_unassigned_gps");
     let denied = false;
     try {
       await sql.query(
-        "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES ($1,$2,32.0004,34.0004)",
+        "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, gps_fix_at, gps_accuracy_m) VALUES ($1,$2,32.0004,34.0004,clock_timestamp(),10)",
         [tripB, driverIds[driverBUser]]
       );
     } catch (error) {
