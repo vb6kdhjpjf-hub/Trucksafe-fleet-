@@ -74,7 +74,7 @@ class WorkerPipelineTests(unittest.TestCase):
         order = []
         download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
         scan.side_effect = lambda *_: (order.append("scan") or "infected")
-        finish.side_effect = lambda *a, **k: order.append("finish")
+        finish.side_effect = lambda *a, **k: (order.append("finish") or "infected")
         delete.side_effect = lambda *a: order.append("delete")
         self.job["expected_size"] = len(b"%PDF-1.7")
         self.assertEqual(process_job(self.job), "infected")
