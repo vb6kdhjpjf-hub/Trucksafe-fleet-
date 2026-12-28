@@ -256,7 +256,7 @@ test("signed document tabs open synchronously before requesting a URL for iOS Sa
  const body=docs.slice(start,end);
  assert.ok(start>=0&&end>start);
  assert.ok(body.indexOf('window.open("about:blank","_blank")')<body.indexOf("createSignedUrl"));
- assert.match(body,/tab\.location\.replace\(data\.signedUrl\)/);
+ assert.match(body,/tab\.location\.replace\(signedUrl\)/);
 });
 
 test("vehicle and special-equipment document types match their entity constraints",()=>{
