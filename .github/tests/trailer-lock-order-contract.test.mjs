@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const migration = readFileSync(
+  new URL("../../supabase/migrations/20261228123000_serialize_trailer_writes_with_vehicle_lifecycle.sql", import.meta.url),
+  "utf8"
+);
+const page = readFileSync(new URL("../../app/trailers/page.js", import.meta.url), "utf8");
+
+test("trailer save RPC locks all affected vehicles in stable order before locking the trailer", () => {
+  const parentLoop = migration.indexOf("for v_vehicle_id in");
+  const parentLock = migration.indexOf("for update;", parentLoop);
+  const childLock = migration.indexOf("where t.id=p_trailer_id and t.fleet_id=p_fleet_id\n  for update", parentLock);
+  assert.ok(parentLoop >= 0 && parentLock > parentLoop && childLock > parentLock);
+  assert.match(migration, /order by x\.vehicle_id/);
+  assert.match(migration, /v_current\.assigned_vehicle_id is distinct from v_old_vehicle_id/);
+});
+
+test("trailer writes require authenticated fleet management and cannot set in-use state manually", () => {
+  assert.match(migration, /private\.has_fleet_role\([\s\S]*owner','fleet_manager/);
+  assert.match(migration, /revoke all on function public\.save_trailer\(uuid,uuid,jsonb\) from public,anon/);
+  assert.match(migration, /grant execute on function public\.save_trailer\(uuid,uuid,jsonb\) to authenticated/);
+  assert.match(migration, /revoke insert,update on public\.trailers from authenticated/);
+  assert.match(migration, /Trailer in-use status is managed by trip lifecycle/);
+  assert.match(migration, /An in-use trailer cannot have its assignment, status, or physical\/compliance profile changed/);
+});
+
+test("trailer UI uses the serialized RPC and no longer writes directly to the table", () => {
+  assert.match(page, /supabase\.rpc\("save_trailer"/);
+  assert.doesNotMatch(page, /supabase\.from\("trailers"\)\.insert\(/);
+  assert.doesNotMatch(page, /supabase\.from\("trailers"\)\.update\(/);
+  assert.match(page, /updated_at,registration_number/);
+  assert.match(page, /בשימוש — מנוהל אוטומטית/);
+});
