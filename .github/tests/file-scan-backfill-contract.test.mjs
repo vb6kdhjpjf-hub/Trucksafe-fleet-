@@ -26,6 +26,15 @@ test("legacy jobs cannot be claimed until the quarantine copy is complete", () =
   assert.match(backfill, /mark_file_scan_uploaded/);
 });
 
+test("normal upload expiry cannot strand an interrupted legacy backfill", () => {
+  const leaseMigration = fs.readFileSync(
+    "supabase/migrations/20261228121500_preserve_interrupted_legacy_pending_jobs.sql",
+    "utf8"
+  );
+  assert.match(leaseMigration, /j\.source_type = 'upload'/);
+  assert.match(leaseMigration, /j\.state = 'pending_upload'/);
+});
+
 test("legacy backfill never deletes or mutates the original final object", () => {
   assert.doesNotMatch(backfill, /delete_object/);
   assert.doesNotMatch(backfill, /storage\.remove/);
