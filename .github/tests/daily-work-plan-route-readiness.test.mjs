@@ -9,7 +9,7 @@ test("daily-plan trip start fails closed without a recent referenced weighing re
   assert.match(migration, /measurement_at > now\(\) \+ interval '5 minutes'/);
   assert.match(migration, /measurement_at < now\(\) - interval '24 hours'/);
   assert.match(migration, /measurement_source not in \('weighbridge_ticket','certified_onboard_scale'\)/);
-  assert.match(migration, /nullif\(btrim\(v_plan\.measurement_reference\),' '\) is null/);
+  assert.match(migration, /nullif\(btrim\(v_plan\.measurement_reference\),''\) is null/);
 });
 
 test("daily-plan trip start rechecks gross and axle load against registered limits", () => {
