@@ -108,7 +108,7 @@ async function resolveUploadTarget(db, membership, user, body) {
     if (error) return { error: "לא ניתן לאמת את ניסיון הדיווח.", status: 503 };
     // Incident creation uploads the photo before inserting the incident row; if a row already exists, enforce ownership and path binding.
     const path = fleetId + "/incidents/" + targetId + "." + extensionForMime(mime);
-    if (existing.created_by !== user.id || existing.photo_path !== path) {
+    if (existing && (existing.created_by !== user.id || existing.photo_path !== path)) {
       return { error: "מזהה הדיווח כבר משויך לרשומה אחרת.", status: 409 };
     }
     return { bucket: "incident-photos", path, size, mime };
