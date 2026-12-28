@@ -243,3 +243,28 @@ A fresh read-only inventory of the hosted Test schema confirms:
 Do not infer invoice, credit-note, receivable, paid or settled status from work-order confirmation, shipment completion, delivery-note proof or accepted quantities. The accounting lifecycle is not represented by the inspected Test schema. Before Phase A can claim realized revenue, TruckSafe needs a separately designed billable-event and invoice/credit-note/settlement model (or a verified external accounting integration), with immutable references, idempotency, reversal rules, tax/currency handling, authorization and reconciliation. Until then, the product can report operational fulfillment and priced order commitments separately, but must not label either as invoiced revenue or profit.
 
 This follow-up is based on CI job results and read-only Test schema/function/trigger inventory. No Test business rows were modified. No application code, Production system, merge or deployment was changed or authorized.
+## Follow-up: CI run 1705 and fulfillment integrity controls — 28 December 2026
+
+### Latest CI rerun
+
+After the audit documentation commit (25553acf2a2ea81c174e865bf58db474f5e083e3), GitHub Actions run #1705 (52279092556) completed successfully:
+
+- unit-and-safety-tests: success; locked dependency installation, production dependency audit, complete CI test suite, isolated scanner protocol test and Next.js build all passed.
+- clamav-live-integration: success; container initialization, FreshClam reload, authenticated scanner API startup and actual clean/EICAR verdict checks through the worker all passed.
+- This remains CI-container evidence only. A privately hosted Preview/Production worker is still not provisioned; the feature flag must remain OFF and the final Storage RLS cutover must remain unapplied until hosting, legacy backfill and reconciliation gates are complete.
+
+### Additional Test schema integrity checks
+
+Read-only inspection of constraints and indexes confirms:
+
+- Active work-order allocations are uniquely constrained per fleet, work-order line and shipment line. Separate indexes support active allocation sums by order line and shipment line.
+- Allocation foreign keys bind the work-order line and shipment line to the same fleet and shipment identifiers; shipment line deletion is restricted while an allocation exists.
+- The allocation RPC locks the work order, order line, shipment and shipment line before checking both order-side and shipment-side quantity ceilings. Release uses the work-order-first lock sequence and only permits release before shipment execution starts.
+- Stop outcomes are constrained so accepted quantity cannot exceed delivered quantity and accepted plus returned cannot exceed delivered; delivered plus damaged plus rejected cannot exceed planned quantity. Accepted quantity remains nullable for legacy/unknown rows.
+- Stop-line identity is unique per stop and shipment line, while the allocation identity is at shipment-line level. This confirms the missing bridge is not a missing uniqueness constraint: it is the absent explicit distribution of each work-order allocation across the shipment's stop-line outcomes.
+- Stop-result events have a unique (shipment_id, event_key) key and a same-fleet/same-shipment/same-stop foreign-key relationship. The replay function verifies actor, stop, exact JSON results and normalized exception reason before returning a replay.
+- The reviewed allocation and stop-result RPCs are executable by authenticated users but perform explicit fleet-role/assigned-driver checks inside SECURITY DEFINER functions with an empty search_path. The existence of EXECUTE permission is not itself a fleet authorization bypass; negative authorization tests remain required.
+
+### Remaining engineering boundary
+
+Do not add a guessed join from allocation rows to stop-line rows. A future stop-level allocation operation must define how quantities are assigned when multiple work orders share one shipment line, when one shipment line is split across several stops, and when partial/returned/damaged/rejected outcomes occur. It must lock the parent shipment and relevant allocation/stop rows in one documented order, enforce both sides' remaining quantity ceilings, and write immutable audit events. It must also define whether allocation changes are frozen once route execution starts and how later reversals affect billable quantity. No schema change was made during this follow-up.
