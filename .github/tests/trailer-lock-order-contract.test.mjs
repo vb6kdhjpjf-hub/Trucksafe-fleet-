@@ -7,6 +7,10 @@ const migration = readFileSync(
   "utf8"
 );
 const page = readFileSync(new URL("../../app/trailers/page.js", import.meta.url), "utf8");
+const assignmentTriggerMigration = readFileSync(
+  new URL("../../supabase/migrations/20261228125500_limit_trailer_count_sync_to_assignment_changes.sql", import.meta.url),
+  "utf8"
+);
 const wrapperMigration = readFileSync(
   new URL("../../supabase/migrations/20261228124500_hide_trailer_write_implementation.sql", import.meta.url),
   "utf8"
@@ -42,4 +46,9 @@ test("public trailer RPC is invoker-only and delegates to the private guarded im
   assert.match(wrapperMigration, /alter function public\.save_trailer\(uuid,uuid,jsonb\) set schema private/);
   assert.match(wrapperMigration, /create or replace function public\.save_trailer\([\s\S]*?security invoker[\s\S]*?select private\.save_trailer/);
   assert.match(wrapperMigration, /grant usage on schema private to authenticated/);
+});
+
+test("trailer count trigger only updates parent locks when the assignment changes", () => {
+  assert.match(assignmentTriggerMigration, /after insert or delete or update of fleet_id,assigned_vehicle_id/i);
+  assert.doesNotMatch(assignmentTriggerMigration, /after insert or delete or update on/i);
 });
