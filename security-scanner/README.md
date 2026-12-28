@@ -40,7 +40,7 @@ The backfill command is intentionally not part of the always-on worker. After th
 
     docker compose --profile maintenance run --rm backfill
 
-It lists only objects whose first path segment maps to an existing fleet, resolves a valid uploader or fleet owner, verifies size and file signature, and queues a byte-for-byte copy into the private quarantine bucket. It does not alter or delete the original object. Interrupted copies are retried idempotently; existing active legacy scan jobs remain in the listing until they reach a terminal verdict. The normal worker then scans the copy; a clean verdict is recorded only after the final object hash is confirmed. Orphaned objects from deleted fleets/users are skipped and remain untouched.
+It lists only objects whose first path segment maps to an existing fleet, resolves a valid uploader or fleet owner, verifies size and file signature, and queues a byte-for-byte copy into the private quarantine bucket. It does not alter or delete the original object. Legacy jobs remain in `pending_upload` while the quarantine copy is being transferred, so the worker cannot claim a half-copied object. The backfill marks a job `uploaded` only after the copy is present and hash-verified. Interrupted copies are retried idempotently; existing active legacy scan jobs remain in the listing until they reach a terminal verdict. The normal worker then scans the copy; a clean verdict is recorded only after the final object hash is confirmed. Orphaned objects from deleted fleets/users are skipped and remain untouched.
 
 Do not run this against Production without separate explicit authorization.
 
