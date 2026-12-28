@@ -8,6 +8,7 @@ const migration = fs.readFileSync(
 );
 const api = fs.readFileSync("lib/enterprise-import-jobs-api.mjs", "utf8");
 const route = fs.readFileSync("app/api/enterprise-import/jobs/route.js", "utf8");
+const readRoute = fs.readFileSync("app/api/enterprise-import/jobs/[jobId]/route.js", "utf8");
 
 test("enterprise import job identity is tenant-scoped and retry-safe", () => {
   assert.match(migration, /add column idempotency_key text/);
@@ -46,4 +47,8 @@ test("API uses verified Auth, owner membership, a bounded JSON body and a caller
   assert.match(route, /handleCreateEnterpriseImportJob/);
   assert.match(route, /headers: result\.headers/);
   assert.match(api, /Cache-Control/);
+  assert.match(readRoute, /export async function GET/);
+  assert.match(readRoute, /handleGetEnterpriseImportJob/);
+  assert.match(readRoute, /headers: result\\.headers/);
+  assert.doesNotMatch(readRoute, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 });
