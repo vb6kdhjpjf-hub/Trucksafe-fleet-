@@ -61,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: trucksafe-product-branch-tests-${{ github.ref }}
+  group: trucksafe-product-branch-tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
