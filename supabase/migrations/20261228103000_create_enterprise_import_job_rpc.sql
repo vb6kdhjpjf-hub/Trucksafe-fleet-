@@ -35,6 +35,7 @@ as $function$
 declare
   v_actor uuid := auth.uid();
   v_job_id uuid;
+  v_idempotency_key text;
   v_existing public.enterprise_import_jobs%rowtype;
   v_existing_keys text[];
   v_requested_keys text[];
@@ -59,6 +60,8 @@ begin
     '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
     raise exception 'A valid idempotency UUID is required' using errcode='22023';
   end if;
+  v_idempotency_key := pg_catalog.lower(p_idempotency_key);
+
   if p_dataset_keys is null or cardinality(p_dataset_keys) not between 1 and 12
      or exists(select 1 from unnest(p_dataset_keys) as requested(dataset_key) where dataset_key is null) then
     raise exception 'Select between one and twelve supported datasets' using errcode='22023';
@@ -90,7 +93,7 @@ begin
     fleet_id,created_by,source_type,source_label,state,revision,idempotency_key
   ) values (
     p_fleet_id,v_actor,'file_bundle',nullif(btrim(coalesce(p_source_label,'')),''),
-    'draft',1,p_idempotency_key
+    'draft',1,v_idempotency_key
   )
   on conflict (fleet_id,idempotency_key) where idempotency_key is not null
   do nothing
@@ -99,7 +102,7 @@ begin
   if v_job_id is null then
     select j.* into v_existing
     from public.enterprise_import_jobs j
-    where j.fleet_id=p_fleet_id and j.idempotency_key=p_idempotency_key
+    where j.fleet_id=p_fleet_id and j.idempotency_key=v_idempotency_key
     for update;
     if not found then
       raise exception 'Import job idempotency conflict could not be resolved' using errcode='40001';
@@ -136,7 +139,7 @@ begin
   ) values (
     p_fleet_id,v_job_id,v_actor,'user','job_created',1,
     jsonb_build_object('source_type','file_bundle','dataset_keys',to_jsonb(v_requested_keys)),
-    p_idempotency_key
+    v_idempotency_key
   );
 
   return jsonb_build_object(
