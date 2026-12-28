@@ -209,7 +209,7 @@ test("audit records the Test-schema open-shipment trigger conflict with daily ta
     "create or replace function public.start_daily_work_plan_trip",
     "revoke all on function public.start_daily_work_plan_trip"
   );
-  assert.match(start, /update public\\.tasks t set status='in_progress'/i);
+  assert.match(start, /update public\.tasks t set status='in_progress'/i);
   assert.match(lockAudit, /zz_tasks_reject_open_shipment_vehicle/i);
   assert.match(lockAudit, /same active daily plan/i);
   assert.match(lockAudit, /no exemption for the task's own shipment/i);
