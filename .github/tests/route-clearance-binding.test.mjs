@@ -43,13 +43,17 @@ test("canonical binding digest preserves array order", () => {
 test("canonical binding digest rejects non-JSON and non-finite values", () => {
   assert.throws(() => digestRouteBinding({ amount: Number.NaN }), /finite/);
   assert.throws(() => digestRouteBinding(new Date()), /plain JSON/);
+  assert.throws(() => digestRouteBinding(new Array(1)), /holes/);
+  const arrayWithExtraProperty = ["safe"];
+  arrayWithExtraProperty.extra = "not part of JSON";
+  assert.throws(() => digestRouteBinding(arrayWithExtraProperty), /extra properties/);
 });
 
 test("accepts a fresh approved assessment bound to the exact daily plan and load revision", () => {
   assert.deepEqual(validateRouteClearanceForTrip({ assessment: approved, expected, now }), { valid: true });
 });
 
-test("rejects cross-fleet, cross-task, driver, vehicle and daily-plan reuse", () => {
+test("rejects cross-fleet, driver, vehicle and daily-plan reuse", () => {
   for (const key of ["fleet_id", "actor_id", "driver_id", "vehicle_id", "plan_id"]) {
     const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: "66666666-6666-4666-8666-666666666666" }, now });
     assert.equal(result.valid, false, key);
@@ -146,7 +150,7 @@ test("rejects a standalone assessment carrying a plan revision or a plan assessm
   const standaloneExpected = { ...expected, task_id: "22222222-2222-4222-8222-222222222222", plan_id: null, load_revision: null };
   assert.equal(
     validateRouteClearanceForTrip({
-      assessment: { ...approved, plan_id: null, load_revision: 4 },
+      assessment: { ...approved, task_id: "22222222-2222-4222-8222-222222222222", plan_id: null, load_revision: 4 },
       expected: standaloneExpected,
       now
     }).reason,
