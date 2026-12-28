@@ -3,7 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261228040500_relist_pending_legacy_scan_jobs.sql",
+  "supabase/migrations/20261228041542_relist_pending_legacy_scan_jobs.sql",
   "utf8"
 );
 const backfill = fs.readFileSync("security-scanner/backfill.py", "utf8");
