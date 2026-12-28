@@ -244,3 +244,16 @@ The next engineering gate is a browser lifecycle harness backed by a fully dispo
 - Any schema/RPC change requires rollback-only SQL coverage for missing, stale, future-dated, inaccurate, malformed and retry-conflicting GPS evidence, plus end-to-end client tests. No hosted database was changed during this audit.
 - A separate live-trip GPS path in `app/tasks/page.js` rejects stale fixes and reported accuracy above 500 m on the client, but its `trip_locations` insert persists latitude/longitude/speed/heading only; it omits both `position.timestamp` and `position.coords.accuracy`. The UI displays the accuracy to the driver, but the stored point cannot be independently checked for fix freshness or accuracy later. Server-side validation is also required because client checks can be bypassed.
 - The same page directly inserts task records and directly updates task status; the database triggers/RPCs remain the security boundary. Client-side cancellation and driver-deactivation prechecks are advisory only and must not be treated as concurrency guarantees.
+
+
+## Candidate status correction — 28 December 2026
+
+The earlier 6 December GPS audit above is historical and is superseded by candidate migration `20261207091907_persist_delivery_gps_fix_metadata.sql` and its evidence-aware RPC implementation. The current candidate RPC persists device-reported fix time and horizontal accuracy, server receipt time, and a neutral `reported_unverified` status/reason in both the proof row and immutable delivery-document snapshot. It also validates metadata ranges and includes them in idempotency checks. This does **not** independently verify location, prove physical presence, or establish that the migration has been applied to a hosted database. Keep GPS evidence explicitly unverified.
+
+The remaining release blockers include:
+- Enterprise import is still a CSV-only, read-only preview for drivers and vehicles; no durable staging, server-side commit, customer/location migration, XLSX, reconciliation, or recovery workflow exists.
+- Fuel ledger currently supports entry and read/reporting only. Receipt handling, controlled correction workflow, supplier reconciliation/discount programs, and trip/customer cost allocation remain open.
+- Malware scanning has passing isolated live-ClamAV CI, but the Test legacy evidence backfill and final clean-only Storage RLS cutover have not run. The feature flag remains OFF; the 24 orphaned legacy objects remain untouched.
+- Authoritative, licensed, current Israeli truck restriction data and independent route-safety validation remain mandatory blockers. Never present candidate route checks as a guarantee of safe passage.
+
+PR #89 remains open/draft and candidate-only. No Production change, merge to main, paid worker provisioning, or Production deployment is authorized.
