@@ -83,6 +83,8 @@ with check (
       and d.status = 'active'
       and private.is_fleet_member(t.fleet_id)
   )
+  and trip_locations.latitude between 29 and 34
+  and trip_locations.longitude between 34 and 36
   and trip_locations.gps_fix_at is not null
   and trip_locations.gps_accuracy_m > 0
   and trip_locations.gps_accuracy_m <= 500
@@ -94,5 +96,3 @@ with check (
 -- Server receipt time and evidence classification are set by the trigger.
 grant insert (gps_fix_at, gps_accuracy_m)
   on public.trip_locations to authenticated;
-revoke insert (recorded_at)
-  on public.trip_locations from authenticated;
