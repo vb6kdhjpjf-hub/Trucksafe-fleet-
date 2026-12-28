@@ -16,6 +16,7 @@ on:
       - feature/vehicle-operating-cost-model-2026-12
       - feature/unassigned-operational-mileage-2026-12
       - feature/maintenance-cost-reserve-model-2026-12
+      - fix/trip-gps-evidence-audit-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12

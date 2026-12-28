@@ -119,8 +119,8 @@ async function main() {
   const tripIds = [tripA, tripB].sort();
 
   await sql.query(
-    "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES " +
-    "($1,$2,32.0001,34.0001),($3,$4,32.0002,34.0002)",
+    "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, gps_fix_at, gps_accuracy_m) VALUES " +
+    "($1,$2,32.0001,34.0001,clock_timestamp(),10),($3,$4,32.0002,34.0002,clock_timestamp(),10)",
     [tripA, driverIds[driverAUser], tripB, driverIds[driverBUser]]
   );
 
@@ -167,24 +167,53 @@ async function main() {
   }
 
   await asAuthenticated(driverAUser, "assigned_driver_a_gps_insert", async () => {
-    await sql.query(
-      "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES ($1,$2,32.0003,34.0003)",
+    const validPoint = await sql.query(
+      "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, recorded_at, gps_fix_at, gps_accuracy_m) " +
+      "VALUES ($1,$2,32.0003,34.0003,'2000-01-01T00:00:00Z',clock_timestamp(),10) " +
+      "RETURNING recorded_at,gps_received_at,gps_evidence_status",
       [tripA, driverIds[driverAUser]]
     );
-    await sql.query("SAVEPOINT deny_unassigned_gps");
-    let denied = false;
-    try {
-      await sql.query(
-        "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude) VALUES ($1,$2,32.0004,34.0004)",
-        [tripB, driverIds[driverBUser]]
-      );
-    } catch (error) {
-      denied = error.code === "42501";
-      await sql.query("ROLLBACK TO SAVEPOINT deny_unassigned_gps");
+    assert.equal(validPoint.rows[0].gps_evidence_status, "reported_unverified");
+    assert.ok(Math.abs(Date.now() - Date.parse(validPoint.rows[0].recorded_at)) < 5000,
+      "The database must replace a client-supplied recorded_at with server time.");
+    assert.equal(
+      Date.parse(validPoint.rows[0].recorded_at),
+      Date.parse(validPoint.rows[0].gps_received_at),
+      "Server receipt and recorded timestamps must be identical."
+    );
+
+    async function expectGpsInsertDenied(label, tripId, driverId, latitude, longitude, fixAt, accuracy) {
+      const savepoint = "deny_gps_" + label;
+      await sql.query("SAVEPOINT " + savepoint);
+      let denied = false;
+      try {
+        await sql.query(
+          "INSERT INTO public.trip_locations (trip_id, driver_id, latitude, longitude, gps_fix_at, gps_accuracy_m) " +
+          "VALUES ($1,$2,$3,$4,$5,$6)",
+          [tripId, driverId, latitude, longitude, fixAt, accuracy]
+        );
+      } catch (error) {
+        denied = error.code === "42501" || error.code === "23514";
+        await sql.query("ROLLBACK TO SAVEPOINT " + savepoint);
+      }
+      await sql.query("RELEASE SAVEPOINT " + savepoint);
+      assert.equal(denied, true, "The database must reject " + label + " GPS evidence.");
     }
-    assert.equal(denied, true, "A driver must not insert a GPS point for another driver's trip.");
+
+    await expectGpsInsertDenied("stale_fix", tripA, driverIds[driverAUser], 32.0004, 34.0004,
+      new Date(Date.now() - 61_000).toISOString(), 10);
+    await expectGpsInsertDenied("future_fix", tripA, driverIds[driverAUser], 32.0004, 34.0004,
+      new Date(Date.now() + 31_000).toISOString(), 10);
+    await expectGpsInsertDenied("poor_accuracy", tripA, driverIds[driverAUser], 32.0004, 34.0004,
+      new Date().toISOString(), 501);
+    await expectGpsInsertDenied("outside_israel", tripA, driverIds[driverAUser], 40, 34.0004,
+      new Date().toISOString(), 10);
+    await expectGpsInsertDenied("missing_metadata", tripA, driverIds[driverAUser], 32.0004, 34.0004,
+      null, null);
+    await expectGpsInsertDenied("cross_driver", tripB, driverIds[driverBUser], 32.0004, 34.0004,
+      new Date().toISOString(), 10);
   });
-  process.stdout.write("PASS: assigned driver can append own GPS point; cross-driver GPS insert is denied.\n");
+  process.stdout.write("PASS: server-stamped GPS evidence, freshness/accuracy/Israel bounds and assigned-driver RLS denial.\n");
 
   // Removing the fleet membership must immediately revoke the driver's
   // previously assigned trip and GPS visibility, even if the driver row remains.
