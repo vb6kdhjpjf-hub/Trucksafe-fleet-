@@ -154,7 +154,6 @@ begin
 
  return jsonb_build_object('shipment_id',p_shipment_id,'stop_id',p_stop_id,'stop_status',v_next_status);
 end;
-$function$
-
+$function$;
 
 commit;
