@@ -75,7 +75,7 @@ class ScannerProtocolTests(unittest.TestCase):
     @patch("app.socket.create_connection")
     def test_unparseable_signature_timestamp_fails_closed(self, connect):
         sock = connect.return_value.__enter__.return_value
-        sock.recv.side_effect = [b"ClamAV 1.4.3/27902/not-a-date\\0"]
+        sock.recv.side_effect = [b"ClamAV 1.4.3/27902/not-a-date\0"]
         with self.assertRaises(ScanError) as ctx:
             clamav_version()
         self.assertEqual(str(ctx.exception), "signature_version_unavailable")
