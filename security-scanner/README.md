@@ -27,6 +27,7 @@ Never commit the .env file or any secret values.
 - Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, and storage failures do not produce a clean verdict.
 - The worker uses a bounded lease and retryable error state; the database expires jobs after five failed attempts.
 - The worker records clean/infected before best-effort quarantine cleanup, so a cleanup timeout cannot turn a completed scan into a stuck job.
+- Infected legacy evidence is preserved in its original private bucket and in quarantine for controlled remediation; after the final RLS cutover it is unreadable because only a clean verdict grants access. No legacy evidence is automatically deleted.
 - The final bucket object is not created for infected content.
 - Quarantine remains private and has no authenticated Storage policies.
 - Logs contain job IDs and bounded error codes, not file contents, filenames, or auth tokens.
@@ -37,7 +38,7 @@ The backfill command is intentionally not part of the always-on worker. After th
 
     docker compose --profile maintenance run --rm backfill
 
-It lists only objects whose first path segment maps to an existing fleet, resolves a valid uploader or fleet owner, verifies size and file signature, and queues a byte-for-byte copy into the private quarantine bucket. It does not alter or delete the original object. The normal worker then scans the copy; a clean verdict is recorded only after the final object hash is confirmed. Orphaned objects from deleted fleets/users are skipped and remain untouched.
+It lists only objects whose first path segment maps to an existing fleet, resolves a valid uploader or fleet owner, verifies size and file signature, and queues a byte-for-byte copy into the private quarantine bucket. It does not alter or delete the original object. Interrupted copies are retried idempotently; existing active legacy scan jobs remain in the listing until they reach a terminal verdict. The normal worker then scans the copy; a clean verdict is recorded only after the final object hash is confirmed. Orphaned objects from deleted fleets/users are skipped and remain untouched.
 
 Do not run this against Production without separate explicit authorization.
 
