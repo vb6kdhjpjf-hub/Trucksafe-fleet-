@@ -658,8 +658,8 @@ export default function Home() {
           throw new Error("לא ניתן לאמת אם הרישיון נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
         }
         if(stored?.registration_document_path!==path){
-          await supabase.storage.from("vehicle-registrations").remove([path]);
-          if(FILE_SCAN_ENABLED)clearFileUploadRequestId(requestStorageKey);
+          const {error:cleanupError}=await supabase.storage.from("vehicle-registrations").remove([path]);
+          if(FILE_SCAN_ENABLED&&!cleanupError)clearFileUploadRequestId(requestStorageKey);
           throw updateError||new Error("לא ניתן לעדכן את פרטי הרכב");
         }
       }
