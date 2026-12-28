@@ -33,6 +33,8 @@ test("normal upload expiry cannot strand an interrupted legacy backfill", () => 
   );
   assert.match(leaseMigration, /j\.source_type = 'upload'/);
   assert.match(leaseMigration, /j\.state = 'pending_upload'/);
+  assert.match(leaseMigration, /retry_limit_exceeded/);
+  assert.match(leaseMigration, /j\.attempt_count >= 5/);
 });
 
 test("legacy backfill never deletes or mutates the original final object", () => {
