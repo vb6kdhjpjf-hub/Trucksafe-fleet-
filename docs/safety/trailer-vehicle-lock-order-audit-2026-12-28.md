@@ -28,7 +28,7 @@ The compliance-document verification trigger updates trailer expiry fields while
 
 ## Verification performed
 
-- Applied three migrations to the Supabase Test project only.
+- Applied four migrations to the Supabase Test project only: `20261228123000`, `20261228124500`, `20261228125500`, and `20261228131000`.
 - Read back the public wrapper security mode, empty search_path and execute grants: authenticated allowed, anon denied.
 - Read back trailer table grants: authenticated SELECT only.
 - Read back the trailer trigger definition: only INSERT, DELETE and UPDATE OF assignment fields.
