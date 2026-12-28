@@ -248,13 +248,14 @@ export default function ReportsPage() {
         <Stat icon={<BarChart3/>} title="מרחק GPS מצטבר משוער" value={fmt(totalKm) + " ק״מ"}/>
         <Stat icon={<Truck/>} title="זמן נסיעה מצטבר" value={Math.floor(totalMinutes/60) + " ש׳ " + Math.round(totalMinutes%60) + " ד׳"}/>
         <Stat icon={<Users/>} title="נסיעות עם GPS מספיק" value={withDistance}/>
-        <Stat icon={<BarChart3/>} title="הוצאות תחזוקה בתקופה" value={maintenanceSpend.toLocaleString("he-IL")+" ₪"}/>
+        <Stat icon={<BarChart3/>} title="הוצאות תחזוקה בפועל בתקופה" value={maintenanceSpend.toLocaleString("he-IL")+" ₪"}/>
         <Stat icon={<Truck/>} title="אירועים פתוחים" value={openIncidents.length}/>
         <Stat icon={<Users/>} title="אירועים בחומרה גבוהה" value={highIncidents.length}/>
       </section>
       <section style={panel}>
         <h3 style={{marginTop:0}}>תמונת מצב חודשית – 6 חודשים אחרונים</h3>
         <p style={{fontSize:13,color:"#718096"}}>נסיעות מתחשבות בסינון הנהג והרכב; תחזוקה ואירועים מתחשבים בסינון הרכב.</p>
+        <p style={{fontSize:12,color:"#718096"}}>הוצאות התחזוקה מבוססות על רשומות כספיות פעילות של טיפול שבוצע או תיקון ישיר בלבד. עתודות מתוכננות, היסטוריה לא מסווגת ורישומים שבוטלו אינם נכללים. זהו נתון תפעולי, לא רווח חשבונאי מלא.</p>
         <div style={{overflowX:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse",textAlign:"right",fontSize:14}}>
             <thead><tr>{["חודש","נסיעות","מרחק משוער","הוצאות תחזוקה","אירועים"].map(h=><th key={h} style={{padding:"10px 6px",borderBottom:"1px solid #edf0f5"}}>{h}</th>)}</tr></thead>
