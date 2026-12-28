@@ -14,6 +14,7 @@ test("enterprise import job identity is tenant-scoped and retry-safe", () => {
   assert.match(migration, /create unique index enterprise_import_jobs_fleet_idempotency_idx/);
   assert.match(migration, /on public\.enterprise_import_jobs\(fleet_id,idempotency_key\)/);
   assert.match(migration, /on conflict \(fleet_id,idempotency_key\)/);
+  assert.match(migration, /v_idempotency_key := pg_catalog\\.lower\\(p_idempotency_key\\)/);
   assert.match(migration, /v_existing\.created_by is distinct from v_actor/);
   assert.match(migration, /v_existing_keys is distinct from v_requested_keys/);
 });
