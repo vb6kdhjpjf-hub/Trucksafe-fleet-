@@ -103,6 +103,21 @@ test("accepts a standalone task with no daily plan when verified weighing eviden
   );
 });
 
+test("rejects omitted plan IDs instead of treating them as explicit standalone nulls", () => {
+  const standaloneExpected = { ...expected, plan_id: null, load_revision: null };
+  const standaloneAssessment = { ...approved, plan_id: null, load_revision: null };
+  const { plan_id: omittedAssessmentPlanId, ...missingAssessmentPlan } = standaloneAssessment;
+  const { plan_id: omittedExpectedPlanId, ...missingExpectedPlan } = standaloneExpected;
+  assert.equal(
+    validateRouteClearanceForTrip({ assessment: missingAssessmentPlan, expected: standaloneExpected, now }).reason,
+    "binding_mismatch:plan_id"
+  );
+  assert.equal(
+    validateRouteClearanceForTrip({ assessment: standaloneAssessment, expected: missingExpectedPlan, now }).reason,
+    "binding_mismatch:plan_id"
+  );
+});
+
 test("rejects a standalone assessment carrying a plan revision or a plan assessment without a revision", () => {
   const standaloneExpected = { ...expected, plan_id: null, load_revision: null };
   assert.equal(
