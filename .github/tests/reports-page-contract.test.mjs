@@ -8,9 +8,9 @@ test("reports authentication, workspace and source queries have bounded waits",(
  assert.match(page,/function withTimeout\(promise,ms,message\)/);
  assert.match(page,/supabase\.auth\.getSession\(\),10000/);
  assert.match(page,/resolveFleetWorkspace\(supabase, data\.session\.user\.id\),12000/);
- assert.match(page,/טעינת הנסיעות לדוחות ארכה יותר מדי/);
- assert.match(page,/טעינת הוצאות התחזוקה ארכה יותר מדי/);
- assert.match(page,/טעינת אירועי הבטיחות ארכה יותר מדי/);
+ assert.match(page,/טעינת הנסיעות לדוחות נכשלה/);
+ assert.match(page,/טעינת הוצאות התחזוקה נכשלה/);
+ assert.match(page,/טעינת אירועי הבטיחות נכשלה/);
 });
 
 test("reports use one fleet-scoped distance summary RPC instead of one GPS query per trip",()=>{
