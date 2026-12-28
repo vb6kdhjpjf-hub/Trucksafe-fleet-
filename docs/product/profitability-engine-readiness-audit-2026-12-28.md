@@ -190,3 +190,18 @@ Read-only inspection of the hosted Test project `yxxrgblpqzhnnyojbwcr` adds impo
 ### Decision
 
 The current design has a real work-order-to-shipment-line quantity allocation, so the gap is narrower than “no linkage.” The unresolved bridge is from that allocated shipment-line quantity to accepted quantities across its stop lines, especially where several work-order allocations share one shipment line or one shipment line is fulfilled at several stops. Keep revenue recognition blocked until that rule, idempotent stop-result replay, and populated Test reconciliation are implemented and tested. No Test rows were written or modified during this inspection.
+
+
+## Shipment stop retry hardening follow-up — 28 December 2026
+
+The retry gap identified above has since been addressed on the current feature branch and applied to the hosted Test project:
+
+- The Test migration `20261228072810_idempotent_shipment_stop_result_replay` updates `record_shipment_stop_result` to check for an existing event before rejecting a terminal shipment. It returns the original result only when the same authenticated actor, stop, result payload and normalized exception reason are supplied with the same event key. Reuse of a key for a different actor, stop or payload remains an error.
+- The shipment UI now persists one attempt per authenticated user, shipment and stop in session storage. Retries reuse the exact original event key, result payload and exception reason; the original quantities are restored to the visible form so the driver does not see editable values that differ from the payload being retried. The stored attempt is cleared only after the RPC reports success and only when the event key matches.
+- The helper now fails closed when browser retry storage is missing or unavailable. A contract test was added for missing storage.
+- The migration was applied to Test and the hosted function's security-definer status, empty search path, return type and existing grants were checked after application. No shipment/customer rows were intentionally changed.
+- The current evidence is migration/code-contract verification. No real shipment was submitted twice to exercise a committed-response-lost scenario, because doing so would mutate Test operational data. Do not describe this as a completed end-to-end replay acceptance test.
+
+The order-to-delivery attribution gap remains open. `work_order_line_allocations` references `shipment_line_id`, while accepted/damaged/rejected/returned outcomes are stored per `shipment_stop_line`. The schema does not yet provide a direct, quantity-bounded mapping from a work-order allocation to the stop-line quantity it fulfils. No revenue projection should be implemented until a deterministic allocation/reconciliation design is proven, including multiple work orders sharing a shipment line, multiple stops, partial deliveries, reversals and legacy unknown acceptance.
+
+The latest CI run after the retry-storage hardening is pending at the time of this documentation update. This follow-up changes no production system and authorizes no merge or deployment.
