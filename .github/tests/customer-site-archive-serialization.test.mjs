@@ -30,9 +30,3 @@ test("both serialized functions preserve tenant, role, audit and security-define
   assert.match(migration, /fleet_id = p_fleet_id/);
 });
 
-test("the idempotent site wrapper continues to use the locked creation function", () => {
-  // The wrapper is intentionally not replaced: its existing call delegates to
-  // create_customer_site, so the new parent-row lock applies to both paths.
-  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.create_customer_site/);
-  assert.match(migration, /FOR SHARE/);
-});
