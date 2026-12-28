@@ -1,18 +1,66 @@
 import os
 import unittest
+from unittest.mock import patch
 
-from app import scan_bytes
+from worker import process_job, scan_payload
 
 
-@unittest.skipUnless(os.getenv("CLAMD_HOST"), "requires the live ClamAV CI service")
+EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+
+
+@unittest.skipUnless(os.getenv("CLAMD_HOST"), "requires the live ClamAV CI service and scanner API")
 class ClamAVLiveIntegrationTests(unittest.TestCase):
-    def test_clean_payload_returns_clean(self):
-        payload = b"TruckSafe clean document integration fixture. No executable content."
-        self.assertEqual(scan_bytes(payload), "clean")
+    def test_clean_payload_returns_clean_through_authenticated_http_api(self):
+        payload = b"%PDF-1.7\nTruckSafe clean document integration fixture.\n%%EOF"
+        self.assertEqual(scan_payload(payload), "clean")
 
-    def test_eicar_signature_returns_infected(self):
-        eicar = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-        self.assertEqual(scan_bytes(eicar), "infected")
+    def test_eicar_signature_returns_infected_through_authenticated_http_api(self):
+        payload = b"%PDF-1.7\n" + EICAR + b"\n%%EOF"
+        self.assertEqual(scan_payload(payload), "infected")
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.upload_final")
+    @patch("worker.storage_download")
+    def test_worker_releases_clean_pdf_only_after_real_clamav_clean_verdict(
+        self, download, upload, finish, delete
+    ):
+        payload = b"%PDF-1.7\nTruckSafe clean worker fixture.\n%%EOF"
+        download.return_value = payload
+        job = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "quarantine_path": "fleet/job/upload",
+            "target_bucket": "fleet-compliance-documents",
+            "target_path": "fleet/vehicle/document/file.pdf",
+            "expected_size": len(payload),
+            "expected_mime": "application/pdf",
+        }
+        self.assertEqual(process_job(job), "clean")
+        upload.assert_called_once()
+        self.assertEqual(finish.call_args.args[1], "clean")
+        delete.assert_called_once()
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.upload_final")
+    @patch("worker.storage_download")
+    def test_worker_never_releases_eicar_infected_pdf(
+        self, download, upload, finish, delete
+    ):
+        payload = b"%PDF-1.7\n" + EICAR + b"\n%%EOF"
+        download.return_value = payload
+        job = {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "quarantine_path": "fleet/job/upload",
+            "target_bucket": "fleet-compliance-documents",
+            "target_path": "fleet/vehicle/document/infected.pdf",
+            "expected_size": len(payload),
+            "expected_mime": "application/pdf",
+        }
+        self.assertEqual(process_job(job), "infected")
+        upload.assert_not_called()
+        self.assertEqual(finish.call_args.args[1], "infected")
+        delete.assert_called_once()
 
 
 if __name__ == "__main__":
