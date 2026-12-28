@@ -127,7 +127,7 @@ export default function SpecialEquipmentPage(){
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
    let chartPath=existing?.lifting_chart_document_path||null;
    let manualPath=existing?.operating_manual_document_path||null;
-   const uploadEvidence=async(file,label,defaultName)=>{
+   const uploadEvidence=async(file,label,defaultName,slot)=>{
     const fileIssue=validateVehicleEvidenceFile(file);
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
