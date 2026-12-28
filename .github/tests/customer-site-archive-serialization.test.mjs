@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261228114500_serialize_customer_site_creation_and_archive.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261228105316_serialize_customer_site_creation_and_archive.sql", import.meta.url), "utf8");
 
 test("customer-site creation locks the active parent customer before inserting", () => {
   const lock = migration.indexOf("FOR SHARE;");
