@@ -217,3 +217,29 @@ A read-only information-schema inspection of the Test schema confirms the curren
 - `work_order_lines` already has pricing status/source, currency, unit price, VAT basis, approval metadata and net/VAT/gross line totals. Those fields are not enough to attribute realized delivered revenue until the exact allocation-to-stop relationship and its quantity conservation rules are enforced.
 
 No schema change was made. A future design must model the many-to-many relationship explicitly and enforce per-allocation and per-stop-line quantity ceilings, same-fleet/same-shipment consistency, allocation release/reversal semantics, and idempotent corrections under a canonical transaction lock order. It must also define whether damaged, rejected, returned and unaccepted quantities are billable, and how partial acceptance and later credit notes reverse prior recognized amounts.
+
+## Follow-up: latest CI and accounting lifecycle inventory — 28 December 2026
+
+### CI evidence for the current branch head
+
+GitHub Actions run #1704 (52278685743) for commit a6290112e7234385fbdbab5161c1abc6ec7c396a completed successfully:
+
+- unit-and-safety-tests: passed, including the complete CI test suite, dependency audit, isolated scanner protocol test and Next.js build.
+- clamav-live-integration: passed. The job initialized its containers, started the authenticated scanner API and successfully tested actual clean-file and EICAR verdicts through the worker.
+- This proves the integration path in the CI container environment. It does not provision or prove a continuously hosted private worker for Preview/Production, and does not authorize enabling the scanner feature flag or changing Storage RLS.
+
+### Order-to-cash schema inventory
+
+A fresh read-only inventory of the hosted Test schema confirms:
+
+- Work-order commercial inputs remain in work_orders and work_order_lines; fulfillment allocation is stored in work_order_line_allocations; physical delivery outcomes and event history are stored in shipment stop tables.
+- No public base table matching invoice, credit, payment, receipt, settlement, billing, ledger or tax-document lifecycle was found in this Test schema.
+- The public work-order RPC inventory contains create, confirm, cancel, price refresh/override, allocation and allocation release operations. No invoice issuance, credit-note issuance or payment-settlement RPC was found in that inventory.
+- Work-order line price snapshot triggers and a confirmation-pricing guard exist. They protect approved commercial terms, but do not create an invoice or establish a tax-document/payment state.
+- Existing allocation RPCs serialize work-order and shipment-side allocation updates by locking the work order, order line, shipment and shipment line. Allocation release follows the same documented order-before-shipment pattern. This is useful for planning allocation integrity, but it does not solve stop-level accepted-quantity attribution or create an accounting lifecycle.
+
+### Implementation consequence
+
+Do not infer invoice, credit-note, receivable, paid or settled status from work-order confirmation, shipment completion, delivery-note proof or accepted quantities. The accounting lifecycle is not represented by the inspected Test schema. Before Phase A can claim realized revenue, TruckSafe needs a separately designed billable-event and invoice/credit-note/settlement model (or a verified external accounting integration), with immutable references, idempotency, reversal rules, tax/currency handling, authorization and reconciliation. Until then, the product can report operational fulfillment and priced order commitments separately, but must not label either as invoiced revenue or profit.
+
+This follow-up is based on CI job results and read-only Test schema/function/trigger inventory. No Test business rows were modified. No application code, Production system, merge or deployment was changed or authorized.
