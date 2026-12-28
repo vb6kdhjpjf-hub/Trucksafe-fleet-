@@ -109,6 +109,21 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v7
+      - name: Reload ClamAV after initial FreshClam update
+        env:
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: "3310"
+        run: |
+          container_id="$(docker ps --filter 'ancestor=clamav/clamav:stable' --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          docker exec "$container_id" clamdscan --reload
+          for attempt in $(seq 1 30); do
+            if PYTHONPATH=security-scanner python -c "from app import ensure_fresh_database; ensure_fresh_database()" >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          PYTHONPATH=security-scanner python -c "from app import clamav_version; print(clamav_version()[0]); from app import ensure_fresh_database; ensure_fresh_database()"
       - name: Start authenticated scanner API
         env:
           CLAMD_HOST: 127.0.0.1
