@@ -271,3 +271,9 @@ Read-only advisor review of Test returned two categories:
 The `trip_locations` table has RLS enabled and two narrow policies in Test: insert only for the active trip's assigned authenticated driver, and select only for authorized fleet roles or the active assigned driver. Its `recorded_at` defaults to database `now()`; client tracking currently does not persist device-reported fix timestamp or accuracy in separate columns. No database changes were made during this audit.
 
 Follow-up grant inspection on the same Test project completed this review: all three public RLS/no-policy tables (`enterprise_import_staging`, `shipment_customer_request_bindings`, `work_order_request_bindings`) have table privileges only for `postgres` and `service_role`; neither `anon` nor `authenticated` has direct table grants. Across public SECURITY DEFINER functions, Test reports 0 executable by `anon` and 43 executable by `authenticated`; the latter all passed the baseline auth-UID, fleet-guard-reference, and empty-search-path checks described above. Keep per-function negative authorization tests as a release requirement.
+
+## Supabase Test performance/health advisor — 28 December 2026
+
+- Health advisor returned no findings at the time of review.
+- Performance advisor returned 50 informational `unindexed_foreign_keys` findings. These are not automatically all defects: some actor/audit FK indexes may have low value, and overlapping composite indexes must be checked before adding more. Prioritize query-heavy fleet paths (trip-cost allocation, shipment/customer links, daily route stops, fuel entries, maintenance) and validate each candidate against existing indexes and `EXPLAIN (ANALYZE, BUFFERS)` on representative Test data before a migration. Do not blindly create all 50 indexes or run a broad DDL change on Production.
+- This was a read-only advisor review; no schema writes were made. Treat performance indexing and load testing as open pre-pilot work.
