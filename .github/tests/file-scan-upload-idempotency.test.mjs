@@ -5,7 +5,7 @@ import {
   getOrCreateFileUploadRequestId
 } from "../../lib/file-scan-upload.mjs";
 
-test("file scan request IDs remain stable for the same file after a timeout/retry", () => {
+test("file scan request IDs remain stable for the same file after a timeout/retry", async () => {
   const originalWindow = globalThis.window;
   const values = new Map();
   globalThis.window = {
