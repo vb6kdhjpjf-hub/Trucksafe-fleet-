@@ -15,6 +15,7 @@ test("server generates target paths and does not accept arbitrary bucket paths o
   assert.match(route, /resolveUploadTarget/);
   assert.match(route, /body\.requestId/);
   assert.match(route, /create_file_scan_job/);
+  assert.match(route, /error\?\.code === "54000" \? 429/);
   const createBlock = route.split('if (body.action === "create")')[1]?.split('if (body.action === "complete" || body.action === "status")')[0] || "";
   assert.doesNotMatch(createBlock, /body\.targetPath/);
 });
@@ -23,6 +24,14 @@ test("quarantine upload completion verifies object size and MIME before marking 
   assert.match(route, /metadata\?\.size/);
   assert.match(route, /metadata\?\.mimetype/);
   assert.match(route, /mark_file_scan_uploaded/);
+});
+
+test("incident photo upload preserves pre-insert flow and binds existing incidents to their creator", () => {
+  assert.match(route, /if \(existing && \(existing\.created_by !== user\.id \|\| existing\.photo_path !== path\)\)/);
+  const incidentCreate = fs.readFileSync("app/incidents/page.js", "utf8");
+  const uploadAt = incidentCreate.indexOf('targetType:"incident_photo"');
+  const insertAt = incidentCreate.indexOf('supabase.from("incidents").insert(payload)');
+  assert.ok(uploadAt >= 0 && insertAt > uploadAt, "incident photo upload intentionally precedes incident insert");
 });
 
 test("signed read route requires a clean scan and still uses user-scoped Storage authorization", () => {

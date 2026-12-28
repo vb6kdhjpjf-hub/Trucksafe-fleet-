@@ -72,7 +72,15 @@ def download_object(bucket, path):
 
 
 def delete_object(bucket, path):
-    status, _, _ = http_request("DELETE", storage_url(bucket, path), headers=api_headers())
+    # Supabase Storage removes object paths through the bucket endpoint with
+    # a prefixes array; the object path is not part of the DELETE URL.
+    body = json.dumps({"prefixes": [path]}).encode()
+    status, _, _ = http_request(
+        "DELETE",
+        f"{SUPABASE_URL}/storage/v1/object/{bucket}",
+        body=body,
+        headers=api_headers("application/json"),
+    )
     if status not in (200, 204):
         raise WorkerError("quarantine_cleanup_failed")
 
@@ -142,15 +150,23 @@ def process_job(job):
         digest = validate_payload(payload, job["expected_size"], job["expected_mime"])
         verdict = scan_payload(payload)
         if verdict == "infected":
-            finish_job(job_id, "infected", digest=digest)
-            try:
-                delete_object("truck-safe-quarantine", quarantine_path)
-            except WorkerError:
-                log.warning("infected quarantine cleanup deferred job_id=%s", job_id)
+            finished_state = finish_job(job_id, "infected", digest=digest)
+            if finished_state != "infected":
+                raise WorkerError("scan_job_state_not_confirmed")
+            # Preserve the original legacy object. The later clean-scan RLS
+            # gate makes infected evidence unreadable without destroying it.
+            # Keep the quarantine copy as well for controlled investigation.
+            if job.get("source_type") != "legacy":
+                try:
+                    delete_object("truck-safe-quarantine", quarantine_path)
+                except WorkerError:
+                    log.warning("infected quarantine cleanup deferred job_id=%s", job_id)
             log.warning("scan rejected job_id=%s", job_id)
             return "infected"
         upload_final(job["target_bucket"], job["target_path"], payload, job["expected_mime"], digest)
-        finish_job(job_id, "clean", digest=digest)
+        finished_state = finish_job(job_id, "clean", digest=digest)
+        if finished_state != "clean":
+            raise WorkerError("scan_job_state_not_confirmed")
         try:
             delete_object("truck-safe-quarantine", quarantine_path)
         except WorkerError:

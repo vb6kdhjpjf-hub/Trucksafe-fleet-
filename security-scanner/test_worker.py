@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -56,14 +57,14 @@ class WorkerPipelineTests(unittest.TestCase):
         download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
         scan.side_effect = lambda *_: (order.append("scan") or "clean")
         upload.side_effect = lambda *a: order.append("upload")
-        finish.side_effect = lambda *a, **k: order.append("finish")
+        finish.side_effect = lambda *a, **k: (order.append("finish") or "clean")
         delete.side_effect = lambda *a: order.append("delete")
         self.job["expected_size"] = len(b"%PDF-1.7")
         self.assertEqual(process_job(self.job), "clean")
         self.assertEqual(order, ["download", "scan", "upload", "finish", "delete"])
 
     @patch("worker.delete_object")
-    @patch("worker.finish_job")
+    @patch("worker.finish_job", return_value="infected")
     @patch("worker.upload_final")
     @patch("worker.scan_payload")
     @patch("worker.download_object")
@@ -73,12 +74,26 @@ class WorkerPipelineTests(unittest.TestCase):
         order = []
         download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
         scan.side_effect = lambda *_: (order.append("scan") or "infected")
-        finish.side_effect = lambda *a, **k: order.append("finish")
+        finish.side_effect = lambda *a, **k: (order.append("finish") or "infected")
         delete.side_effect = lambda *a: order.append("delete")
         self.job["expected_size"] = len(b"%PDF-1.7")
         self.assertEqual(process_job(self.job), "infected")
         upload.assert_not_called()
         self.assertEqual(order, ["download", "scan", "finish", "delete"])
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job", return_value="scanning")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload", return_value="clean")
+    @patch("worker.download_object", return_value=b"%PDF-1.7")
+    def test_unconfirmed_clean_state_keeps_quarantine_copy(
+        self, download, scan, upload, finish, delete
+    ):
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.assertEqual(process_job(self.job), "retryable_error")
+        upload.assert_called_once()
+        delete.assert_not_called()
+        self.assertEqual(finish.call_args_list[-1].args[1], "retryable_error")
 
     @patch("worker.delete_object")
     @patch("worker.finish_job")
@@ -89,6 +104,33 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(process_job(self.job), "retryable_error")
         finish.assert_called_once()
         self.assertEqual(finish.call_args.args[1], "retryable_error")
+        delete.assert_not_called()
+
+    @patch("worker.http_request", return_value=(200, {}, b"{}"))
+    def test_delete_uses_storage_bucket_remove_endpoint(self, request):
+        import worker
+        worker.SUPABASE_URL = "https://test-project.supabase.co"
+        worker.delete_object("truck-safe-quarantine", "fleet/job/upload")
+        method, url = request.call_args.args[:2]
+        self.assertEqual(method, "DELETE")
+        self.assertEqual(url, "https://test-project.supabase.co/storage/v1/object/truck-safe-quarantine")
+        body = json.loads(request.call_args.kwargs["body"].decode())
+        self.assertEqual(body, {"prefixes": ["fleet/job/upload"]})
+        self.assertEqual(request.call_args.kwargs["headers"]["Content-Type"], "application/json")
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job", return_value="infected")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload", return_value="infected")
+    @patch("worker.download_object", return_value=b"%PDF-1.7")
+    def test_infected_legacy_file_is_preserved_for_controlled_remediation(
+        self, download, scan, upload, finish, delete
+    ):
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.job["source_type"] = "legacy"
+        self.assertEqual(process_job(self.job), "infected")
+        upload.assert_not_called()
+        self.assertEqual(finish.call_args.args[1], "infected")
         delete.assert_not_called()
 
 

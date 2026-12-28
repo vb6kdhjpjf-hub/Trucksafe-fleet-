@@ -18,6 +18,8 @@ import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
 import { validateFileSignature } from "../lib/file-signature-validation.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl, getOrCreateFileUploadRequestId, clearFileUploadRequestId } from "../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 
 export default function Home() {
   const [session,setSession]=useState(null);
@@ -625,24 +627,49 @@ export default function Home() {
     }
     if(!(await validateFileSignature(file))){setMessage("תוכן הקובץ אינו תואם לסוג הקובץ שהוצהר. בחר קובץ PDF או תמונה תקין.");return;}
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
-    const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
+    const requestStorageKey=`trucksafe:vehicle-registration:${fleet.id}:${vehicle.id}`;
+    let requestId="";
+    let path="";
     setRegistrationUploadBusy(vehicle.id);
     setMessage("");
     try{
-      const {error:uploadError}=await supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false});
-      if(uploadError)throw uploadError;
+      requestId=FILE_SCAN_ENABLED
+        ?await getOrCreateFileUploadRequestId(requestStorageKey,file)
+        :crypto.randomUUID();
+      path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
+      if(FILE_SCAN_ENABLED){
+        const scan=await uploadFileToQuarantine(supabase,file,{targetType:"vehicle_registration",targetId:vehicle.id,requestId});
+        const clean=await waitForFileScan(supabase,scan.jobId);
+        path=clean.targetPath;
+      }else{
+        const {error:uploadError}=await supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false});
+        if(uploadError)throw uploadError;
+      }
       const {data,error:updateError}=await supabase.from("vehicles").update({
         registration_document_path:path,
         registration_document_uploaded_at:new Date().toISOString(),
         registration_verification_status:"pending"
       }).eq("id",vehicle.id).eq("fleet_id",fleet.id).select("id").maybeSingle();
       if(updateError||!data){
-        await supabase.storage.from("vehicle-registrations").remove([path]);
-        throw updateError||new Error("לא ניתן לעדכן את פרטי הרכב");
+        const {data:stored,error:verifyError}=await supabase.from("vehicles")
+          .select("registration_document_path")
+          .eq("id",vehicle.id).eq("fleet_id",fleet.id).maybeSingle();
+        if(verifyError){
+          throw new Error("לא ניתן לאמת אם הרישיון נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
+        }
+        if(stored?.registration_document_path!==path){
+          const {error:cleanupError}=await supabase.storage.from("vehicle-registrations").remove([path]);
+          if(FILE_SCAN_ENABLED&&!cleanupError)clearFileUploadRequestId(requestStorageKey);
+          throw updateError||new Error("לא ניתן לעדכן את פרטי הרכב");
+        }
       }
+      if(FILE_SCAN_ENABLED)clearFileUploadRequestId(requestStorageKey);
       await loadFleet(session.user);
       setMessage("הרישיון הועלה באופן פרטי ונשלח לבדיקה. הרכב עדיין אינו מאושר לניווט.");
     }catch(error){
+      if(FILE_SCAN_ENABLED&&/הקובץ נדחה בבדיקת האבטחה|לא ניתן להשלים את סריקת הקובץ/.test(error?.message||"")){
+        clearFileUploadRequestId(requestStorageKey);
+      }
       setMessage("העלאת הרישיון לא הושלמה: "+(error?.message||"שגיאה לא ידועה"));
     }finally{
       setRegistrationUploadBusy("");
@@ -665,12 +692,12 @@ export default function Home() {
       return;
     }
     try {
-      const { data, error } = await supabase.storage
-        .from("vehicle-registrations")
-        .createSignedUrl(vehicle.registration_document_path, 60);
-      if (error || !data?.signedUrl) throw error || new Error("לא נוצר קישור צפייה מאובטח");
+      const signedUrl = FILE_SCAN_ENABLED
+        ? await createCleanFileSignedUrl(supabase,"vehicle-registrations",vehicle.registration_document_path)
+        : (await supabase.storage.from("vehicle-registrations").createSignedUrl(vehicle.registration_document_path,60)).data?.signedUrl;
+      if (!signedUrl) throw new Error("לא נוצר קישור צפייה מאובטח");
       popup.opener = null;
-      popup.location.replace(data.signedUrl);
+      popup.location.replace(signedUrl);
     } catch (error) {
       popup.close();
       setMessage("לא הצלחנו לפתוח את מסמך הרישוי: " + (error?.message || "שגיאה לא ידועה"));

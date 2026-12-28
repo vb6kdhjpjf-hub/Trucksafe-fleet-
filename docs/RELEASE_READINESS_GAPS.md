@@ -244,3 +244,71 @@ The next engineering gate is a browser lifecycle harness backed by a fully dispo
 - Any schema/RPC change requires rollback-only SQL coverage for missing, stale, future-dated, inaccurate, malformed and retry-conflicting GPS evidence, plus end-to-end client tests. No hosted database was changed during this audit.
 - A separate live-trip GPS path in `app/tasks/page.js` rejects stale fixes and reported accuracy above 500 m on the client, but its `trip_locations` insert persists latitude/longitude/speed/heading only; it omits both `position.timestamp` and `position.coords.accuracy`. The UI displays the accuracy to the driver, but the stored point cannot be independently checked for fix freshness or accuracy later. Server-side validation is also required because client checks can be bypassed.
 - The same page directly inserts task records and directly updates task status; the database triggers/RPCs remain the security boundary. Client-side cancellation and driver-deactivation prechecks are advisory only and must not be treated as concurrency guarantees.
+
+
+## Candidate status correction — 28 December 2026
+
+The earlier 6 December GPS audit above is historical and is superseded by candidate migration `20261207091907_persist_delivery_gps_fix_metadata.sql` and its evidence-aware RPC implementation. The current candidate RPC persists device-reported fix time and horizontal accuracy, server receipt time, and a neutral `reported_unverified` status/reason in both the proof row and immutable delivery-document snapshot. It also validates metadata ranges and includes them in idempotency checks. This does **not** independently verify location, prove physical presence, or establish that the migration has been applied to a hosted database. Keep GPS evidence explicitly unverified.
+
+The remaining release blockers include:
+- Enterprise import is still a CSV-only, read-only preview for drivers and vehicles; no durable staging, server-side commit, customer/location migration, XLSX, reconciliation, or recovery workflow exists.
+- Fuel ledger currently supports entry and read/reporting only. Receipt handling, controlled correction workflow, supplier reconciliation/discount programs, and trip/customer cost allocation remain open.
+- Malware scanning has passing isolated live-ClamAV CI, but the Test legacy evidence backfill and final clean-only Storage RLS cutover have not run. The feature flag remains OFF; the 24 orphaned legacy objects remain untouched.
+- Authoritative, licensed, current Israeli truck restriction data and independent route-safety validation remain mandatory blockers. Never present candidate route checks as a guarantee of safe passage.
+
+PR #89 remains open/draft and candidate-only. No Production change, merge to main, paid worker provisioning, or Production deployment is authorized.
+
+- **Live-trip GPS telemetry:** the driver page currently rejects stale fixes and reported accuracy above 500 m before insert, but the `trip_locations` row stores coordinates, speed and heading only. It does not persist the device-reported fix timestamp or accuracy. Add a separately labelled unverified-evidence contract with server receipt time and database-bound validation before using stored samples for audit or customer-facing proof. Client-side checks alone are bypassable and must not be described as server verification.
+
+
+## Supabase Test security-advisor triage — 28 December 2026
+
+Read-only advisor review of Test returned two categories:
+
+- Six `rls_enabled_no_policy` informational findings. The private idempotency/scan tables intentionally have no client policies. `public.enterprise_import_staging` also intentionally has no authenticated policy or client grants; the Test grant audit showed only `postgres` and `service_role` table privileges. This is default-deny for authenticated clients, not a reason to add a broad policy. The remaining two public findings (`shipment_customer_request_bindings`, `work_order_request_bindings`) require separate owner/grant review before classifying.
+- Forty-three authenticated-callable `SECURITY DEFINER` functions were enumerated. All 43 have a fixed empty `search_path`, contain an `auth.uid()` check, and reference a fleet-membership/role guard. This is a useful baseline triage, not a proof that every function's authorization and data invariants are correct; retain a per-function review and targeted negative tests as a release gate.
+
+The `trip_locations` table has RLS enabled and two narrow policies in Test: insert only for the active trip's assigned authenticated driver, and select only for authorized fleet roles or the active assigned driver. Its `recorded_at` defaults to database `now()`; client tracking currently does not persist device-reported fix timestamp or accuracy in separate columns. No database changes were made during this audit.
+
+Follow-up grant inspection on the same Test project completed this review: all three public RLS/no-policy tables (`enterprise_import_staging`, `shipment_customer_request_bindings`, `work_order_request_bindings`) have table privileges only for `postgres` and `service_role`; neither `anon` nor `authenticated` has direct table grants. Across public SECURITY DEFINER functions, Test reports 0 executable by `anon` and 43 executable by `authenticated`; the latter all passed the baseline auth-UID, fleet-guard-reference, and empty-search-path checks described above. Keep per-function negative authorization tests as a release requirement.
+
+## Supabase Test performance/health advisor — 28 December 2026
+
+- Health advisor returned no findings at the time of review.
+- Performance advisor returned 50 informational `unindexed_foreign_keys` findings. These are not automatically all defects: some actor/audit FK indexes may have low value, and overlapping composite indexes must be checked before adding more. Prioritize query-heavy fleet paths (trip-cost allocation, shipment/customer links, daily route stops, fuel entries, maintenance) and validate each candidate against existing indexes and `EXPLAIN (ANALYZE, BUFFERS)` on representative Test data before a migration. Do not blindly create all 50 indexes or run a broad DDL change on Production.
+- This was a read-only advisor review; no schema writes were made. Treat performance indexing and load testing as open pre-pilot work.
+
+
+## Follow-up implementation audit — live-trip GPS and enterprise-import foundation (28 December 2026)
+
+A second read-only pass against the current candidate code and the Supabase Test schema clarifies two earlier gap descriptions:
+
+- **Live-trip GPS trust boundary:** the Test `trip_locations` schema currently contains only coordinates, speed, heading and database-default `recorded_at`; there are no separate device-fix timestamp or horizontal-accuracy columns. RLS is enabled with two narrow policies: the assigned authenticated active-trip driver may insert, and authorized fleet roles / the active assigned driver may select. These policies enforce who may write/read, but do not validate GPS freshness, accuracy, plausible speed/heading, coordinate bounds or device metadata. The client currently checks freshness and accuracy before inserting, which is bypassable. Treat persisted samples as unverified telemetry until a server-side contract validates and stores device-reported metadata separately from server receipt time. No migration was applied in this pass.
+- **Enterprise import foundation:** the Test database already contains a substantial, private import schema from the Test-only foundation migration: jobs, datasets, file intents, staging rows and audit events, with owner-scoped read policies for metadata and no authenticated client access to staging. The current UI remains a CSV-only, browser-memory preview for drivers and vehicles and does not call this foundation. The remaining gap is therefore not absence of staging tables: it is the missing end-to-end server workflow—secure file-intent/upload and malware scan integration, validation/staging workers or RPCs, review/approval bound to a revision, idempotent transactional commit, per-dataset checkpoints, reconciliation, retry/rollback recovery, and UI orchestration. Do not add broad client grants or policies to staging; keep writes service-side and audited.
+
+This follow-up was read-only. No Test or Production schema, data, feature flags, deployments, or PR merge state were changed.
+
+
+## Finance-role authorization gap — Test audit (28 December 2026)
+
+The current Test `fleet_members.role` constraint allows only `owner`, `fleet_manager`, `dispatcher`, `safety_manager`, and `driver`; there is no distinct `finance_manager` role yet. The fuel page and `fuel_entries` SELECT/INSERT RLS policies are both limited to `owner` and `fleet_manager`. The policy names containing “finance” do not mean a finance-specific role is supported. This is a real product/authorization gap against the intended role model. Do not simply add `finance_manager` to the fuel policies: first define a least-privilege permission matrix (view fuel ledger, create entries, correct/void entries, see prices/costs, export, view trip/customer profitability), then implement the role constraint, server-side guards, RLS and negative authorization tests together. No role or policy changes were made in this audit.
+## Test trip-start and road-restriction enforcement audit — 28 December 2026
+
+A read-only inspection of the live Test database confirmed a release-blocking integration gap:
+
+- The deployed `public.start_trip_with_inspection(...)` function enforces fleet membership, task/driver/vehicle assignment, delivery shipment linkage, multi-customer requirements, driver licence validity, vehicle availability and document dates, reviewed vehicle-registration evidence, open safety incidents, duplicate active trips, and a passing pre-trip checklist.
+- The same function does **not** accept a route/route-approval identifier, compare vehicle dimensions or loaded weight against a route result, inspect `public.road_restrictions`, or require a fresh route-safety clearance before creating the active trip.
+- Test contains `public.road_restrictions` with geometry, height/weight/width/length limits, time/date windows, expiry, source and verification metadata. Its verification trigger requires owner/fleet-manager authority and an official source, HTTPS reference and valid Israel geometry before a restriction can be marked verified. This is a useful data-quality control, but it does not prove restrictions are evaluated against a requested route.
+- Test also contains `private.truck_route_requests`, but its inspected schema is only a per-user request/quota record (`id`, `user_id`, `requested_at`); it is not a persisted route-safety clearance or approval record.
+- No route-safety gate should be added as a superficial client-only check or as a blanket block on all trips. The required design is a server-verifiable, fleet-scoped route assessment bound to the assigned vehicle, its dimensions/loaded weight, task/stop sequence, route provider result/version, restriction dataset freshness and assessment timestamp. Trip creation must atomically require a matching, unexpired, successful assessment; missing, stale, incomplete or indeterminate assessment must fail closed for truck dispatch.
+- Before implementation, inspect the existing routing provider response contract and candidate migration workflow, then add database-level negative tests for wrong fleet, wrong vehicle, changed cargo/route, expired assessment, missing provider response and unverified restriction data. Do not claim authoritative nationwide safety until licensed/current restriction coverage and provider data rights are verified.
+
+This was a read-only Test audit. No Test or Production schema/data, migrations, feature flags, deployments, or PR merge state were changed.
+### Clarification — route API exists; trip binding is the missing control
+
+The preceding finding is specifically about the trip-start transaction, not an absence of route checking. The candidate `app/api/truck-route/route.js` already has separate fail-closed gates for explicit provider approval and restriction-coverage approval; validates the saved fleet vehicle, documents, special equipment, vehicle dimensions, measured gross/axle load and quota; fetches HERE truck-route candidates; loads the complete RLS-scoped fleet restriction catalogue with pagination/count consistency; and rejects candidates whose geometry, provider notices or applicable verified restrictions cannot be validated. Successful responses explicitly label the scope `fleet_catalogue_only`.
+
+However, the route API returns geometry and a transient validation summary only. It does not persist an immutable assessment or return a durable assessment ID. The task UI still calls `start_trip_with_inspection` directly without submitting such an ID. Thus route calculation and trip creation are separate operations: a route can be calculated, but the database transaction creating a trip does not prove that this exact route, vehicle, task and measured load were assessed together. The existing `docs/safety/route-assessment-atomic-trip-start-contract.md` is the implementation specification; its local-migration replay and paired start/finish concurrency prerequisites must be followed before schema/RPC changes.
+
+Do not describe the current route API as nationwide authoritative safety: its declared scope is the fleet catalogue, and the provider/restriction-coverage approval gates remain closed by default.
+Direct caller confirmation on the same candidate commit: `app/tasks/page.js` `confirmPreTrip()` calls `supabase.rpc("start_trip_with_inspection", ...)` with fleet/task/driver/vehicle, pickup/destination and checklist only. It does not call `/api/truck-route`, pass a route assessment ID, or bind a route result to the trip. This confirms the integration seam described in `docs/safety/route-assessment-atomic-trip-start-contract.md`.

@@ -34,6 +34,7 @@ on:
       - security/clamav-test-worker-rpcs-2026-12-28
       - security/clamav-worker-2026-12-28
       - security/clamav-ui-cutover-2026-12-28
+      - security/clamav-ui-cutover-live-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -60,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: trucksafe-product-branch-tests-${{ github.ref }}
+  group: trucksafe-product-branch-tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -87,3 +88,61 @@ jobs:
         run: python -m unittest discover -s security-scanner -p 'test_*.py'
       - name: Build Next.js application without Supabase credentials
         run: npm run build
+
+  clamav-live-integration:
+    if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - 3310:3310
+        options: >-
+          --health-cmd "clamdscan --ping 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 180s
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Reload ClamAV after initial FreshClam update
+        env:
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: "3310"
+        run: |
+          container_id="$(docker ps --filter 'ancestor=clamav/clamav:stable' --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          docker exec "$container_id" clamdscan --reload
+          for attempt in $(seq 1 30); do
+            if PYTHONPATH=security-scanner python -c "from app import ensure_fresh_database; ensure_fresh_database()" >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          PYTHONPATH=security-scanner python -c "from app import clamav_version; print(clamav_version()[0]); from app import ensure_fresh_database; ensure_fresh_database()"
+      - name: Start authenticated scanner API
+        env:
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: "3310"
+          SCAN_TOKEN: "ci-only-scanner-token-0123456789abcdef"
+        run: |
+          nohup python security-scanner/app.py >/tmp/trucksafe-scanner.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)" >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/trucksafe-scanner.log
+          exit 1
+      - name: Test actual ClamAV clean and EICAR verdicts through worker
+        env:
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: "3310"
+          SCAN_TOKEN: "ci-only-scanner-token-0123456789abcdef"
+          SCANNER_URL: http://127.0.0.1:8080/scan
+        run: PYTHONPATH=security-scanner python -m unittest test_clamd_integration

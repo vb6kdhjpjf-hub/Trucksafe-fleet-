@@ -106,6 +106,7 @@ async function resolveUploadTarget(db, membership, user, body) {
     const { data: existing, error } = await db.from("incidents").select("id,created_by,photo_path")
       .eq("fleet_id", fleetId).eq("id", targetId).maybeSingle();
     if (error) return { error: "לא ניתן לאמת את ניסיון הדיווח.", status: 503 };
+    // Incident creation uploads the photo before inserting the incident row; if a row already exists, enforce ownership and path binding.
     const path = fleetId + "/incidents/" + targetId + "." + extensionForMime(mime);
     if (existing && (existing.created_by !== user.id || existing.photo_path !== path)) {
       return { error: "מזהה הדיווח כבר משויך לרשומה אחרת.", status: 409 };
@@ -206,7 +207,13 @@ export async function POST(request) {
       });
       const job = Array.isArray(data) ? data[0] : data;
       if (error || !job?.job_id || !job?.quarantine_path) {
-        return response({ error: error?.code === "23505" ? "מפתח ניסיון זה כבר שימש לקובץ אחר." : "לא ניתן ליצור בקשת סריקה." }, 409);
+        const status = error?.code === "54000" ? 429 : error?.code === "23505" ? 409 : 503;
+        const message = error?.code === "54000"
+          ? "יש יותר מדי קבצים שממתינים לסריקה. נסה שוב לאחר שהסריקות הקיימות יסתיימו."
+          : error?.code === "23505"
+            ? "מפתח ניסיון זה כבר שימש לקובץ אחר."
+            : "לא ניתן ליצור בקשת סריקה.";
+        return response({ error: message }, status);
       }
       if (job.state !== "pending_upload") {
         return response({ jobId: job.job_id, targetPath: target.path, documentId: target.documentId || null, state: job.state });

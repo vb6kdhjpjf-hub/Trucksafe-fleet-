@@ -8,7 +8,10 @@ import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibili
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
 import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
 import { normalizeDeliveryGpsEvidence } from "../../lib/delivery-gps.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
+import { shipmentStopAttemptStorageKey, getOrCreateShipmentStopAttempt, clearShipmentStopAttempt } from "../../lib/shipment-stop-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
 
 const units = [
@@ -75,8 +78,14 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
   // Keep one idempotency key and stable private object paths for this mounted
   // proof attempt. If the server commits but the response is lost, retrying
   // must return the original note rather than issue a second document.
-  const proofAttempt=useRef({eventKey:eventKey(),uploadedByUserId:null,signaturePath:null,signatureBlob:null,signatureUploaded:false,photoEntries:[]});
-  async function uploadOrConfirmExisting(objectPath,body,contentType){
+  const proofAttempt=useRef({eventKey:eventKey(),uploadedByUserId:null,signatureRequestId:null,signaturePath:null,signatureBlob:null,signatureUploaded:false,photoEntries:[]});
+  async function uploadOrConfirmExisting(objectPath,body,contentType,requestId){
+    if(FILE_SCAN_ENABLED){
+      const scan=await uploadFileToQuarantine(supabase,body,{targetType:"delivery_proof",targetId:shipment.id,stopId:stop.id,requestId});
+      const clean=await waitForFileScan(supabase,scan.jobId);
+      if(clean.targetPath!==objectPath)throw new Error("נתיב אישור המסירה אינו תואם לבקשה.");
+      return;
+    }
     const storage=supabase.storage.from("delivery-proof-private");
     const {error}=await storage.upload(objectPath,body,{contentType,upsert:false});
     if(!error)return;
@@ -155,10 +164,11 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
           const canvas=padRef.current;
           attempt.signatureBlob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error("לא ניתן להפיק קובץ חתימה")),"image/png"));
         }
-        if(!attempt.signaturePath)attempt.signaturePath=prefix+crypto.randomUUID()+".png";
+        if(!attempt.signatureRequestId)attempt.signatureRequestId=crypto.randomUUID();
+        if(!attempt.signaturePath)attempt.signaturePath=prefix+attempt.signatureRequestId+".png";
         signaturePath=attempt.signaturePath;
         if(!attempt.signatureUploaded){
-          await uploadOrConfirmExisting(signaturePath,attempt.signatureBlob,"image/png");
+          await uploadOrConfirmExisting(signaturePath,attempt.signatureBlob,"image/png",attempt.signatureRequestId);
           attempt.signatureUploaded=true;
         }
       }
@@ -171,11 +181,12 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
         let entry=findDeliveryPhotoEntry(attempt.photoEntries,file);
         if(!entry){
           const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
-          entry={file,path:prefix+crypto.randomUUID()+"."+ext,uploaded:false};
+          const requestId=crypto.randomUUID();
+          entry={file,requestId,path:prefix+requestId+"."+ext,uploaded:false};
           attempt.photoEntries.push(entry);
         }
         if(!entry.uploaded){
-          await uploadOrConfirmExisting(entry.path,entry.file,entry.file.type);
+          await uploadOrConfirmExisting(entry.path,entry.file,entry.file.type,entry.requestId);
           entry.uploaded=true;
         }
         photoPaths.push(entry.path);
@@ -467,22 +478,49 @@ export default function ShipmentsPage(){
   async function recordStop(shipment,stop){
     if(busy)return;
     const draft=results[stop.id]||{};
-    const payload=stop.items.map(item=>{
+    const proposedPayload=stop.items.map(item=>{
       const value=draft[item.id]||{};
       return {stop_line_id:item.id,delivered_quantity:Number(value.delivered_quantity??item.planned_quantity),
         accepted_quantity:Number(value.accepted_quantity??Number(value.delivered_quantity??item.planned_quantity)-Number(value.returned_quantity??0)),
         damaged_quantity:Number(value.damaged_quantity??0),rejected_quantity:Number(value.rejected_quantity??0),returned_quantity:Number(value.returned_quantity??0)};
     });
-    if(payload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
+    if(proposedPayload.some(line=>line.accepted_quantity+line.returned_quantity>line.delivered_quantity)){
       notify("הכמות שאושרה יחד עם הכמות שהוחזרה לא יכולה לעלות על הכמות שנמסרה.","error");return;
     }
-    const short=stop.items.some((item,i)=>payload[i].delivered_quantity+payload[i].damaged_quantity+payload[i].rejected_quantity<Number(item.planned_quantity)||payload[i].accepted_quantity+payload[i].returned_quantity<payload[i].delivered_quantity);
+    const short=stop.items.some((item,i)=>proposedPayload[i].delivered_quantity+proposedPayload[i].damaged_quantity+proposedPayload[i].rejected_quantity<Number(item.planned_quantity)||proposedPayload[i].accepted_quantity+proposedPayload[i].returned_quantity<proposedPayload[i].delivered_quantity);
     if(short&&!String(draft.exception_reason||"").trim()){notify("במסירה חלקית, פגומה, דחויה או לא מאושרת במלואה יש לציין סיבה.","error");return;}
+    let attempt;
+    let storageKey;
+    try{
+      storageKey=shipmentStopAttemptStorageKey(user.id,shipment.id,stop.id);
+      attempt=getOrCreateShipmentStopAttempt({
+        storage:window.sessionStorage,storageKey,payload:proposedPayload,
+        exceptionReason:draft.exception_reason||null,createKey:eventKey
+      });
+    }catch(error){
+      notify("לא ניתן לשמור ניסיון מסירה בטוח: "+error.message,"error");return;
+    }
+    if(attempt.reused){
+      const restored=Object.fromEntries(attempt.payload.map(line=>[line.stop_line_id,{
+        delivered_quantity:String(line.delivered_quantity),accepted_quantity:String(line.accepted_quantity),
+        damaged_quantity:String(line.damaged_quantity),rejected_quantity:String(line.rejected_quantity),
+        returned_quantity:String(line.returned_quantity)
+      }]));
+      setResults(current=>({...current,[stop.id]:{...restored,exception_reason:attempt.exceptionReason||""}}));
+      notify("מזוהה ניסיון מסירה קודם שלא התקבלה עליו תשובה. הנתונים המקוריים שוחזרו ונשלחים שוב כדי למנוע כפילות.","info");
+    }
     setBusy(true);
     try{
-      const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:eventKey(),p_results:payload,p_exception_reason:draft.exception_reason||null});
+      const {error}=await supabase.rpc("record_shipment_stop_result",{p_fleet_id:fleet.id,p_shipment_id:shipment.id,p_stop_id:stop.id,p_event_key:attempt.eventKey,p_results:attempt.payload,p_exception_reason:attempt.exceptionReason});
       if(error)throw error;
-      notify("כמויות המסירה נשמרו. כעת ניתן להשלים אישור מסירה ולהפיק תעודה.","success");await loadData(user);
+      clearShipmentStopAttempt(window.sessionStorage,storageKey,attempt.eventKey);
+      notify("כמויות המסירה נשמרו. כעת ניתן להשלים אישור מסירה ולהפיק תעודה.","success");
+      try{
+        const refreshed=await loadData(user);
+        if(refreshed===false)notify("המסירה נשמרה בהצלחה, אך רענון הרשימה לא הושלם. אפשר לרענן את המסך; אין לשלוח שוב את המסירה.","error");
+      }catch(refreshError){
+        notify("המסירה נשמרה בהצלחה, אך רענון הרשימה נכשל. אפשר לרענן את המסך; אין לשלוח שוב את המסירה.","error");
+      }
     }catch(error){notify("לא ניתן לשמור את תוצאות הפריקה: "+error.message,"error");}
     finally{setBusy(false);}
   }
@@ -530,10 +568,16 @@ export default function ShipmentsPage(){
     const storage=supabase.storage.from("delivery-proof-private");
     const proof=note.document_snapshot?.proof||{};
     const paths=Array.isArray(proof.photo_object_paths)?proof.photo_object_paths:[];
-    const signaturePromise=proof.signature_object_path
-      ?storage.createSignedUrl(proof.signature_object_path,300)
-      :Promise.resolve({data:null,error:null});
-    const photoPromises=paths.map(path=>storage.createSignedUrl(path,300));
+    const signedResult=async path=>{
+      if(!path)return {data:null,error:null};
+      if(FILE_SCAN_ENABLED){
+        try{return {data:{signedUrl:await createCleanFileSignedUrl(supabase,"delivery-proof-private",path)},error:null};}
+        catch(error){return {data:null,error};}
+      }
+      return storage.createSignedUrl(path,300);
+    };
+    const signaturePromise=proof.signature_object_path?signedResult(proof.signature_object_path):Promise.resolve({data:null,error:null});
+    const photoPromises=paths.map(path=>signedResult(path));
     const [signature,...photos]=await Promise.all([signaturePromise,...photoPromises]);
     if(generation!==authGenerationRef.current||requestingUserId!==authUserIdRef.current||requestingUserId!==user?.id)return;
     if(signature.error||photos.some(result=>result.error)){

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl, getOrCreateFileUploadRequestId, clearFileUploadRequestId } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
 const num=v=>v.trim()===""?null:Number(v);
@@ -55,9 +57,17 @@ export default function SpecialEquipmentPage(){
   if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return false;}
   setVehicles(v.data||[]);
   const rowsWithChartLinks=await withTimeout(Promise.all((e.data||[]).map(async row=>{
+   const signedResult=async path=>{
+    if(!path)return {data:null,error:null};
+    if(FILE_SCAN_ENABLED){
+     try{return {data:{signedUrl:await createCleanFileSignedUrl(supabase,"vehicle-registrations",path)},error:null};}
+     catch(error){return {data:null,error};}
+    }
+    return supabase.storage.from("vehicle-registrations").createSignedUrl(path,300);
+   };
    const [chartResult,manualResult]=await Promise.all([
-    row.lifting_chart_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.lifting_chart_document_path,300):Promise.resolve({data:null,error:null}),
-    row.operating_manual_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.operating_manual_document_path,300):Promise.resolve({data:null,error:null})
+    signedResult(row.lifting_chart_document_path),
+    signedResult(row.operating_manual_document_path)
    ]);
    return {...row,chartUrl:chartResult.error?null:chartResult.data?.signedUrl||null,manualUrl:manualResult.error?null:manualResult.data?.signedUrl||null};
   })),15000,"טעינת קישורי מסמכי הציוד ארכה יותר מדי.");
@@ -112,24 +122,38 @@ export default function SpecialEquipmentPage(){
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&!chart&&!rows.some(r=>r.vehicle_id===vehicle.id&&r.lifting_chart_document_path)){setMessage("למנוף, סל או משאבת בטון נדרש תרשים יצרן.");return;}
   if(["crane","aerial_platform","concrete_pump"].includes(form.equipment_kind)&&(!values.working_height_cm||!values.working_width_cm||!values.working_length_cm||values.max_outreach_cm===null||!values.max_lifting_capacity_kg)){setMessage("למנוף, סל או משאבת בטון חובה למלא גובה, רוחב ואורך עבודה, שלוחה וכושר הרמה לפי מסמך היצרן.");return;}
   const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
-  const uploadedPaths=[];let preserveSaveLock=false;
+  const uploadedPaths=[];const uploadRequestKeys=[];let preserveSaveLock=false;
   try{
    const existing=rows.find(r=>r.vehicle_id===vehicle.id);
    let chartPath=existing?.lifting_chart_document_path||null;
    let manualPath=existing?.operating_manual_document_path||null;
-   const uploadEvidence=async(file,label,defaultName)=>{
+   const uploadEvidence=async(file,label,defaultName,slot)=>{
     const fileIssue=validateVehicleEvidenceFile(file);
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
-    const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
+    const requestStorageKey=`trucksafe:special-equipment:${fleet.id}:${vehicle.id}:${slot}`;
+    const requestId=FILE_SCAN_ENABLED?await getOrCreateFileUploadRequestId(requestStorageKey,file):crypto.randomUUID();
+    if(FILE_SCAN_ENABLED)uploadRequestKeys.push(requestStorageKey);
+    let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
+    if(FILE_SCAN_ENABLED){
+     try{
+      const scan=await uploadFileToQuarantine(supabase,file,{targetType:"special_equipment",targetId:vehicle.id,requestId});
+      const clean=await waitForFileScan(supabase,scan.jobId);
+      path=clean.targetPath;
+     }catch(error){
+      if(/הקובץ נדחה בבדיקת האבטחה|לא ניתן להשלים את סריקת הקובץ/.test(error?.message||""))clearFileUploadRequestId(requestStorageKey);
+      throw error;
+     }
+    }else{
+     const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
+     if(error)throw error;
+    }
     uploadedPaths.push(path);
-    const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
-    if(error)throw error;
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
     return path;
    };
-   if(chart)chartPath=await uploadEvidence(chart,"תרשים היצרן","lifting-chart.pdf");
-   if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf");
+   if(chart)chartPath=await uploadEvidence(chart,"תרשים היצרן","lifting-chart.pdf","chart");
+   if(manual)manualPath=await uploadEvidence(manual,"מדריך ההפעלה","operating-manual.pdf","manual");
    if(!isCurrent())return;
    const payload={fleet_id:fleet.id,vehicle_id:vehicle.id,equipment_kind:form.equipment_kind,manufacturer:form.manufacturer.trim()||null,model:form.model.trim()||null,serial_number:form.serial_number.trim()||null,...values,axle_configuration:form.axle_configuration.trim(),lifting_chart_document_path:chartPath,operating_manual_document_path:manualPath};
    let writeError=null;
@@ -150,6 +174,7 @@ export default function SpecialEquipmentPage(){
     if(!committed){preserveSaveLock=true;throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");}
    }
    uploadedPaths.length=0;
+   if(FILE_SCAN_ENABLED)uploadRequestKeys.forEach(clearFileUploadRequestId);
    if(!isCurrent())return;
    setChart(null);setManual(null);
    try{
@@ -159,7 +184,10 @@ export default function SpecialEquipmentPage(){
     if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.");
    }
   }catch(error){
-   if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
+   if(uploadedPaths.length&&authGeneration===authGenerationRef.current){
+    const {error:cleanupError}=await supabase.storage.from("vehicle-registrations").remove(uploadedPaths);
+    if(!cleanupError&&FILE_SCAN_ENABLED)uploadRequestKeys.forEach(clearFileUploadRequestId);
+   }
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
   }finally{if(!preserveSaveLock&&saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(!preserveSaveLock&&isCurrent())setBusy(false);}
  }

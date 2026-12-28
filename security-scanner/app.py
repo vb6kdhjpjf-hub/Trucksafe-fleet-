@@ -1,8 +1,10 @@
 import hmac
 import json
 import os
+import re
 import socket
 import threading
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.getenv("CLAMD_HOST", "clamav")
@@ -11,6 +13,7 @@ TOKEN = os.getenv("SCAN_TOKEN", "")
 MAX_BYTES = int(os.getenv("MAX_SCAN_BYTES", str(40 * 1024 * 1024)))
 TIMEOUT = int(os.getenv("SCAN_TIMEOUT_SECONDS", "90"))
 READ_TIMEOUT = int(os.getenv("UPLOAD_READ_TIMEOUT_SECONDS", "15"))
+MAX_SIGNATURE_AGE_HOURS = int(os.getenv("MAX_SIGNATURE_AGE_HOURS", "72"))
 MAX_CONCURRENT_SCANS = int(os.getenv("MAX_CONCURRENT_SCANS", "2"))
 SCAN_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_SCANS)
 
@@ -22,6 +25,7 @@ class ScanError(Exception):
 def scan_bytes(payload):
     if not payload or len(payload) > MAX_BYTES:
         raise ScanError("invalid_size")
+    ensure_fresh_database()
     with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as sock:
         sock.settimeout(TIMEOUT)
         sock.sendall(b"zINSTREAM\0")
@@ -45,6 +49,38 @@ def scan_bytes(payload):
     raise ScanError("invalid_scanner_response")
 
 
+def clamav_version():
+    with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as sock:
+        sock.settimeout(TIMEOUT)
+        sock.sendall(b"zVERSION\0")
+        response = bytearray()
+        while len(response) < 4096:
+            part = sock.recv(1024)
+            if not part:
+                break
+            response.extend(part)
+            if b"\0" in part or b"\n" in part:
+                break
+    result = bytes(response).decode("utf-8", "replace").strip("\0\r\n")
+    match = re.search(r"/\d+/([A-Za-z]{3} [A-Za-z]{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4})", result)
+    if not match:
+        raise ScanError("signature_version_unavailable")
+    try:
+        built_at = datetime.strptime(match.group(1), "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ScanError("signature_version_invalid") from exc
+    return result, built_at
+
+
+def ensure_fresh_database():
+    if MAX_SIGNATURE_AGE_HOURS < 1:
+        raise ScanError("invalid_signature_age_limit")
+    _, built_at = clamav_version()
+    age = datetime.now(timezone.utc) - built_at
+    if age < timedelta(minutes=-5) or age > timedelta(hours=MAX_SIGNATURE_AGE_HOURS):
+        raise ScanError("stale_signature_database")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TruckSafeScanner"
     sys_version = ""
@@ -66,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"status": "not_found"})
         try:
             with socket.create_connection((HOST, PORT), timeout=3) as sock:
+                sock.settimeout(3)
                 sock.sendall(b"zPING\0")
                 if b"PONG" not in sock.recv(32):
                     raise ScanError("not_ready")
@@ -110,6 +147,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if len(TOKEN) < 32:
         raise SystemExit("SCAN_TOKEN must contain at least 32 characters")
-    if MAX_BYTES < 1 or TIMEOUT < 1 or READ_TIMEOUT < 1 or MAX_CONCURRENT_SCANS < 1:
+    if MAX_BYTES < 1 or TIMEOUT < 1 or READ_TIMEOUT < 1 or MAX_CONCURRENT_SCANS < 1 or MAX_SIGNATURE_AGE_HOURS < 1:
         raise SystemExit("Scanner limits must be positive integers")
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
