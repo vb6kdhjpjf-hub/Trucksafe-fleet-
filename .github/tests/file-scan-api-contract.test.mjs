@@ -15,6 +15,7 @@ test("server generates target paths and does not accept arbitrary bucket paths o
   assert.match(route, /resolveUploadTarget/);
   assert.match(route, /body\.requestId/);
   assert.match(route, /create_file_scan_job/);
+  assert.match(route, /error\?\.code === "54000" \? 429/);
   const createBlock = route.split('if (body.action === "create")')[1]?.split('if (body.action === "complete" || body.action === "status")')[0] || "";
   assert.doesNotMatch(createBlock, /body\.targetPath/);
 });
