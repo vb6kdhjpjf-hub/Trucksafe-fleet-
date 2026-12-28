@@ -95,6 +95,21 @@ The current base of this route-clearance branch still contains the earlier trail
 This is a separate draft and is not part of PR #96's current base. Treat it as a required dependency to reconcile before any route-assessment trip-start migration is authored or merged. Do not assume its protections are active in this branch until the exact migration set is integrated and verified. Its own CI and Test-schema verification remain separate evidence; it does not authorize Production changes.
 
 
+## Candidate remediation sequence — design only, not yet implemented
+
+A candidate way to remove the daily-start task/driver cycle is to lock the complete, stable set of tasks attached to an already-active plan before acquiring the driver lock, then preserve the existing driver -> plan -> vehicle parent sequence:
+
+1. Read the active plan's task IDs as a candidate set and sort them by UUID.
+2. Lock those task rows in that stable order before taking the driver lock. Verify every candidate row still belongs to the fleet.
+3. Lock driver -> plan -> vehicle in the current established order.
+4. After acquiring the plan lock, re-read the plan's task membership and compare it exactly with the pre-locked candidate set. Abort and ask the caller to retry if the set differs; never update a task row that was not pre-locked.
+5. Update task statuses only after proving every affected task row is already locked by this transaction.
+
+This is a candidate, not an approved implementation. It relies on the active-plan invariant that task attachment is allowed only while the plan is planned, and still requires checking activation-vs-attachment races, task assignment triggers, plan cancellation, and every task membership writer. The same pattern should be evaluated for daily-plan completion, whose current implementation locks the plan's task rows after the vehicle. Do not assume the candidate is safe until the full graph is tested.
+
+Required two-session tests include: task reassignment vs daily start; task attachment vs plan activation/start; driver stop-skip vs start; load operation vs start; daily start vs finish; daily finish vs task status/assignment mutation; and vehicle/trailer mutation vs start/finish. Each test must assert both no deadlock and correct final state (exactly one trip, no stale assignment, no skipped or newly attached stop omitted from the route snapshot).
+
+
 ## Task-assignment trigger interaction — do not add task locks after driver lock
 
 The task-assignment eligibility trigger in `20261118194500_guard_task_assignment_eligibility.sql` runs BEFORE task INSERT/assignment UPDATE. PostgreSQL has already locked the target task row for an UPDATE when the trigger runs; the trigger then explicitly locks driver -> vehicle. The status-activation guard also revalidates the driver and locks the vehicle.
