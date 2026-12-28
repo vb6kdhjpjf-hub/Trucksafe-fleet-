@@ -628,13 +628,15 @@ export default function Home() {
     if(!(await validateFileSignature(file))){setMessage("תוכן הקובץ אינו תואם לסוג הקובץ שהוצהר. בחר קובץ PDF או תמונה תקין.");return;}
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
     const requestStorageKey=`trucksafe:vehicle-registration:${fleet.id}:${vehicle.id}`;
-    const requestId=FILE_SCAN_ENABLED
-      ?getOrCreateFileUploadRequestId(requestStorageKey,file)
-      :crypto.randomUUID();
-    let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
+    let requestId="";
+    let path="";
     setRegistrationUploadBusy(vehicle.id);
     setMessage("");
     try{
+      requestId=FILE_SCAN_ENABLED
+        ?getOrCreateFileUploadRequestId(requestStorageKey,file)
+        :crypto.randomUUID();
+      path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
       if(FILE_SCAN_ENABLED){
         const scan=await uploadFileToQuarantine(supabase,file,{targetType:"vehicle_registration",targetId:vehicle.id,requestId});
         const clean=await waitForFileScan(supabase,scan.jobId);
