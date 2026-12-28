@@ -108,7 +108,7 @@ async function main() {
   const replay = await asUser(ownerId, async () => {
     const r = await sql.query(
       "SELECT public.create_enterprise_import_job($1,$2,$3,$4::text[],$5) AS result",
-      createArgs
+      [fleetId, "file_bundle", "Legacy TMS migration", ["vehicles","drivers"], requestId.toUpperCase()]
     );
     return r.rows[0].result;
   });
