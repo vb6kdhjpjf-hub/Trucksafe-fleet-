@@ -58,7 +58,7 @@ test("trailer count trigger only updates parent locks when the assignment change
 });
 
 test("trip compliance gate locks the vehicle before its assigned trailers", () => {
-  assert.ok(complianceLockMigration.toLowerCase().includes(String.raw\`where v.id=new.vehicle_id and v.fleet_id=new.fleet_id\n  for update;\`));
+  assert.ok(complianceLockMigration.toLowerCase().includes("where v.id=new.vehicle_id and v.fleet_id=new.fleet_id\\n  for update;"));
   assert.match(complianceLockMigration, /order by t\.id for update/i);
   assert.match(complianceLockMigration, /refusing an unsafe lock-order patch/);
 });
