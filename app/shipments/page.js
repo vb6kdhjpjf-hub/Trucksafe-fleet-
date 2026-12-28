@@ -501,7 +501,13 @@ export default function ShipmentsPage(){
       notify("לא ניתן לשמור ניסיון מסירה בטוח: "+error.message,"error");return;
     }
     if(attempt.reused){
-      notify("מזוהה ניסיון מסירה קודם שלא התקבלה עליו תשובה. TruckSafe שולחת שוב את אותם נתונים כדי למנוע כפילות.","info");
+      const restored=Object.fromEntries(attempt.payload.map(line=>[line.stop_line_id,{
+        delivered_quantity:String(line.delivered_quantity),accepted_quantity:String(line.accepted_quantity),
+        damaged_quantity:String(line.damaged_quantity),rejected_quantity:String(line.rejected_quantity),
+        returned_quantity:String(line.returned_quantity)
+      }]));
+      setResults(current=>({...current,[stop.id]:{...restored,exception_reason:attempt.exceptionReason||""}}));
+      notify("מזוהה ניסיון מסירה קודם שלא התקבלה עליו תשובה. הנתונים המקוריים שוחזרו ונשלחים שוב כדי למנוע כפילות.","info");
     }
     setBusy(true);
     try{
