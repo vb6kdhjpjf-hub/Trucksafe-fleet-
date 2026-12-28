@@ -25,7 +25,8 @@ Never commit the .env file or any secret values.
 
 ## Failure behavior
 - Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, and storage failures do not produce a clean verdict.
-- The worker uses a bounded lease and retryable error state.
+- The worker uses a bounded lease and retryable error state; the database expires jobs after five failed attempts.
+- The worker records clean/infected before best-effort quarantine cleanup, so a cleanup timeout cannot turn a completed scan into a stuck job.
 - The final bucket object is not created for infected content.
 - Quarantine remains private and has no authenticated Storage policies.
 - Logs contain job IDs and bounded error codes, not file contents, filenames, or auth tokens.
