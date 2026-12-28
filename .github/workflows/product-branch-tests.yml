@@ -29,6 +29,10 @@ on:
       - fix/compliance-document-center-resilience-2026-12-24
       - security/active-driver-read-rls-2026-12-27
       - security/active-driver-storage-rls-2026-12-27
+      - security/clamav-scanner-service-2026-12-28
+      - security/clamav-quarantine-pipeline-2026-12-28
+      - security/clamav-test-worker-rpcs-2026-12-28
+      - security/clamav-worker-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -47,6 +51,8 @@ on:
       - feat/compliance-alerts-2026-12-24
       - fix/document-alert-action-scroll-2026-12-24
       - fix/compliance-document-center-resilience-2026-12-24
+      - security/clamav-quarantine-pipeline-2026-12-28
+      - security/clamav-scanner-service-2026-12-28
 
 permissions:
   contents: read
@@ -75,5 +81,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Run complete CI test suite
         run: npm run test:ci
+      - name: Test isolated ClamAV scanner protocol
+        run: python -m unittest discover -s security-scanner -p 'test_*.py'
       - name: Build Next.js application without Supabase credentials
         run: npm run build
