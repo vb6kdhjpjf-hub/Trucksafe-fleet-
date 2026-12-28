@@ -37,7 +37,7 @@ test("file scan request IDs remain stable for the same file after a timeout/retr
     assert.notEqual(changed, first);
     clearFileUploadRequestId("vehicle-registration:test");
     const afterClear = await getOrCreateFileUploadRequestId("vehicle-registration:test", file);
-    assert.notEqual(afterClear, changed);
+    assert.notEqual(afterClear, first);
   } finally {
     if (originalWindow === undefined) delete globalThis.window;
     else globalThis.window = originalWindow;
