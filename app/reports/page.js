@@ -7,6 +7,7 @@ import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate, addIsraelCalendarDays } from "../../lib/israel-date.mjs";
 import { toIsraelDateKey } from "../../lib/report-date-filter.mjs";
 import { serializeEnterpriseCsv } from "../../lib/enterprise-import-export.mjs";
+import { buildMaintenanceCostReportRows } from "../../lib/maintenance-report-finance.mjs";
 import { ArrowRight, BarChart3, Download, RefreshCw, Route, Truck, Users } from "lucide-react";
 
 function withTimeout(promise,ms,message){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
@@ -56,11 +57,13 @@ export default function ReportsPage() {
       .select("id,status,started_at,ended_at,driver_id,vehicle_id,origin_address,destination_address")
       .eq("fleet_id",id).gte("started_at",since.toISOString()).order("started_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת הנסיעות לדוחות נכשלה."});
     if (!isCurrent()) return false;
-    const maintenanceRows = await loadAllReportRows(()=>supabase.from("maintenance_records")
-      .select("id,vehicle_id,maintenance_type,completed_at,scheduled_at,cost,status")
-      .eq("fleet_id",id).eq("status","completed").not("cost","is",null).gte("completed_at",since.toISOString().slice(0,10))
-      .order("completed_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת הוצאות התחזוקה נכשלה."});
+    const maintenanceFinancialRows = await loadAllReportRows(()=>supabase.from("vehicle_maintenance_financials")
+      .select("id,maintenance_record_id,vehicle_id,cost_kind,amount,currency_code,status,created_at,maintenance_records!inner(id,vehicle_id,maintenance_type,completed_at,scheduled_at,status)")
+      .eq("fleet_id",id).eq("status","active").in("cost_kind",["actual_service","direct_repair"])
+      .eq("maintenance_records.status","completed").gte("maintenance_records.completed_at",since.toISOString().slice(0,10))
+      .order("created_at",{ascending:false}).order("id",{ascending:true}),{message:"טעינת הוצאות התחזוקה נכשלה."});
     if (!isCurrent()) return false;
+    const maintenanceRows = buildMaintenanceCostReportRows(maintenanceFinancialRows,{sinceDate:since.toISOString().slice(0,10)});
     setMaintenance(maintenanceRows);
     const incidentRows = await loadAllReportRows(()=>supabase.from("incidents")
       .select("id,vehicle_id,severity,incident_type,description,status,reported_at")
