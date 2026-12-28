@@ -41,6 +41,10 @@ It lists only objects whose first path segment maps to an existing fleet, resolv
 
 Do not run this against Production without separate explicit authorization.
 
+## Final Storage policy cutover
+
+A migration that adds clean-scan checks to all four final-bucket read policies and removes direct authenticated uploads is prepared in the repository but is deliberately not applied yet. Apply it only after the legacy backfill has been scanned and reconciled, because it will make any unscanned final object unreadable. The existing read policies are altered in place; no additional permissive read policy is added.
+
 ## Remaining integration work
 - An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
 - The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off and must remain off until the worker is hosted, Test end-to-end checks pass, legacy files are backfilled, and final-bucket RLS blocks direct bypass uploads/reads.
