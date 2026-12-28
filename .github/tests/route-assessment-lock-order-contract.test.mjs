@@ -42,7 +42,7 @@ function section(source, start, end) {
 function assertInOrder(source, fragments) {
   let previous = -1;
   for (const fragment of fragments) {
-    const next = source.toLowerCase().indexOf(fragment.toLowerCase());
+    const next = source.toLowerCase().indexOf(fragment.toLowerCase(), previous + 1);
     assert.ok(next > previous, `expected lock fragment in order: ${fragment}`);
     previous = next;
   }
@@ -169,7 +169,7 @@ test("driver stop-skip path takes driver share before plan and physical stop loc
   );
   assertInOrder(skip, [
     "for share;",
-    "from public.daily_work_plans p",
+    "select p.* into v_plan from public.daily_work_plans p",
     "for update;",
     "from public.daily_work_stops s",
     "for update;"
