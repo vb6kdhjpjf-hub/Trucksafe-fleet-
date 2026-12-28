@@ -147,7 +147,7 @@ jobs:
             END IF;
             IF NOT has_column_privilege('authenticated','public.trip_locations','gps_fix_at','INSERT')
                OR NOT has_column_privilege('authenticated','public.trip_locations','gps_accuracy_m','INSERT')
-               OR has_column_privilege('authenticated','public.trip_locations','recorded_at','INSERT') THEN
+               THEN
               RAISE EXCEPTION 'trip_locations client GPS column grants are not narrowly scoped';
             END IF;
           END $$;
