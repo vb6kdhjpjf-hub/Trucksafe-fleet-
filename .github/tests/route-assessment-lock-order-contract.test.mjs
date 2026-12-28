@@ -210,5 +210,5 @@ test("daily-plan trip start does not introduce task-row locks after locking the 
     "revoke all on function public.start_daily_work_plan_trip"
   );
   assert.equal((start.match(/for update;/gi) || []).length, 3);
-  assert.match(lockAudit, /do not add task-row locks after taking the driver lock/i);
+  assert.match(lockAudit, /do not add (?:`FOR UPDATE` )?locks on task rows after taking the driver lock/i);
 });
