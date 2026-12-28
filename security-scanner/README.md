@@ -32,9 +32,9 @@ Never commit the .env file or any secret values.
 - Logs contain job IDs and bounded error codes, not file contents, filenames, or auth tokens.
 
 ## Remaining integration work
-- Implement authenticated Next.js server routes for creating scan jobs and signed quarantine uploads, then marking uploads complete only after validating object existence/size.
-- Replace direct uploads in vehicle registration, special equipment, compliance documents, incident photos, and delivery proof.
-- Replace client-side signed URL generation with a server endpoint that checks the exact clean job, tenant, and target object before signing.
+- An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
+- The five existing UI surfaces still use their old direct upload/read paths; they must be switched to the helper and clean-read endpoint before scanning is live.
+- The API verifies fleet membership, role, related record, file size/MIME metadata, and the clean scan record before issuing a signed read URL.
 - Backfill and scan all existing final-bucket objects before adding clean-scan checks to current read policies.
 - Test EICAR, clean fixtures, cross-tenant IDs, expired leases, replay, object substitution, retries, and idempotent final copy.
 - Do not deploy a public scanner endpoint. Choose a private ingress/host and confirm cost and data-residency before provisioning.
