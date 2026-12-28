@@ -16,6 +16,16 @@ test("interrupted legacy quarantine uploads remain eligible for idempotent retry
   assert.match(backfill, /upload_quarantine/);
 });
 
+test("legacy jobs cannot be claimed until the quarantine copy is complete", () => {
+  const raceFix = fs.readFileSync(
+    "supabase/migrations/20261228120000_fix_legacy_backfill_upload_claim_race.sql",
+    "utf8"
+  );
+  assert.match(raceFix, /'pending_upload', null/);
+  assert.match(backfill, /if state == "pending_upload"/);
+  assert.match(backfill, /mark_file_scan_uploaded/);
+});
+
 test("legacy backfill never deletes or mutates the original final object", () => {
   assert.doesNotMatch(backfill, /delete_object/);
   assert.doesNotMatch(backfill, /storage\.remove/);
