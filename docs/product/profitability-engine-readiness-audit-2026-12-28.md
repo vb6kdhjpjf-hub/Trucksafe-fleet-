@@ -345,3 +345,14 @@ The targeted remediation is now implemented in draft PR #92 on branch `fix/custo
 - A static lock-order contract test was added to `test:commercial`. A deterministic two-session concurrency integration test and PR #92 CI run remain pending; do not claim the race is fully end-to-end verified yet.
 
 No Production schema or data was changed. PR #92 remains a draft and has not been merged.
+### Customer lifecycle adjacent-path review
+
+After applying the serialization migration, the related Test RPCs were re-read:
+
+- `create_customer_site_idempotent` remains the authenticated entry point and calls `public.create_customer_site(...)` after actor, fleet-role and idempotency-payload checks. The underlying creation function is not directly executable by authenticated or anon; its existing restricted grant was preserved. The shared parent-row lock therefore also protects the idempotent API path.
+- `update_customer` updates only an active customer row. PostgreSQL's UPDATE row lock serializes it with `archive_customer`; it does not provide a path to reactivate an archived customer.
+- `update_customer_site` updates only already-active site rows and does not change `is_active`, so it cannot reactivate an archived site or create a new active site.
+- `archive_customer_site` only transitions an active site to inactive. If it races with customer archival, the customer archive either sees the site as active and safely rejects, or sees the committed inactive state and may proceed. No parent-row lock was added to this path.
+- Security Advisor still reports the same baseline categories: six RLS-enabled/no-policy informational findings, 43 authenticated-executable SECURITY DEFINER warnings, and one leaked-password-protection warning. These findings do not show a new advisor category from this migration. The three customer RPC definitions retain empty search_path and anon denial; direct create_customer_site authenticated execution remains denied.
+
+The new lock contract test intentionally checks the two critical lock-order guarantees only. It does not claim a deterministic two-session runtime test. That concurrency integration remains a validation gap before the PR is considered fully verified.
