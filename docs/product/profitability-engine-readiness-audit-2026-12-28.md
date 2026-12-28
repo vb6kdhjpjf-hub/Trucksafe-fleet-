@@ -157,3 +157,20 @@ The Test schema enforces ILS for trip costs and maintenance financial rows. Fuel
 ### Implementation decision
 
 Do not merge fuel purchase rows into the profitability read model as trip expenses. Phase A should initially include only explicitly allocated trip costs and a separately approved, non-duplicative fuel-consumption allocation source. Until the source-linkage and consumption-allocation contract is implemented and tested, show fuel purchase totals and consumption efficiency as separate operational indicators, not as combined customer margin.
+
+## Shipment UI source-contract review — 28 December 2026
+
+A focused review of the current `app/shipments/page.js` confirms the following client workflow:
+
+- Shipment creation submits a customer ID, optional task ID, driver/vehicle assignment, cargo-line descriptions/units/planned quantities, and stop-level planned allocations through `create_shipment_for_customer`. The browser payload does not itself submit a work-order line ID or a priced quantity allocation. A task may provide an indirect relationship, but that relationship must be proven in the server RPC/schema rather than inferred from the UI.
+- Stop-result entry records delivered, accepted, damaged, rejected and returned quantities separately through `record_shipment_stop_result`. The UI rejects accepted + returned quantities above delivered and requires a reason for short, damaged, rejected or not-fully-accepted outcomes. These browser checks are useful usability guards, not a substitute for server-side constraints.
+- Delivery proof is issued separately through `complete_delivery_document`, after stop completion. It captures recipient/signature or an authorized exception, pallet exchange, optional photos and device-reported GPS. The printed document explicitly says it is not a tax invoice.
+- The delivery-note snapshot contains shipment/customer/stop/cargo/proof information and adjustments. The page presents cancellation/correction as append-only adjustment records; this is not an invoice/credit-note ledger.
+- The stop-result UI creates a fresh event key on each submit attempt, unlike shipment creation's persisted idempotency attempt. Before relying on replay protection for revenue, verify the RPC's unique-event semantics and the behavior when a commit succeeds but the response is lost; the UI alone does not demonstrate safe retry identity.
+- The current shipment form and displayed delivery note do not expose a customer price, VAT/currency snapshot, billable quantity policy, invoice identifier, credit-note identifier or settlement status. Do not calculate revenue from these screens or infer it from accepted quantities.
+
+### Required next verification
+
+Inspect the exact Test RPC and schema contracts for `create_shipment_for_customer`, `record_shipment_stop_result`, `complete_delivery_document`, work-order line allocation tables and their RLS/constraints. Establish whether a durable, quantity-bounded relation connects each accepted stop-line quantity to exactly one confirmed priced work-order line, including multi-stop and multi-shipment fulfillment. Add replay/lost-response, partial acceptance, return, damage, cancellation and cross-fleet negative tests before implementing a revenue projection.
+
+This is a repository UI-contract review only. It does not establish the hosted Test RPC definitions or prove the end-to-end quantity/revenue linkage. No application code, database, customer data or deployment was changed.
