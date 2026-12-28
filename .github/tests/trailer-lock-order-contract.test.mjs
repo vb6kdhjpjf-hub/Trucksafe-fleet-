@@ -7,6 +7,10 @@ const migration = readFileSync(
   "utf8"
 );
 const page = readFileSync(new URL("../../app/trailers/page.js", import.meta.url), "utf8");
+const complianceLockMigration = readFileSync(
+  new URL("../../supabase/migrations/20261228131000_lock_vehicle_and_trailers_in_trip_compliance_gate.sql", import.meta.url),
+  "utf8"
+);
 const assignmentTriggerMigration = readFileSync(
   new URL("../../supabase/migrations/20261228125500_limit_trailer_count_sync_to_assignment_changes.sql", import.meta.url),
   "utf8"
@@ -51,4 +55,10 @@ test("public trailer RPC is invoker-only and delegates to the private guarded im
 test("trailer count trigger only updates parent locks when the assignment changes", () => {
   assert.match(assignmentTriggerMigration, /after insert or delete or update of fleet_id,assigned_vehicle_id/i);
   assert.doesNotMatch(assignmentTriggerMigration, /after insert or delete or update on/i);
+});
+
+test("trip compliance gate locks the vehicle before its assigned trailers", () => {
+  assert.match(complianceLockMigration, /where v\.id=new\.vehicle_id and v\.fleet_id=new\.fleet_id\\n  for update/i);
+  assert.match(complianceLockMigration, /order by t\.id for update/i);
+  assert.match(complianceLockMigration, /refusing an unsafe lock-order patch/);
 });
