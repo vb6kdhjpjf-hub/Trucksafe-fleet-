@@ -337,7 +337,7 @@ export default function TasksPage() {
       const { latitude, longitude, speed, heading, accuracy } = position.coords;
       if (!isValidIsraelGpsCoordinates(latitude, longitude)
         || !isFreshGpsTimestamp(position.timestamp, now)
-        || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 500) {
+        || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 500) {
         setMessage("נקודת GPS לא נשמרה: המיקום מחוץ לאזור הפעילות, הנתון ישן או שהדיוק אינו מספיק.");
         return;
       }
@@ -346,6 +346,8 @@ export default function TasksPage() {
       try {
         const { error } = await supabase.from("trip_locations").insert({
           trip_id: trip.id, driver_id: trip.driver_id, latitude, longitude,
+          gps_fix_at: new Date(position.timestamp).toISOString(),
+          gps_accuracy_m: Number(accuracy.toFixed(3)),
           speed_kmh: speed == null || !Number.isFinite(speed) || speed < 0 ? null : Math.round(speed * 3.6 * 10) / 10,
           heading_degrees: heading == null || !Number.isFinite(heading) || heading < 0 || heading > 360 ? null : heading
         });
