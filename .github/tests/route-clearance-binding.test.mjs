@@ -47,6 +47,11 @@ test("canonical binding digest rejects non-JSON and non-finite values", () => {
   const arrayWithExtraProperty = ["safe"];
   arrayWithExtraProperty.extra = "not part of JSON";
   assert.throws(() => digestRouteBinding(arrayWithExtraProperty), /extra properties/);
+  assert.throws(() => digestRouteBinding({ [Symbol("hidden")]: 1 }), /symbol keys/);
+  const accessor = Object.defineProperty({}, "value", { enumerable: true, get() { return 1; } });
+  assert.throws(() => digestRouteBinding(accessor), /data properties/);
+  const nonEnumerable = Object.defineProperty({}, "hidden", { value: 1 });
+  assert.throws(() => digestRouteBinding(nonEnumerable), /data properties/);
 });
 
 test("accepts a fresh approved assessment bound to the exact daily plan and load revision", () => {
