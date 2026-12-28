@@ -90,7 +90,8 @@ test("rejects unsupported sources, unknown fields, invalid datasets and malforme
     { ...requestBody(), datasetKeys: ["vehicles", "vehicles"] },
     { ...requestBody(), datasetKeys: ["not_a_dataset"] },
     { ...requestBody(), idempotencyKey: "not-a-uuid" },
-    { ...requestBody(), sourceLabel: "x".repeat(121) }
+    { ...requestBody(), sourceLabel: "x".repeat(121) },
+    { ...requestBody(), sourceLabel: "bad\\nlabel" }
   ];
   for (const body of invalid) {
     const f = fixture();
@@ -115,6 +116,22 @@ test("rejects missing credentials and wrong content type before database writes"
   }), { env, createSupabaseClient });
   assert.equal(wrongType.status, 415);
   assert.equal(created, false);
+});
+
+test("normalizes idempotency UUIDs before invoking the database", async () => {
+  const f = fixture();
+  const body = { ...requestBody(), idempotencyKey: idempotencyKey.toUpperCase() };
+  const result = await handleCreateEnterpriseImportJob(request(body), { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(result.status, 201);
+  assert.equal(f.calls.rpc[0][1].p_idempotency_key, idempotencyKey);
+});
+
+test("rejects an oversized JSON request before any RPC", async () => {
+  const f = fixture();
+  const body = { ...requestBody(), extra: "x".repeat(5000) };
+  const result = await handleCreateEnterpriseImportJob(request(body), { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(result.status, 413);
+  assert.equal(f.calls.rpc.length, 0);
 });
 
 test("returns the existing advanced job state on an idempotent retry", async () => {
