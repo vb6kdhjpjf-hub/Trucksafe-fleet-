@@ -317,3 +317,19 @@ The metadata inventory surfaced two authenticated overloads of `create_shipment_
 - The current shipment UI sends `p_task_id` explicitly (including null), so its RPC call targets the 12-argument overload. When a task ID is supplied, that overload locks and validates the task, checks driver/vehicle assignment and delivery stop types, and only permits a retry after task start/completion when the exact idempotent shipment is already linked to that task.
 - The 11-argument overload remains a callable path for creating customer shipments without task linkage. It performs its own customer/fleet/actor idempotency checks and is not, by itself, a proven authorization bypass; taskless shipments may be a supported workflow. However, its continued public RPC exposure should be explicitly classified as intentional compatibility or deprecated surface. Do not revoke it until all client/integration call sites and intended taskless-shipment workflows are inventoried.
 - No change was made to either overload. The review did not find a basis for declaring this a vulnerability; it is a compatibility and API-surface item for the remaining semantic audit.
+### Additional concurrency finding: customer archive versus site creation
+
+A focused review of `archive_customer`, `create_customer_site` and `create_customer_site_idempotent` identified a potential concurrent state-integrity race:
+
+- `archive_customer` currently checks for active customer sites and only afterwards updates the customer status to archived. It does not first lock the parent customer row.
+- `create_customer_site` checks that the customer is active using an unlocked EXISTS query, then inserts the site. The idempotent wrapper delegates to this function.
+- Under READ COMMITTED, a create-site transaction can verify the customer as active, pause before inserting; an archive transaction can observe no active sites and archive the customer; then the create transaction can insert an active site based on its earlier check. This can leave an archived customer with an active site. This is a code-path concurrency analysis, not an observed production incident or a reproduced two-session test.
+
+Recommended fix, pending a dedicated migration and concurrency tests:
+
+1. In `create_customer_site`, select and lock the same-fleet active customer row `FOR SHARE` before inserting the site. This allows concurrent site creations while serializing them against customer archival.
+2. In `archive_customer`, lock the same-fleet customer row `FOR UPDATE` first, validate it is active, then check for active sites while holding that lock, and finally archive it. The lock must precede the active-site check; adding a lock only at the final UPDATE would not close the race.
+3. Keep both direct and idempotent site creation paths routed through the locked function. Preserve fleet-role checks, same-fleet predicates, audit events and existing return/error contracts.
+4. Add deterministic two-session tests for both interleavings: site creation wins and archival is rejected; archival wins and site creation is rejected. Also test retry behavior and cross-fleet IDs.
+
+No function or database change was made in this review. This is a targeted integrity issue to address before enterprise production readiness, and should be implemented on a dedicated feature branch rather than bundled into the scanner PR.
