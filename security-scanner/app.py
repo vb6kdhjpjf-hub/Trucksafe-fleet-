@@ -24,7 +24,7 @@ def scan_bytes(payload):
         raise ScanError("invalid_size")
     with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as sock:
         sock.settimeout(TIMEOUT)
-        sock.sendall(b"zINSTREAM\\0")
+        sock.sendall(b"zINSTREAM\0")
         for offset in range(0, len(payload), 65536):
             chunk = payload[offset:offset + 65536]
             sock.sendall(len(chunk).to_bytes(4, "big") + chunk)
@@ -35,9 +35,9 @@ def scan_bytes(payload):
             if not part:
                 break
             response.extend(part)
-            if b"\\0" in part or b"\\n" in part:
+            if b"\0" in part or b"\n" in part:
                 break
-    result = bytes(response).decode("utf-8", "replace").strip("\\0\\r\\n")
+    result = bytes(response).decode("utf-8", "replace").strip("\0\r\n")
     if result.endswith(": OK"):
         return "clean"
     if result.endswith(" FOUND"):
@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"status": "not_found"})
         try:
             with socket.create_connection((HOST, PORT), timeout=3) as sock:
-                sock.sendall(b"zPING\\0")
+                sock.sendall(b"zPING\0")
                 if b"PONG" not in sock.recv(32):
                     raise ScanError("not_ready")
             return self.reply(200, {"status": "ready"})
