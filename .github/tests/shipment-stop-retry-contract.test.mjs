@@ -31,4 +31,6 @@ test("shipment UI retries the exact saved attempt instead of generating a new ev
   assert.match(page, /p_results:attempt\.payload/);
   assert.match(page, /clearShipmentStopAttempt\(window\.sessionStorage,storageKey,attempt\.eventKey\)/);
   assert.match(page, /setResults\(current=>\(\{\.\.\.current,\[stop\.id\]:\{\.\.\.restored/);
+  assert.match(page, /המסירה נשמרה בהצלחה, אך רענון הרשימה נכשל/);
+  assert.match(page, /אין לשלוח שוב את המסירה/);
 });
