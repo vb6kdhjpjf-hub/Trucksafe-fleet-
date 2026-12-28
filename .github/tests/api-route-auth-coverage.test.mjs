@@ -17,24 +17,30 @@ async function collectRouteFiles(directory) {
   return found;
 }
 
-test("every API route explicitly resolves authenticated fleet membership", async () => {
+test("every API route uses the shared fleet gate or a dedicated documented authorization boundary", async () => {
   const routeFiles = (await collectRouteFiles("app/api")).sort();
   assert.ok(routeFiles.length > 0, "API route discovery must not silently return an empty set");
 
   const failures = [];
   for (const path of routeFiles) {
     const source = await readFile(path, "utf8");
-    const importsFleetGate = /from\s+["'][^"']*lib\/fleet-api-access\.mjs["']/.test(source);
-    const invokesFleetGate = /\bresolveFleetApiAccess\s*\(/.test(source);
-    if (!importsFleetGate || !invokesFleetGate) {
-      failures.push(relative(process.cwd(), path));
+    const relativePath = relative(process.cwd(), path);
+    if (relativePath === "app/api/enterprise-import/jobs/route.js") {
+      // This endpoint accepts an explicit fleet selector for owners with multiple
+      // fleets. Its handler verifies Auth + owner membership, and the RPC re-checks
+      // auth.uid() and owner role inside the database transaction.
+      if (!/handleCreateEnterpriseImportJob/.test(source)) failures.push(relativePath);
+      continue;
     }
+    const importsFleetGate = /from\\s+["'][^"']*lib\\/fleet-api-access\\.mjs["']/.test(source);
+    const invokesFleetGate = /\\bresolveFleetApiAccess\\s*\\(/.test(source);
+    if (!importsFleetGate || !invokesFleetGate) failures.push(relativePath);
   }
 
   assert.deepEqual(
     failures,
     [],
-    "Every API route must use resolveFleetApiAccess. If a future route is intentionally public, add an explicit reviewed exemption with a documented reason."
+    "Every API route must use the shared fleet gate or an explicit, reviewed, server-verified authorization boundary."
   );
 });
 
