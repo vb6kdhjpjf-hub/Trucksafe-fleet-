@@ -26,6 +26,11 @@ test("quarantine upload completion verifies object size and MIME before marking 
   assert.match(route, /mark_file_scan_uploaded/);
 });
 
+test("incident photo upload requires an existing incident owned by the uploader", () => {
+  assert.match(route, /if \(!existing\) return \{ error: "יש ליצור ולשמור את דיווח האירוע לפני העלאת תמונה\."/);
+  assert.match(route, /existing\.created_by !== user\.id \|\| existing\.photo_path !== path/);
+});
+
 test("signed read route requires a clean scan and still uses user-scoped Storage authorization", () => {
   assert.match(route, /get_clean_file_scan_job_by_path/);
   assert.match(route, /state === "clean"/);
