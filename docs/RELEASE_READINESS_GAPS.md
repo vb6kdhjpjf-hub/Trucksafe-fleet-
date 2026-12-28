@@ -259,3 +259,13 @@ The remaining release blockers include:
 PR #89 remains open/draft and candidate-only. No Production change, merge to main, paid worker provisioning, or Production deployment is authorized.
 
 - **Live-trip GPS telemetry:** the driver page currently rejects stale fixes and reported accuracy above 500 m before insert, but the `trip_locations` row stores coordinates, speed and heading only. It does not persist the device-reported fix timestamp or accuracy. Add a separately labelled unverified-evidence contract with server receipt time and database-bound validation before using stored samples for audit or customer-facing proof. Client-side checks alone are bypassable and must not be described as server verification.
+
+
+## Supabase Test security-advisor triage — 28 December 2026
+
+Read-only advisor review of Test returned two categories:
+
+- Six `rls_enabled_no_policy` informational findings. The private idempotency/scan tables intentionally have no client policies. `public.enterprise_import_staging` also intentionally has no authenticated policy or client grants; the Test grant audit showed only `postgres` and `service_role` table privileges. This is default-deny for authenticated clients, not a reason to add a broad policy. The remaining two public findings (`shipment_customer_request_bindings`, `work_order_request_bindings`) require separate owner/grant review before classifying.
+- Forty-three authenticated-callable `SECURITY DEFINER` functions were enumerated. All 43 have a fixed empty `search_path`, contain an `auth.uid()` check, and reference a fleet-membership/role guard. This is a useful baseline triage, not a proof that every function's authorization and data invariants are correct; retain a per-function review and targeted negative tests as a release gate.
+
+The `trip_locations` table has RLS enabled and two narrow policies in Test: insert only for the active trip's assigned authenticated driver, and select only for authorized fleet roles or the active assigned driver. Its `recorded_at` defaults to database `now()`; client tracking currently does not persist device-reported fix timestamp or accuracy in separate columns. No database changes were made during this audit.
