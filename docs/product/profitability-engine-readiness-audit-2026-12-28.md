@@ -287,3 +287,26 @@ A fresh Supabase security-advisor run on the Test project reported:
 ### Security decision
 
 No RLS policies, grants, Auth settings, indexes, functions or business data were changed in response to these advisories. The current internal-table grants were verified as not directly accessible to anon/authenticated. The 43 SECURITY DEFINER warnings remain an explicit audit backlog and must be triaged function-by-function before enterprise production readiness; the latest scanner CI success does not close this separate database authorization review.
+## Follow-up: final CI verification and SECURITY DEFINER inventory — 28 December 2026
+
+### Corrected CI status and latest successful run
+
+- Correction to the earlier run-1705 note above: run #1705 (52279092556) did **not** complete successfully. Its unit-and-safety job passed, but its live ClamAV job was cancelled during the FreshClam reload step; scanner API startup and clean/EICAR worker checks were skipped. Logs show the ClamAV database update/reload was still progressing when the job received a cancellation signal. This was not a malware-verdict failure, but it is not a passing live-integration result.
+- The subsequent run #1710 (52279419107) for commit 4e1cd2c83cc7f5c969f10be5136ee1430980ebe8 completed with overall conclusion SUCCESS. Both jobs passed: unit-and-safety-tests (locked install, dependency audit, complete test suite, isolated scanner protocol and Next.js build) and clamav-live-integration (container initialization, FreshClam reload, authenticated scanner API startup, and actual clean/EICAR verdicts through the worker).
+- Run #1710 is the current verified CI evidence for this branch head. It proves the CI-container integration only, not a persistent private worker host for Preview/Production.
+
+### Broad SECURITY DEFINER metadata inventory
+
+A read-only metadata/definition inventory of the 43 public SECURITY DEFINER functions executable by authenticated on the Test project found:
+
+- 43/43 are not executable by anon.
+- 43/43 set an empty search_path.
+- 43/43 reference auth.uid() and include a fleet guard reference (has_fleet_role or is_fleet_member).
+- 43/43 reference the supplied fleet identifier in their definitions.
+- 36/43 contain explicit row-locking clauses; 39/43 contain INSERT statements, 29/43 UPDATE statements, one contains DELETE, 23/43 reference audit-related objects and 13/43 reference idempotency-related logic.
+
+These are useful broad structural indicators and reduce concern that the advisor warnings represent unprotected anonymous entry points. They are **not** a semantic proof of authorization: a textual guard reference does not prove every branch and every referenced row is scoped correctly, nor that each role is appropriate for the action. The 43 functions remain to be reviewed in smaller groups by function purpose, input-controlled object IDs, fleet/customer/driver scope, row-lock order, state transition, audit trail, idempotency and negative cross-fleet/role tests. No blanket privilege revocation is appropriate based on the advisor warning alone.
+
+### Current decision
+
+No database grants, function definitions, RLS policies, Auth settings or business rows were changed. The Test Auth leaked-password setting remains unchanged pending authorized owner-level configuration. The scanner feature flag remains OFF; no private worker host or final Storage RLS cutover has been provisioned. PR #89 remains open and draft; no merge to main or Production deployment was performed.
