@@ -114,6 +114,42 @@ jobs:
             IF to_regclass('public.vehicle_special_equipment') IS NULL THEN
               RAISE EXCEPTION 'public.vehicle_special_equipment missing after replay';
             END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='trip_locations'
+                AND column_name='gps_fix_at'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='trip_locations'
+                AND column_name='gps_accuracy_m'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='trip_locations'
+                AND column_name='gps_received_at'
+            ) THEN
+              RAISE EXCEPTION 'trip_locations GPS evidence columns missing after replay';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger
+              WHERE tgrelid='public.trip_locations'::regclass
+                AND tgname='trip_locations_stamp_gps_evidence'
+                AND NOT tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'trip_locations server evidence trigger missing after replay';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_policies
+              WHERE schemaname='public' AND tablename='trip_locations'
+                AND policyname='trip_locations_insert_authorized'
+                AND with_check LIKE '%gps_fix_at%'
+            ) THEN
+              RAISE EXCEPTION 'trip_locations server GPS freshness policy missing after replay';
+            END IF;
+            IF NOT has_column_privilege('authenticated','public.trip_locations','gps_fix_at','INSERT')
+               OR NOT has_column_privilege('authenticated','public.trip_locations','gps_accuracy_m','INSERT')
+               OR has_column_privilege('authenticated','public.trip_locations','recorded_at','INSERT') THEN
+              RAISE EXCEPTION 'trip_locations client GPS column grants are not narrowly scoped';
+            END IF;
           END $$;
           SELECT 'migration_count=' || count(*) FROM supabase_migrations.schema_migrations;
           SELECT 'public_tables=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
