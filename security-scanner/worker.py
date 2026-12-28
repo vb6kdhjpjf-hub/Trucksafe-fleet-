@@ -142,13 +142,21 @@ def process_job(job):
         digest = validate_payload(payload, job["expected_size"], job["expected_mime"])
         verdict = scan_payload(payload)
         if verdict == "infected":
-            delete_object("truck-safe-quarantine", quarantine_path)
             finish_job(job_id, "infected", digest=digest)
+            try:
+                delete_object("truck-safe-quarantine", quarantine_path)
+            except WorkerError:
+                log.warning("infected quarantine cleanup deferred job_id=%s", job_id)
             log.warning("scan rejected job_id=%s", job_id)
             return "infected"
         upload_final(job["target_bucket"], job["target_path"], payload, job["expected_mime"], digest)
-        delete_object("truck-safe-quarantine", quarantine_path)
         finish_job(job_id, "clean", digest=digest)
+        try:
+            delete_object("truck-safe-quarantine", quarantine_path)
+        except WorkerError:
+            # The final object is already clean and released. A private
+            # quarantine orphan is safe; cleanup can be retried separately.
+            log.warning("clean quarantine cleanup deferred job_id=%s", job_id)
         log.info("scan released job_id=%s", job_id)
         return "clean"
     except WorkerError as exc:
