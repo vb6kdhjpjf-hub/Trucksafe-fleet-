@@ -17,9 +17,11 @@ on:
       - feature/unassigned-operational-mileage-2026-12
       - feature/maintenance-cost-reserve-model-2026-12
       - fix/trip-gps-evidence-audit-2026-12-28
+      - feature/enterprise-import-job-api-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
+      - fix/trip-gps-evidence-audit-2026-12-28
       - product/profit-os-blueprint-2026-12
       - feature/delivery-acceptance-accounting-2026-12
       - feature/customer-pricing-profit-foundation-2026-12
