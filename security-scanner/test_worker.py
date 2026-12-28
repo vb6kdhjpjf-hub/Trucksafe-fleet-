@@ -57,7 +57,7 @@ class WorkerPipelineTests(unittest.TestCase):
         download.side_effect = lambda *a: (order.append("download") or b"%PDF-1.7")
         scan.side_effect = lambda *_: (order.append("scan") or "clean")
         upload.side_effect = lambda *a: order.append("upload")
-        finish.side_effect = lambda *a, **k: order.append("finish")
+        finish.side_effect = lambda *a, **k: (order.append("finish") or "clean")
         delete.side_effect = lambda *a: order.append("delete")
         self.job["expected_size"] = len(b"%PDF-1.7")
         self.assertEqual(process_job(self.job), "clean")
@@ -80,6 +80,20 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(process_job(self.job), "infected")
         upload.assert_not_called()
         self.assertEqual(order, ["download", "scan", "finish", "delete"])
+
+    @patch("worker.delete_object")
+    @patch("worker.finish_job", return_value="scanning")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload", return_value="clean")
+    @patch("worker.download_object", return_value=b"%PDF-1.7")
+    def test_unconfirmed_clean_state_keeps_quarantine_copy(
+        self, download, scan, upload, finish, delete
+    ):
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.assertEqual(process_job(self.job), "retryable_error")
+        upload.assert_called_once()
+        delete.assert_not_called()
+        self.assertEqual(finish.call_args_list[-1].args[1], "retryable_error")
 
     @patch("worker.delete_object")
     @patch("worker.finish_job")
