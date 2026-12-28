@@ -18,7 +18,7 @@ test("interrupted legacy quarantine uploads remain eligible for idempotent retry
 
 test("legacy jobs cannot be claimed until the quarantine copy is complete", () => {
   const raceFix = fs.readFileSync(
-    "supabase/migrations/20261228120000_fix_legacy_backfill_upload_claim_race.sql",
+    "supabase/migrations/20261228055424_fix_legacy_backfill_upload_claim_race.sql",
     "utf8"
   );
   assert.match(raceFix, /'pending_upload', null/);
@@ -28,7 +28,7 @@ test("legacy jobs cannot be claimed until the quarantine copy is complete", () =
 
 test("normal upload expiry cannot strand an interrupted legacy backfill", () => {
   const leaseMigration = fs.readFileSync(
-    "supabase/migrations/20261228121500_preserve_interrupted_legacy_pending_jobs.sql",
+    "supabase/migrations/20261228055433_preserve_interrupted_legacy_pending_jobs.sql",
     "utf8"
   );
   assert.match(leaseMigration, /j\.source_type = 'upload'/);
