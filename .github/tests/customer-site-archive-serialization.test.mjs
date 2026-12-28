@@ -24,7 +24,7 @@ test("customer archival locks the parent before checking active sites", () => {
 
 test("customer price-list creation locks the active customer before inserting", () => {
   const priceListStart = referenceMigration.indexOf("CREATE OR REPLACE FUNCTION public.create_price_list");
-  const priceListLock = referenceMigration.indexOf("FOR SHARE;", priceListStart);
+  const priceListLock = referenceMigration.toLowerCase().indexOf("for share;", priceListStart);
   const priceListInsert = referenceMigration.indexOf("insert into public.price_lists", priceListLock);
   assert.ok(priceListLock > priceListStart && priceListInsert > priceListLock);
   assert.match(referenceMigration, /WHERE c\.fleet_id=p_fleet_id and c\.id=p_customer_id and c\.status='active'\s+for share/i);
