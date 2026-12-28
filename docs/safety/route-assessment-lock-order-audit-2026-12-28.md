@@ -93,3 +93,12 @@ The current base of this route-clearance branch still contains the earlier trail
 - The trip-compliance gate locks the parent vehicle and then assigned trailers in stable ID order.
 
 This is a separate draft and is not part of PR #96's current base. Treat it as a required dependency to reconcile before any route-assessment trip-start migration is authored or merged. Do not assume its protections are active in this branch until the exact migration set is integrated and verified. Its own CI and Test-schema verification remain separate evidence; it does not authorize Production changes.
+
+
+## Task-assignment trigger interaction — do not add task locks after driver lock
+
+The task-assignment eligibility trigger in `20261118194500_guard_task_assignment_eligibility.sql` runs BEFORE task INSERT/assignment UPDATE. PostgreSQL has already locked the target task row for an UPDATE when the trigger runs; the trigger then explicitly locks driver -> vehicle. The status-activation guard also revalidates the driver and locks the vehicle.
+
+The daily-plan trip-start RPC currently locks driver -> plan -> vehicle and reads the plan's tasks without taking additional task-row locks. Do not add `FOR UPDATE` locks on task rows after taking the driver lock: a concurrent task-assignment UPDATE can already hold its task row while waiting for the same driver, creating the cycle task -> driver versus driver -> task. Any future stronger task snapshot lock requires a redesigned global order that also reconciles plan-first stop-mapping writers and task-first trip completion; it must not be added as an isolated patch.
+
+The existing parent locks are still meaningful: a concurrent assignment cannot complete its trigger's driver/vehicle validation while trip start holds those rows, and the daily-plan row serializes task membership changes. However, this observation is not a substitute for two-session tests of task assignment/status changes racing with daily-plan start, and every task mutation path must be checked for a bypass that does not take the same parent locks.
