@@ -16,7 +16,7 @@ test("final evidence SELECT policies add clean scan without adding a permissive 
   ]) {
     assert.match(migration, new RegExp("alter policy " + policy));
   }
-  assert.equal((migration.match(/private\\.file_scan_is_clean\\(bucket_id,name\\)/g) || []).length, 4);
+  assert.equal(migration.split("private.file_scan_is_clean(bucket_id,name)").length - 1, 4);
   assert.doesNotMatch(migration, /create policy/i);
 });
 
