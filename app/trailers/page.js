@@ -100,25 +100,28 @@ export default function TrailersPage(){
    length_cm:form.length_cm===""?null:Number(form.length_cm),width_cm:form.width_cm===""?null:Number(form.width_cm),
    height_cm:form.height_cm===""?null:Number(form.height_cm),axle_count:form.axle_count===""?null:Number(form.axle_count),
    test_due_at:form.test_due_at||null,insurance_due_at:form.insurance_due_at||null,registration_due_at:form.registration_due_at||null,
-   status:form.status,notes:form.notes.trim()||null,updated_at:new Date().toISOString()
+   status:form.status,notes:form.notes.trim()||null
   };
-  const requestPayload=JSON.stringify({...payload,updated_at:null});
+  const requestPayload=JSON.stringify(payload);
   if(!editing&&(!createRequestRef.current||createRequestRef.current.payload!==requestPayload)){
    createRequestRef.current={payload:requestPayload,id:globalThis.crypto.randomUUID()};
   }
   const trailerId=editing?.id||createRequestRef.current.id;
   const saveLockToken={};saveInFlightRef.current=saveLockToken;setBusy(true);setMessage("");
   try{
-   const result=editing
-    ?await withTimeout(supabase.from("trailers").update(payload).eq("id",trailerId).eq("fleet_id",fleet.id).select("id").maybeSingle(),15000,"שמירת פרטי הנגרר ארכה יותר מדי.")
-    :await withTimeout(supabase.from("trailers").insert({...payload,id:trailerId,fleet_id:fleet.id}).select("id").single(),15000,"שמירת הנגרר ארכה יותר מדי. ניתן לנסות שוב; מזהה הבקשה נשמר כדי למנוע כפילות.");
-   if(result.error||!result.data?.id){
+   const result=await withTimeout(
+    supabase.rpc("save_trailer",{p_fleet_id:fleet.id,p_trailer_id:trailerId,p_payload:payload}),
+    15000,editing?"שמירת פרטי הנגרר ארכה יותר מדי.":"שמירת הנגרר ארכה יותר מדי. ניתן לנסות שוב; מזהה הבקשה נשמר כדי למנוע כפילות."
+   );
+   const savedId=result.data;
+   if(result.error||savedId!==trailerId){
     // A lost response may follow a committed write. Verify the same UUID and
     // exact update timestamp before telling the user to retry.
     const {data:existing,error:lookupError}=await withTimeout(supabase.from("trailers")
-      .select("id,updated_at,registration_number").eq("id",trailerId).eq("fleet_id",fleet.id).maybeSingle(),10000,"אימות שמירת הנגרר ארך יותר מדי.");
+      .select("id,updated_at,registration_number,assigned_vehicle_id,notes").eq("id",trailerId).eq("fleet_id",fleet.id).maybeSingle(),10000,"אימות שמירת הנגרר ארך יותר מדי.");
     const committed=!!existing&&existing.registration_number===payload.registration_number&&
-      (!editing||Date.parse(existing.updated_at)===Date.parse(payload.updated_at));
+      existing.assigned_vehicle_id===payload.assigned_vehicle_id&&existing.notes===payload.notes&&
+      (!editing||Date.parse(existing.updated_at)>Date.parse(editing.updated_at));
     if(lookupError||!committed){
      if(lookupError&&isCurrent())setMessage("לא ניתן לוודא אם הנגרר נשמר. רענן את הרשימה ובדוק לפני ניסיון נוסף.");
      else throw result.error||new Error("לא התקבל אישור שמירת הנגרר.");
@@ -152,7 +155,7 @@ export default function TrailersPage(){
       {fields.map(([key,label])=><label key={key}>{label}<input type={key.endsWith("_at")?"date":"text"} inputMode={["year","axle_count"].includes(key)?"numeric":["gross_weight_kg","tare_weight_kg","length_cm","width_cm","height_cm"].includes(key)?"decimal":"text"} value={form[key]} maxLength={key==="registration_number"?32:undefined} onChange={e=>setForm(p=>({...p,[key]:e.target.value}))}/></label>)}
       <label>סוג נגרר<select value={form.trailer_type} onChange={e=>setForm(p=>({...p,trailer_type:e.target.value}))}><option value="general">כללי</option><option value="flatbed">משטח</option><option value="refrigerated">קירור</option><option value="low_loader">מוביל נמוך</option><option value="tanker">מכלית</option><option value="container">מכולה</option><option value="other">אחר</option></select></label>
       <label>רכב גורר משויך<select value={form.assigned_vehicle_id} onChange={e=>setForm(p=>({...p,assigned_vehicle_id:e.target.value}))}><option value="">ללא שיוך קבוע</option>{vehicles.map(v=><option key={v.id} value={v.id}>{[v.registration_number,v.make,v.model].filter(Boolean).join(" · ")}</option>)}</select></label>
-      <label>סטטוס<select value={form.status} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="available">זמין</option><option value="assigned">משויך</option><option value="in_use">בשימוש</option><option value="maintenance">בתחזוקה</option><option value="inactive">לא פעיל</option></select></label>
+      <label>סטטוס<select value={form.status} onChange={e=>setForm(p=>({...p,status:e.target.value}))}><option value="available">זמין</option><option value="assigned">משויך</option>{form.status==="in_use"&&<option value="in_use" disabled>בשימוש — מנוהל אוטומטית</option>}<option value="maintenance">בתחזוקה</option><option value="inactive">לא פעיל</option></select></label>
       <label style={{gridColumn:"1 / -1"}}>הערות<textarea rows={2} value={form.notes} onChange={e=>setForm(p=>({...p,notes:e.target.value}))}/></label>
      </div>
      <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy?"שומר...":"שמירת נגרר"}</button><button type="button" className="secondary-btn" onClick={()=>{setShowForm(false);setEditing(null);setForm(blank);}}>ביטול</button></div>
