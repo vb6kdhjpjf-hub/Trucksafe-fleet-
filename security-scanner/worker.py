@@ -151,17 +151,14 @@ def process_job(job):
         verdict = scan_payload(payload)
         if verdict == "infected":
             finish_job(job_id, "infected", digest=digest)
-            if job.get("source_type") == "legacy":
+            # Preserve the original legacy object. The later clean-scan RLS
+            # gate makes infected evidence unreadable without destroying it.
+            # Keep the quarantine copy as well for controlled investigation.
+            if job.get("source_type") != "legacy":
                 try:
-                    delete_object(job["target_bucket"], job["target_path"])
+                    delete_object("truck-safe-quarantine", quarantine_path)
                 except WorkerError:
-                    # The RLS clean-scan gate still blocks this object. Keep
-                    # the quarantine copy for investigation and retry cleanup.
-                    log.warning("infected legacy source cleanup deferred job_id=%s", job_id)
-            try:
-                delete_object("truck-safe-quarantine", quarantine_path)
-            except WorkerError:
-                log.warning("infected quarantine cleanup deferred job_id=%s", job_id)
+                    log.warning("infected quarantine cleanup deferred job_id=%s", job_id)
             log.warning("scan rejected job_id=%s", job_id)
             return "infected"
         upload_final(job["target_bucket"], job["target_path"], payload, job["expected_mime"], digest)
