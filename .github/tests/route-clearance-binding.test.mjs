@@ -13,6 +13,7 @@ const expected = {
   ...ids,
   stop_sequence_digest: digest([{ stop: 1 }, { stop: 2 }]),
   cargo_digest: digest({ weightKg: 12000, pallets: 8 }),
+  weight_evidence_digest: digest({ grossKg: 18000, axleKg: [5000, 6000, 7000], source: "certified_scale", measuredAt: "2026-12-28T11:55:00.000Z", verified: true }),
   vehicle_profile_digest: digest({ heightCm: 390, grossWeightKg: 26000 }),
   route_result_digest: digest({ provider: "here", sections: 2 }),
   restriction_catalogue_digest: digest({ count: 12, revision: "test-revision" })
@@ -54,7 +55,7 @@ test("rejects cross-fleet, cross-task, driver and vehicle reuse", () => {
 });
 
 test("rejects changed stops, cargo, vehicle profile, provider result or restriction snapshot", () => {
-  for (const key of ["stop_sequence_digest", "cargo_digest", "vehicle_profile_digest", "route_result_digest", "restriction_catalogue_digest"]) {
+  for (const key of ["stop_sequence_digest", "cargo_digest", "weight_evidence_digest", "vehicle_profile_digest", "route_result_digest", "restriction_catalogue_digest"]) {
     const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: digest({ changed: key }) }, now });
     assert.equal(result.valid, false, key);
     assert.equal(result.reason, `binding_mismatch:${key}`);
