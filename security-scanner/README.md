@@ -21,7 +21,7 @@ Never commit the .env file or any secret values.
 2. Run docker compose up --build.
 3. Wait for ClamAV database initialization and scanner_api health.
 4. The worker polls service-role-only RPCs, reads the exact quarantine object, validates file signature/size, computes SHA-256, scans bytes, and copies only a clean object to its final private bucket.
-5. The worker records the verdict only after the final copy and quarantine cleanup. A retry can safely recognize an already-copied final object only when its SHA-256 matches exactly.
+5. The worker records a clean verdict only after the final copy succeeds, then performs best-effort quarantine cleanup. A retry can safely recognize an already-copied final object only when its SHA-256 matches exactly.
 
 ## Failure behavior
 - Unknown file signatures, MIME/size mismatch, scanner errors, timeouts, and storage failures do not produce a clean verdict.
