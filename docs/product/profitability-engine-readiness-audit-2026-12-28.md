@@ -333,3 +333,15 @@ Recommended fix, pending a dedicated migration and concurrency tests:
 4. Add deterministic two-session tests for both interleavings: site creation wins and archival is rejected; archival wins and site creation is rejected. Also test retry behavior and cross-fleet IDs.
 
 No function or database change was made in this review. This is a targeted integrity issue to address before enterprise production readiness, and should be implemented on a dedicated feature branch rather than bundled into the scanner PR.
+### Customer-site/archive race remediation status
+
+The targeted remediation is now implemented in draft PR #92 on branch `fix/customer-site-archive-serialization-2026-12-28` and applied to the hosted Test project:
+
+- `create_customer_site` now takes `FOR SHARE` on the same-fleet active customer row before inserting a site.
+- `archive_customer` now takes `FOR UPDATE` on the same-fleet active customer row before checking for active sites and changing the customer status.
+- The existing idempotent site-creation wrapper continues to delegate to the locked function, so both direct internal and idempotent creation paths use the same serialization point.
+- The Test migration is recorded as version `20261228105316` and the repository migration filename was aligned to that exact version.
+- Read-back verified SECURITY DEFINER, empty search_path, and preserved grants: `archive_customer` remains authenticated-executable and anon-inaccessible; `create_customer_site` remains unavailable for direct authenticated execution, as before.
+- A static lock-order contract test was added to `test:commercial`. A deterministic two-session concurrency integration test and PR #92 CI run remain pending; do not claim the race is fully end-to-end verified yet.
+
+No Production schema or data was changed. PR #92 remains a draft and has not been merged.
