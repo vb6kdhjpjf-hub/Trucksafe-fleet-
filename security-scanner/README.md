@@ -31,6 +31,16 @@ Never commit the .env file or any secret values.
 - Quarantine remains private and has no authenticated Storage policies.
 - Logs contain job IDs and bounded error codes, not file contents, filenames, or auth tokens.
 
+## Legacy-file backfill (manual maintenance step)
+
+The backfill command is intentionally not part of the always-on worker. After the private host is provisioned and the owner explicitly approves copying existing Test files into quarantine, run:
+
+    docker compose --profile maintenance run --rm backfill
+
+It lists only objects whose first path segment maps to an existing fleet, resolves a valid uploader or fleet owner, verifies size and file signature, and queues a byte-for-byte copy into the private quarantine bucket. It does not alter or delete the original object. The normal worker then scans the copy; a clean verdict is recorded only after the final object hash is confirmed. Orphaned objects from deleted fleets/users are skipped and remain untouched.
+
+Do not run this against Production without separate explicit authorization.
+
 ## Remaining integration work
 - An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
 - The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off and must remain off until the worker is hosted, Test end-to-end checks pass, legacy files are backfilled, and final-bucket RLS blocks direct bypass uploads/reads.
