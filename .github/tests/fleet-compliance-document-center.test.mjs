@@ -306,7 +306,10 @@ test("driver compliance document reads are explicitly fleet scoped and hide arch
 
 test("trailer creation keeps the same idempotency UUID across uncertain retries",()=>{
  assert.match(trailers,/createRequestRef=useRef\(null\)/);
- assert.match(trailers,/requestPayload=JSON\.stringify\(\{\.\.\.payload,updated_at:null\}\)/);
+ assert.match(trailers,/requestPayload=JSON\.stringify\(payload\)/);
+ assert.match(trailers,/supabase\.rpc\("save_trailer"/);
+ assert.doesNotMatch(trailers,/supabase\.from\("trailers"\)\.insert\(/);
+ assert.doesNotMatch(trailers,/supabase\.from\("trailers"\)\.update\(/);
  assert.match(trailers,/createRequestRef\.current\.payload!==requestPayload/);
  assert.match(trailers,/id:globalThis\.crypto\.randomUUID\(\)/);
  assert.match(trailers,/const trailerId=editing\?\.id\|\|createRequestRef\.current\.id/);
