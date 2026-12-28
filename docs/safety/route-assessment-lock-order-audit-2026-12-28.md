@@ -95,6 +95,15 @@ The current base of this route-clearance branch still contains the earlier trail
 This is a separate draft and is not part of PR #96's current base. Treat it as a required dependency to reconcile before any route-assessment trip-start migration is authored or merged. Do not assume its protections are active in this branch until the exact migration set is integrated and verified. Its own CI and Test-schema verification remain separate evidence; it does not authorize Production changes.
 
 
+## Test-schema functional conflict — task promotion versus open-shipment guard
+
+A separate read-only inspection of the current TruckSafe Test database found a task trigger named `zz_tasks_reject_open_shipment_vehicle` on INSERT and UPDATE of `fleet_id`, `assigned_vehicle_id`, or `status`. Its trigger function `private.reject_task_vehicle_if_open_shipment()` returns early only when the new task has no vehicle or its status is outside `assigned`/`in_progress`; otherwise it locks the vehicle and raises if any shipment assigned to that vehicle has status `planned`, `assigned`, `in_transit`, `partially_delivered`, or `delivery_exception`. The inspected function contains no exemption for the task's own shipment or shipments attached to the same active daily plan.
+
+Both trip-start RPCs promote task status to `in_progress`: `start_trip_with_inspection` updates its task, and `start_daily_work_plan_trip` updates every task attached to the plan. The daily-plan flow intentionally starts with open shipments assigned to the same driver/vehicle and attached to its physical stops. Therefore, on the inspected Test schema, the task-status trigger appears to reject the expected promotion and roll back daily-plan trip creation whenever those open shipments exist. This is a static control-flow conflict established from the live function/trigger definitions; no business rows were created or modified to reproduce it.
+
+Before relying on daily-plan start or adding route-clearance consumption, locate the owning migration and redesign this guard so it permits only shipments explicitly belonging to the same task or the same active daily plan with matching fleet/driver/vehicle, while continuing to reject unrelated open shipments. Add rollback-only and two-session tests proving that valid single-task and multi-task daily runs can start, and that cross-plan/cross-driver/cross-vehicle shipment conflicts remain blocked. Do not remove the guard or broadly exempt all shipments on a vehicle.
+
+
 ## Candidate remediation sequence — design only, not yet implemented
 
 A candidate way to remove the daily-start task/driver cycle is to lock the complete, stable set of tasks attached to an already-active plan before acquiring the driver lock, then preserve the existing driver -> plan -> vehicle parent sequence:
