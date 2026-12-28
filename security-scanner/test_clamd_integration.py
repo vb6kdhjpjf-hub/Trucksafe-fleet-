@@ -4,6 +4,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
+from app import scan_bytes
 from worker import SCANNER_URL, process_job, scan_payload
 
 
@@ -12,6 +13,10 @@ EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 @unittest.skipUnless(os.getenv("CLAMD_HOST"), "requires the live ClamAV CI service and scanner API")
 class ClamAVLiveIntegrationTests(unittest.TestCase):
+    def test_direct_clamd_clean_and_eicar_protocol(self):
+        self.assertEqual(scan_bytes(b"TruckSafe direct ClamAV fixture."), "clean")
+        self.assertEqual(scan_bytes(EICAR), "infected")
+
     def test_scanner_api_rejects_invalid_bearer_token(self):
         request = Request(
             SCANNER_URL,
