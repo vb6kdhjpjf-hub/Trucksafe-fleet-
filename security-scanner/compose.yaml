@@ -4,14 +4,17 @@ services:
     restart: unless-stopped
     volumes:
       - clamav_database:/var/lib/clamav
-    networks: [scanner_private]
+    networks:
+      - scanner_private
+      - clamav_egress
     healthcheck:
       test: ["CMD-SHELL", "clamdscan --ping 1"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 180s
-    # No published ports: clamd is private to this Docker network.
+    # No published ports: clamd is private. Only this service has outbound
+    # network access so FreshClam can update signatures.
   scanner_api:
     build: .
     restart: unless-stopped
@@ -21,6 +24,8 @@ services:
       SCAN_TOKEN: ${SCAN_TOKEN:?Set a random 32+ character SCAN_TOKEN}
       MAX_SCAN_BYTES: "41943040"
       SCAN_TIMEOUT_SECONDS: "90"
+      MAX_CONCURRENT_SCANS: "2"
+      UPLOAD_READ_TIMEOUT_SECONDS: "15"
     depends_on:
       clamav:
         condition: service_healthy
@@ -29,5 +34,6 @@ services:
 networks:
   scanner_private:
     internal: true
+  clamav_egress: {}
 volumes:
   clamav_database:
