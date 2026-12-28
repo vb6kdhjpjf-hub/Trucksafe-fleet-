@@ -77,3 +77,48 @@ test("rejects non-approved, replayed, expired, stale and future-dated assessment
   assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, checked_at: "2026-12-28T11:50:00.000Z" }, expected, now }).reason, "stale_or_expired");
   assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, checked_at: "2026-12-28T12:00:01.000Z" }, expected, now }).reason, "stale_or_expired");
 });
+
+
+test("accepts a standalone task with no daily plan when verified weighing evidence is bound", () => {
+  const standaloneExpected = {
+    ...expected,
+    plan_id: null,
+    load_revision: null,
+    weight_evidence_digest: digest({
+      grossKg: 18000,
+      axleKg: [5000, 6000, 7000],
+      source: "weighbridge_ticket",
+      reference: "WB-STANDALONE-0043",
+      measuredAt: "2026-12-28T11:55:00.000Z",
+      verified: true
+    })
+  };
+  const standaloneAssessment = {
+    ...approved,
+    ...standaloneExpected
+  };
+  assert.deepEqual(
+    validateRouteClearanceForTrip({ assessment: standaloneAssessment, expected: standaloneExpected, now }),
+    { valid: true }
+  );
+});
+
+test("rejects a standalone assessment carrying a plan revision or a plan assessment without a revision", () => {
+  const standaloneExpected = { ...expected, plan_id: null, load_revision: null };
+  assert.equal(
+    validateRouteClearanceForTrip({
+      assessment: { ...approved, plan_id: null, load_revision: 4 },
+      expected: standaloneExpected,
+      now
+    }).reason,
+    "binding_mismatch:load_revision"
+  );
+  assert.equal(
+    validateRouteClearanceForTrip({
+      assessment: { ...approved, load_revision: null },
+      expected: { ...expected, load_revision: null },
+      now
+    }).reason,
+    "binding_mismatch:load_revision"
+  );
+});
