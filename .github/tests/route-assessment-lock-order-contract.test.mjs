@@ -57,7 +57,7 @@ test("daily-plan trip start preserves driver -> plan -> vehicle row-lock order",
   assertInOrder(start, [
     "from public.drivers d",
     "for update;",
-    "from public.daily_work_plans p",
+    "select p.* into v_plan from public.daily_work_plans p",
     "for update;",
     "from public.vehicles v",
     "for update;"
@@ -79,7 +79,7 @@ test("ordinary task trip start and daily-plan trip start remain separate ungated
 
 test("trip completion locks parent records and linked operational rows before the trip row", () => {
   const finish = section(
-    tripLifecycleMigration,
+    dailyRouteMigration,
     "CREATE OR REPLACE FUNCTION public.finish_trip",
     "revoke all on function public.finish_trip"
   );
