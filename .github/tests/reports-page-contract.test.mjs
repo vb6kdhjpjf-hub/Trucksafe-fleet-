@@ -35,7 +35,17 @@ test("enterprise reports paginate trips, maintenance and incidents instead of si
  assert.match(page,/\.range\(maxRows,maxRows\)/);
  assert.match(page,/מספר הרשומות חרג ממגבלת הטעינה הבטוחה; לא הוצג דוח חלקי/);
  assert.match(page,/\.order\("started_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
- assert.match(page,/\.order\("completed_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
+ assert.match(page,/\.order\("created_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
  assert.match(page,/\.order\("reported_at",\{ascending:false\}\)\.order\("id",\{ascending:true\}\)/);
  assert.doesNotMatch(page,/\.limit\(500\)/);
+});
+
+test("reports read maintenance expenses from the active financial ledger, not the cleared legacy cost column",()=>{
+ assert.match(page,/from\("vehicle_maintenance_financials"\)/);
+ assert.match(page,/maintenance_records!inner\(id,vehicle_id,maintenance_type,completed_at,scheduled_at,status\)/);
+ assert.match(page,/\.eq\("status","active"\)\.in\("cost_kind",\["actual_service","direct_repair"\]\)/);
+ assert.match(page,/buildMaintenanceCostReportRows\(maintenanceFinancialRows/);
+ assert.match(page,/עתודות מתוכננות, היסטוריה לא מסווגת ורישומים שבוטלו אינם נכללים/);
+ assert.doesNotMatch(page,/from\("maintenance_records"\)/);
+ assert.doesNotMatch(page,/\.not\("cost","is",null\)/);
 });
