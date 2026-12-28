@@ -79,7 +79,7 @@ test("trip completion locks parent records and linked operational rows before th
     "from public.shipments s",
     "from public.shipment_stops st",
     "from public.daily_work_stops dws",
-    "from public.trips"
+    "where id=p_trip_id and fleet_id=p_fleet_id for update;"
   ]);
 });
 
