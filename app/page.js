@@ -634,7 +634,7 @@ export default function Home() {
     setMessage("");
     try{
       requestId=FILE_SCAN_ENABLED
-        ?getOrCreateFileUploadRequestId(requestStorageKey,file)
+        ?await getOrCreateFileUploadRequestId(requestStorageKey,file)
         :crypto.randomUUID();
       path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
       if(FILE_SCAN_ENABLED){
