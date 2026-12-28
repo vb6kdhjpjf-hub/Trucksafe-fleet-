@@ -36,8 +36,10 @@ on:
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
+      - feat/route-clearance-load-revision-binding-2026-12-28
   pull_request:
     branches:
+      - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
       - fix/route-completion-validate-direct-shipments-2026-12-27
