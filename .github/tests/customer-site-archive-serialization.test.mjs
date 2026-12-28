@@ -22,7 +22,7 @@ test("customer archival locks the parent before checking active sites", () => {
   assert.ok(activeSiteCheck > archiveLock && archiveUpdate > activeSiteCheck);
 });
 
-test("work-order and customer price-list creation lock the active customer first", () => {
+test("customer price-list creation locks the active customer before inserting", () => {
   const priceListStart = referenceMigration.indexOf("CREATE OR REPLACE FUNCTION public.create_price_list");
   const priceListLock = referenceMigration.indexOf("FOR SHARE;", priceListStart);
   const priceListInsert = referenceMigration.indexOf("insert into public.price_lists", priceListLock);
@@ -35,6 +35,10 @@ test("new work-order creation locks active customer after idempotent replay chec
   const customerLock = workOrderReplayMigration.indexOf("for share;", replay);
   const orderInsert = workOrderReplayMigration.indexOf("insert into public.work_orders", customerLock);
   assert.ok(replay >= 0 && customerLock > replay && orderInsert > customerLock);
+  assert.equal((workOrderReplayMigration.match(/SECURITY DEFINER/g) ?? []).length, 1);
+  assert.equal((workOrderReplayMigration.match(/SET search_path TO ''/g) ?? []).length, 1);
+  assert.equal((workOrderReplayMigration.match(/private\\.has_fleet_role/g) ?? []).length, 1);
+  assert.match(workOrderReplayMigration, /work_order_audit_events/);
 });
 
 test("shipment customer linking follows customer-before-shipment lock order", () => {
