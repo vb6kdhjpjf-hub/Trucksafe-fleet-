@@ -16,7 +16,7 @@ test("reports authentication, workspace and source queries have bounded waits",(
 test("reports use one fleet-scoped distance summary RPC instead of one GPS query per trip",()=>{
  assert.match(page,/rpc\("get_trip_distance_summaries",\{p_fleet_id:id,p_trip_ids:/);
  assert.match(page,/row\.trip_id/);
- assert.match(page,/summary\?\.gps_distance_km/);
+ assert.match(page,/summary\?\.distance_km/);
  assert.match(page,/summary\?\.point_count/);
  assert.doesNotMatch(page,/\.map\(async trip/);
  assert.doesNotMatch(page,/from\("trip_locations"\)/);
