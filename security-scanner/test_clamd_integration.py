@@ -1,8 +1,10 @@
 import os
 import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest.mock import patch
 
-from worker import process_job, scan_payload
+from worker import SCANNER_URL, process_job, scan_payload
 
 
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -10,6 +12,21 @@ EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 @unittest.skipUnless(os.getenv("CLAMD_HOST"), "requires the live ClamAV CI service and scanner API")
 class ClamAVLiveIntegrationTests(unittest.TestCase):
+
+    def test_scanner_api_rejects_invalid_bearer_token(self):
+        request = Request(
+            SCANNER_URL,
+            data=b"not scanned",
+            headers={
+                "Authorization": "Bearer invalid-ci-token",
+                "Content-Type": "application/octet-stream",
+            },
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as error:
+            urlopen(request, timeout=5)
+        self.assertEqual(error.exception.code, 401)
+
     def test_clean_payload_returns_clean_through_authenticated_http_api(self):
         payload = b"%PDF-1.7\nTruckSafe clean document integration fixture.\n%%EOF"
         self.assertEqual(scan_payload(payload), "clean")
