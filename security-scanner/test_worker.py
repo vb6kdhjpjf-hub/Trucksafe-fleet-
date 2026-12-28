@@ -102,7 +102,7 @@ class WorkerJobTests(unittest.TestCase):
     def test_mime_mismatch_is_rejected_without_scanner_release(
         self, download, scan, finish, upload, delete
     ):
-        self.assertEqual(worker.process_job(JOB), "infected")
+        self.assertEqual(worker.process_job({**JOB, "expected_size": len(b"%PDF-" + b"X" * (len(PNG) - 5))}), "infected")
         scan.assert_not_called()
         upload.assert_not_called()
         self.assertEqual(finish.call_args.args[1], "infected")
@@ -114,7 +114,7 @@ class WorkerJobTests(unittest.TestCase):
         self.assertEqual(worker.process_job(JOB), "retryable_error")
         self.assertEqual(finish.call_args.args[1], "retryable_error")
         self.assertIsNone(finish.call_args.args[2])
-        self.assertEqual(finish.call_args.kwargs["error_code"], "scanner_unavailable")
+        self.assertEqual(finish.call_args.args[3], "scanner_unavailable")
 
     @patch("worker.finish_job")
     @patch("worker.storage_download", return_value=PNG[:-1])
