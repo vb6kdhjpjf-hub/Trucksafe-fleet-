@@ -28,6 +28,18 @@ services:
       clamav:
         condition: service_healthy
     networks: [scanner_private]
+  backfill:
+    build: .
+    command: ["python", "/app/backfill.py"]
+    profiles: ["maintenance"]
+    restart: "no"
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase Test URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the Test service-role key}
+      MAX_FILE_BYTES: "10485760"
+    healthcheck:
+      disable: true
+    networks: [worker_egress]
   scan_worker:
     build: .
     command: ["python", "/app/worker.py"]
