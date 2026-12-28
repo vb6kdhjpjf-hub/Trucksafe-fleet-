@@ -150,7 +150,9 @@ def process_job(job):
         digest = validate_payload(payload, job["expected_size"], job["expected_mime"])
         verdict = scan_payload(payload)
         if verdict == "infected":
-            finish_job(job_id, "infected", digest=digest)
+            finished_state = finish_job(job_id, "infected", digest=digest)
+            if finished_state != "infected":
+                raise WorkerError("scan_job_state_not_confirmed")
             # Preserve the original legacy object. The later clean-scan RLS
             # gate makes infected evidence unreadable without destroying it.
             # Keep the quarantine copy as well for controlled investigation.
@@ -162,7 +164,9 @@ def process_job(job):
             log.warning("scan rejected job_id=%s", job_id)
             return "infected"
         upload_final(job["target_bucket"], job["target_path"], payload, job["expected_mime"], digest)
-        finish_job(job_id, "clean", digest=digest)
+        finished_state = finish_job(job_id, "clean", digest=digest)
+        if finished_state != "clean":
+            raise WorkerError("scan_job_state_not_confirmed")
         try:
             delete_object("truck-safe-quarantine", quarantine_path)
         except WorkerError:
