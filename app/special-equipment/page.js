@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateVehicleEvidenceFile } from "../../lib/vehicle-evidence-files.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 
 const kinds=[["crane","מנוף"],["aerial_platform","במת הרמה / סל"],["concrete_pump","משאבת בטון"],["other_special","ציוד מיוחד אחר"]];
 const num=v=>v.trim()===""?null:Number(v);
@@ -55,9 +57,17 @@ export default function SpecialEquipmentPage(){
   if(v.error||e.error){setMessage("לא ניתן לטעון כלי רכב או ציוד מיוחד. בדוק הרשאות ומסד נתונים.");setVehicles([]);setRows([]);return false;}
   setVehicles(v.data||[]);
   const rowsWithChartLinks=await withTimeout(Promise.all((e.data||[]).map(async row=>{
+   const signedResult=async path=>{
+    if(!path)return {data:null,error:null};
+    if(FILE_SCAN_ENABLED){
+     try{return {data:{signedUrl:await createCleanFileSignedUrl(supabase,"vehicle-registrations",path)},error:null};}
+     catch(error){return {data:null,error};}
+    }
+    return supabase.storage.from("vehicle-registrations").createSignedUrl(path,300);
+   };
    const [chartResult,manualResult]=await Promise.all([
-    row.lifting_chart_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.lifting_chart_document_path,300):Promise.resolve({data:null,error:null}),
-    row.operating_manual_document_path?supabase.storage.from("vehicle-registrations").createSignedUrl(row.operating_manual_document_path,300):Promise.resolve({data:null,error:null})
+    signedResult(row.lifting_chart_document_path),
+    signedResult(row.operating_manual_document_path)
    ]);
    return {...row,chartUrl:chartResult.error?null:chartResult.data?.signedUrl||null,manualUrl:manualResult.error?null:manualResult.data?.signedUrl||null};
   })),15000,"טעינת קישורי מסמכי הציוד ארכה יותר מדי.");
@@ -121,10 +131,17 @@ export default function SpecialEquipmentPage(){
     const fileIssue=validateVehicleEvidenceFile(file);
     if(fileIssue)throw new Error(fileIssue==="too_large"?`${label} חורג ממגבלת 8MB.`:`${label} חייב להיות PDF/JPEG/PNG/WEBP תקין.`);
     const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||defaultName;
-    const path=`${fleet.id}/${vehicle.id}/${crypto.randomUUID()}-${safeName}`;
+    const requestId=crypto.randomUUID();
+    let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
+    if(FILE_SCAN_ENABLED){
+     const scan=await uploadFileToQuarantine(supabase,file,{targetType:"special_equipment",targetId:vehicle.id,requestId});
+     const clean=await waitForFileScan(supabase,scan.jobId);
+     path=clean.targetPath;
+    }else{
+     const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
+     if(error)throw error;
+    }
     uploadedPaths.push(path);
-    const {error}=await withTimeout(supabase.storage.from("vehicle-registrations").upload(path,file,{contentType:file.type,upsert:false}),20000,"העלאת מסמך הציוד ארכה יותר מדי.");
-    if(error)throw error;
     if(!isCurrent())throw new Error("החשבון השתנה במהלך ההעלאה. יש לרענן ולבדוק את מצב המסמכים.");
     return path;
    };

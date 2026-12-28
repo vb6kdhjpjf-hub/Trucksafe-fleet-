@@ -8,6 +8,8 @@ import { isDriverEligibleForVehicleAssignment } from "../../lib/driver-eligibili
 import { validateDeliveryPhotoFiles, findDeliveryPhotoEntry, isMatchingDeliveryProofObject } from "../../lib/delivery-proof-photos.mjs";
 import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
 import { normalizeDeliveryGpsEvidence } from "../../lib/delivery-gps.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 import { createRequestStorageKey, fingerprintCreateRequest, getOrCreateCreateRequestAttempt, clearCreateRequestAttempt } from "../../lib/create-request-idempotency.mjs";
 import { ArrowRight, ClipboardList, Plus, Truck, UserRound, MapPin, FileText, Package, CheckCircle2, Printer, PenLine, RefreshCw, X, ShieldCheck, Scale } from "lucide-react";
 
@@ -75,8 +77,14 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
   // Keep one idempotency key and stable private object paths for this mounted
   // proof attempt. If the server commits but the response is lost, retrying
   // must return the original note rather than issue a second document.
-  const proofAttempt=useRef({eventKey:eventKey(),uploadedByUserId:null,signaturePath:null,signatureBlob:null,signatureUploaded:false,photoEntries:[]});
-  async function uploadOrConfirmExisting(objectPath,body,contentType){
+  const proofAttempt=useRef({eventKey:eventKey(),uploadedByUserId:null,signatureRequestId:null,signaturePath:null,signatureBlob:null,signatureUploaded:false,photoEntries:[]});
+  async function uploadOrConfirmExisting(objectPath,body,contentType,requestId){
+    if(FILE_SCAN_ENABLED){
+      const scan=await uploadFileToQuarantine(supabase,body,{targetType:"delivery_proof",targetId:shipment.id,stopId:stop.id,requestId});
+      const clean=await waitForFileScan(supabase,scan.jobId);
+      if(clean.targetPath!==objectPath)throw new Error("נתיב אישור המסירה אינו תואם לבקשה.");
+      return;
+    }
     const storage=supabase.storage.from("delivery-proof-private");
     const {error}=await storage.upload(objectPath,body,{contentType,upsert:false});
     if(!error)return;
@@ -155,10 +163,11 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
           const canvas=padRef.current;
           attempt.signatureBlob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error("לא ניתן להפיק קובץ חתימה")),"image/png"));
         }
-        if(!attempt.signaturePath)attempt.signaturePath=prefix+crypto.randomUUID()+".png";
+        if(!attempt.signatureRequestId)attempt.signatureRequestId=crypto.randomUUID();
+        if(!attempt.signaturePath)attempt.signaturePath=prefix+attempt.signatureRequestId+".png";
         signaturePath=attempt.signaturePath;
         if(!attempt.signatureUploaded){
-          await uploadOrConfirmExisting(signaturePath,attempt.signatureBlob,"image/png");
+          await uploadOrConfirmExisting(signaturePath,attempt.signatureBlob,"image/png",attempt.signatureRequestId);
           attempt.signatureUploaded=true;
         }
       }
@@ -171,11 +180,12 @@ function DeliveryProofPanel({ fleetId, shipment, stop, canOverride, busy, setBus
         let entry=findDeliveryPhotoEntry(attempt.photoEntries,file);
         if(!entry){
           const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
-          entry={file,path:prefix+crypto.randomUUID()+"."+ext,uploaded:false};
+          const requestId=crypto.randomUUID();
+          entry={file,requestId,path:prefix+requestId+"."+ext,uploaded:false};
           attempt.photoEntries.push(entry);
         }
         if(!entry.uploaded){
-          await uploadOrConfirmExisting(entry.path,entry.file,entry.file.type);
+          await uploadOrConfirmExisting(entry.path,entry.file,entry.file.type,entry.requestId);
           entry.uploaded=true;
         }
         photoPaths.push(entry.path);
@@ -530,10 +540,16 @@ export default function ShipmentsPage(){
     const storage=supabase.storage.from("delivery-proof-private");
     const proof=note.document_snapshot?.proof||{};
     const paths=Array.isArray(proof.photo_object_paths)?proof.photo_object_paths:[];
-    const signaturePromise=proof.signature_object_path
-      ?storage.createSignedUrl(proof.signature_object_path,300)
-      :Promise.resolve({data:null,error:null});
-    const photoPromises=paths.map(path=>storage.createSignedUrl(path,300));
+    const signedResult=async path=>{
+      if(!path)return {data:null,error:null};
+      if(FILE_SCAN_ENABLED){
+        try{return {data:{signedUrl:await createCleanFileSignedUrl(supabase,"delivery-proof-private",path)},error:null};}
+        catch(error){return {data:null,error};}
+      }
+      return storage.createSignedUrl(path,300);
+    };
+    const signaturePromise=proof.signature_object_path?signedResult(proof.signature_object_path):Promise.resolve({data:null,error:null});
+    const photoPromises=paths.map(path=>signedResult(path));
     const [signature,...photos]=await Promise.all([signaturePromise,...photoPromises]);
     if(generation!==authGenerationRef.current||requestingUserId!==authUserIdRef.current||requestingUserId!==user?.id)return;
     if(signature.error||photos.some(result=>result.error)){

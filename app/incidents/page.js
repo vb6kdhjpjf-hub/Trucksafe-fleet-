@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 import { Truck, ArrowRight, Plus, AlertTriangle, MapPin, LogOut, CheckCircle2 } from "lucide-react";
 
 const emptyForm = { incident_type: "תקלה ברכב", severity: "medium", description: "", location_text: "", driver_id: "", vehicle_id: "" };
@@ -121,8 +123,10 @@ export default function IncidentsPage() {
     const rows = await Promise.all((data||[]).map(async item => {
       if (!item.photo_path) return item;
       try {
-        const {data:photo} = await withTimeout(supabase.storage.from("incident-photos").createSignedUrl(item.photo_path,60),10000,"טעינת תמונת האירוע ארכה יותר מדי.");
-        return {...item,photo_url:photo?.signedUrl||null};
+        const signedUrl=FILE_SCAN_ENABLED
+          ? await createCleanFileSignedUrl(supabase,"incident-photos",item.photo_path)
+          : (await withTimeout(supabase.storage.from("incident-photos").createSignedUrl(item.photo_path,60),10000,"טעינת תמונת האירוע ארכה יותר מדי.")).data?.signedUrl;
+        return {...item,photo_url:signedUrl||null};
       } catch { return {...item,photo_url:null}; }
     }));
     if (!isCurrent()) return false;
@@ -220,13 +224,19 @@ export default function IncidentsPage() {
       const photoPath=pending.photoPath;
       requestStarted=true;
       if(photoFile&&photoPath){
-        const {error:uploadError}=await withTimeout(
-          supabase.storage.from("incident-photos").upload(photoPath,photoFile,{contentType:photoFile.type,upsert:false}),
-          30000,
-          "העלאת תמונת האירוע ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים."
-        );
-        const duplicateUpload=uploadError&&(uploadError.statusCode==="409"||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||""));
-        if(uploadError&&!duplicateUpload)throw uploadError;
+        if(FILE_SCAN_ENABLED){
+          const scan=await uploadFileToQuarantine(supabase,photoFile,{targetType:"incident_photo",targetId:requestId,requestId});
+          const clean=await waitForFileScan(supabase,scan.jobId);
+          if(clean.targetPath!==photoPath)throw new Error("נתיב תמונת האירוע אינו תואם לבקשה.");
+        }else{
+          const {error:uploadError}=await withTimeout(
+            supabase.storage.from("incident-photos").upload(photoPath,photoFile,{contentType:photoFile.type,upsert:false}),
+            30000,
+            "העלאת תמונת האירוע ארכה יותר מדי. ניתן לנסות שוב עם אותם פרטים."
+          );
+          const duplicateUpload=uploadError&&(uploadError.statusCode==="409"||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||""));
+          if(uploadError&&!duplicateUpload)throw uploadError;
+        }
         if(!isCurrent())return;
       }
       const payload={

@@ -6,6 +6,8 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { resolveFleetWorkspace } from "../../lib/fleet-workspace.mjs";
 import { getIsraelCalendarDate, differenceInCalendarDays } from "../../lib/israel-date.mjs";
 import { validateFileSignature } from "../../lib/file-signature-validation.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../../lib/file-scan-upload.mjs";
+const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 import { Truck, ArrowRight, FileText, Upload, ShieldCheck, Archive, ExternalLink, RefreshCw } from "lucide-react";
 
 const BUCKET = "fleet-compliance-documents";
@@ -311,16 +313,27 @@ export default function DocumentsPage() {
       }
       const matchingAttempt=storedAttempt?.fingerprint===requestFingerprint?storedAttempt:null;
       const documentId=matchingAttempt?.id||globalThis.crypto.randomUUID();
-      path=matchingAttempt?.path||[fleetId,entityType,entityId,documentId,file.name.replace(/[^a-zA-Z0-9._-]/g,"_")].join("/");
+      const safeFileName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-100)||"evidence";
+      const legacyFileName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+      path=FILE_SCAN_ENABLED
+        ?[fleetId,entityType,entityId,documentId,safeFileName].join("/")
+        :(matchingAttempt?.path||[fleetId,entityType,entityId,documentId,legacyFileName].join("/"));
       const attempt={id:documentId,path,fingerprint:requestFingerprint,createdAt:matchingAttempt?.createdAt||Date.now()};
       try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(attempt));}catch{}
       storageUploadAttempted=true;
-      const {error:uploadError}=await withTimeout(
+      if(FILE_SCAN_ENABLED){
+        const scan=await uploadFileToQuarantine(supabase,file,{targetType:"compliance_document",targetId:entityId,entityType,requestId:documentId});
+        const clean=await waitForFileScan(supabase,scan.jobId);
+        path=clean.targetPath;
+        attempt.path=path;
+        try{if(typeof window!=="undefined")window.sessionStorage.setItem(storageKey,JSON.stringify(attempt));}catch{}
+      }else{
+       const {error:uploadError}=await withTimeout(
         supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false}),
         30000,
         "העלאת הקובץ ארכה יותר מדי. רענן ובדוק לפני ניסיון נוסף."
-      );
-      if(uploadError){
+       );
+       if(uploadError){
         const duplicateUpload=Number(uploadError.statusCode)===409||uploadError.error==="Duplicate"||/already exists|duplicate/i.test(uploadError.message||"");
         if(!duplicateUpload){
           const status=Number(uploadError.statusCode);
@@ -333,6 +346,7 @@ export default function DocumentsPage() {
           try{if(typeof window!=="undefined")window.sessionStorage.removeItem(storageKey);}catch{}
           throw uploadError;
         }
+       }
       }
       if(!isCurrent())return;
       const payload={
@@ -416,10 +430,12 @@ export default function DocumentsPage() {
     if(tab)tab.opener=null;
     if(!tab){setMessage("הדפדפן חסם פתיחת מסמך. אפשר חלונות קופצים ונסה שוב.");return;}
     try{
-      const {data,error}=await withTimeout(supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60),10000,"פתיחת המסמך ארכה יותר מדי.");
-      if(error)throw error;
+      const signedUrl=FILE_SCAN_ENABLED
+        ? await createCleanFileSignedUrl(supabase,BUCKET,doc.file_path)
+        : (await withTimeout(supabase.storage.from(BUCKET).createSignedUrl(doc.file_path,60),10000,"פתיחת המסמך ארכה יותר מדי.")).data?.signedUrl;
+      if(!signedUrl)throw new Error("לא נוצר קישור צפייה מאובטח");
       if(!isCurrent()){if(!tab.closed)tab.close();return;}
-      tab.location.replace(data.signedUrl);
+      tab.location.replace(signedUrl);
     }catch(error){if(!tab.closed)tab.close();if(isCurrent())setMessage("לא ניתן לפתוח את המסמך: "+(error?.message||"שגיאה"));}
   }
 

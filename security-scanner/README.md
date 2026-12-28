@@ -33,7 +33,7 @@ Never commit the .env file or any secret values.
 
 ## Remaining integration work
 - An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
-- The five existing UI surfaces still use their old direct upload/read paths; they must be switched to the helper and clean-read endpoint before scanning is live.
+- The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off and must remain off until the worker is hosted, Test end-to-end checks pass, legacy files are backfilled, and final-bucket RLS blocks direct bypass uploads/reads.
 - The API verifies fleet membership, role, related record, file size/MIME metadata, and the clean scan record before issuing a signed read URL.
 - Backfill and scan all existing final-bucket objects before adding clean-scan checks to current read policies.
 - Test EICAR, clean fixtures, cross-tenant IDs, expired leases, replay, object substitution, retries, and idempotent final copy.
