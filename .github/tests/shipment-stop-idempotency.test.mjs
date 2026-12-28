@@ -52,3 +52,10 @@ test("storage failure fails closed before submitting a stop result", () => {
     createKey: () => "123e4567-e89b-42d3-a456-426614174000"
   }), /could not be saved/);
 });
+
+test("missing browser storage fails closed instead of returning an unpersisted attempt", () => {
+  assert.throws(() => getOrCreateShipmentStopAttempt({
+    storage: null, storageKey: "attempt", payload: [{ stop_line_id: "line-1" }],
+    createKey: () => "123e4567-e89b-42d3-a456-426614174000"
+  }), /Secure retry storage is unavailable/);
+});
