@@ -87,3 +87,30 @@ jobs:
         run: python -m unittest discover -s security-scanner -p 'test_*.py'
       - name: Build Next.js application without Supabase credentials
         run: npm run build
+
+  clamav-live-integration:
+    if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - 3310:3310
+        options: >-
+          --health-cmd "clamdscan --ping 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 180s
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Test actual ClamAV clean and EICAR verdicts
+        env:
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: "3310"
+          SCAN_TOKEN: "ci-only-scanner-token-0123456789abcdef"
+        run: PYTHONPATH=security-scanner python -m unittest test_clamd_integration
