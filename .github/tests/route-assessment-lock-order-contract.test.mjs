@@ -203,12 +203,21 @@ test("task assignment trigger takes driver then vehicle after the task write has
   ]);
 });
 
-test("daily-plan trip start does not introduce task-row locks after locking the driver", () => {
+test("daily-plan trip start audit detects its task-row UPDATE after driver, plan and vehicle locks", () => {
   const start = section(
     dailyRouteMigration,
     "create or replace function public.start_daily_work_plan_trip",
     "revoke all on function public.start_daily_work_plan_trip"
   );
-  assert.equal((start.match(/for update;/gi) || []).length, 3);
-  assert.match(lockAudit, /do not add (?:`FOR UPDATE` )?locks on task rows after taking the driver lock/i);
+  assertInOrder(start, [
+    "from public.drivers d",
+    "for update;",
+    "from public.daily_work_plans p",
+    "for update;",
+    "from public.vehicles v",
+    "for update;",
+    "update public.tasks t set status='in_progress'"
+  ]);
+  assert.match(lockAudit, /task-row lock inversion/i);
+  assert.match(lockAudit, /postgresql acquires the task row lock for the UPDATE/i);
 });
