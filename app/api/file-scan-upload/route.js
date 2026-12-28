@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-import { randomUUID } from "node:crypto";
 import { readJsonBodyLimited } from "../../../lib/request-body-limits.mjs";
 import { resolveFleetApiAccess } from "../../../lib/fleet-api-access.mjs";
 
@@ -142,6 +141,21 @@ async function resolveUploadTarget(db, membership, user, body) {
   return { error: "סוג העלאה אינו נתמך.", status: 400 };
 }
 
+async function findQuarantineObject(admin, quarantinePath) {
+  const parts = quarantinePath.split("/");
+  const fileName = parts.pop();
+  const { data, error } = await admin.storage.from(QUARANTINE_BUCKET)
+    .list(parts.join("/"), { search: fileName, limit: 10 });
+  if (error) return { error };
+  return { object: (data || []).find(item => item.name === fileName) || null };
+}
+
+function quarantineMetadataMatches(object, expectedSize, expectedMime) {
+  return Boolean(object) &&
+    Number(object.metadata?.size) === Number(expectedSize) &&
+    (object.metadata?.mimetype || object.metadata?.mimeType) === expectedMime;
+}
+
 async function loadJob(admin, jobId) {
   const { data, error } = await admin.rpc("get_file_scan_job", { p_job_id: jobId });
   if (error || !data || typeof data !== "object") return null;
@@ -197,6 +211,20 @@ export async function POST(request) {
       if (job.state !== "pending_upload") {
         return response({ jobId: job.job_id, targetPath: target.path, documentId: target.documentId || null, state: job.state });
       }
+      const existingObject = await findQuarantineObject(admin, job.quarantine_path);
+      if (existingObject.error) return response({ error: "לא ניתן לאמת את הקובץ באזור ההסגר." }, 503);
+      if (existingObject.object) {
+        if (!quarantineMetadataMatches(existingObject.object, target.size, target.mime)) {
+          await admin.storage.from(QUARANTINE_BUCKET).remove([job.quarantine_path]);
+          await admin.rpc("expire_pending_file_scan_job", { p_job_id: job.job_id, p_created_by: user.id });
+          return response({ error: "הקובץ הקיים אינו תואם לבקשת ההעלאה." }, 409);
+        }
+        const { data: state, error: markError } = await admin.rpc("mark_file_scan_uploaded", {
+          p_job_id: job.job_id, p_created_by: user.id
+        });
+        if (markError) return response({ error: "לא ניתן להעביר את הקובץ לסריקה." }, 503);
+        return response({ jobId: job.job_id, targetPath: target.path, documentId: target.documentId || null, state });
+      }
       const { data: signed, error: signError } = await admin.storage.from(QUARANTINE_BUCKET)
         .createSignedUploadUrl(job.quarantine_path, { upsert: false });
       if (signError || !signed?.token) {
@@ -227,16 +255,11 @@ export async function POST(request) {
         });
       }
       if (job.state !== "pending_upload") return response({ jobId: job.id, state: job.state });
-      const parts = job.quarantine_path.split("/");
-      const fileName = parts.pop();
-      const folder = parts.join("/");
-      const { data: listed, error: listError } = await admin.storage.from(QUARANTINE_BUCKET)
-        .list(folder, { search: fileName, limit: 10 });
-      const object = (listed || []).find(item => item.name === fileName);
-      const actualSize = Number(object?.metadata?.size);
-      const actualMime = object?.metadata?.mimetype || object?.metadata?.mimeType || null;
-      if (listError || !object) return response({ error: "הקובץ עדיין לא התקבל במלואו באזור ההסגר." }, 409);
-      if (actualSize !== Number(job.expected_size) || actualMime !== job.expected_mime) {
+      const inspected = await findQuarantineObject(admin, job.quarantine_path);
+      const object = inspected.object;
+      if (inspected.error) return response({ error: "לא ניתן לאמת את הקובץ באזור ההסגר." }, 503);
+      if (!object) return response({ error: "הקובץ עדיין לא התקבל במלואו באזור ההסגר." }, 409);
+      if (!quarantineMetadataMatches(object, job.expected_size, job.expected_mime)) {
         await admin.storage.from(QUARANTINE_BUCKET).remove([job.quarantine_path]);
         await admin.rpc("expire_pending_file_scan_job", { p_job_id: job.id, p_created_by: user.id });
         return response({ error: "גודל או סוג הקובץ שהתקבל אינם תואמים לבקשה." }, 400);
