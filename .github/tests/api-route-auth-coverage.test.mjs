@@ -32,8 +32,8 @@ test("every API route uses the shared fleet gate or a dedicated documented autho
       if (!/handleCreateEnterpriseImportJob/.test(source)) failures.push(relativePath);
       continue;
     }
-    const importsFleetGate = /from\\s+["'][^"']*lib\\/fleet-api-access\\.mjs["']/.test(source);
-    const invokesFleetGate = /\\bresolveFleetApiAccess\\s*\\(/.test(source);
+    const importsFleetGate = /from\s+["'][^"']*lib\/fleet-api-access\.mjs["']/.test(source);
+    const invokesFleetGate = /\bresolveFleetApiAccess\s*\(/.test(source);
     if (!importsFleetGate || !invokesFleetGate) failures.push(relativePath);
   }
 
