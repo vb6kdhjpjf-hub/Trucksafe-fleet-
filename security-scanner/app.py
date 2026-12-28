@@ -52,17 +52,17 @@ def scan_bytes(payload):
 def clamav_version():
     with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as sock:
         sock.settimeout(TIMEOUT)
-        sock.sendall(b"zVERSION\\0")
+        sock.sendall(b"zVERSION\0")
         response = bytearray()
         while len(response) < 4096:
             part = sock.recv(1024)
             if not part:
                 break
             response.extend(part)
-            if b"\\0" in part or b"\\n" in part:
+            if b"\0" in part or b"\n" in part:
                 break
-    result = bytes(response).decode("utf-8", "replace").strip("\\0\\r\\n")
-    match = re.search(r"/\\d+/([A-Za-z]{3} [A-Za-z]{3}\\s+\\d{1,2} \\d{2}:\\d{2}:\\d{2} \\d{4})", result)
+    result = bytes(response).decode("utf-8", "replace").strip("\0\r\n")
+    match = re.search(r"/\d+/([A-Za-z]{3} [A-Za-z]{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4})", result)
     if not match:
         raise ScanError("signature_version_unavailable")
     try:
@@ -105,6 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 sock.sendall(b"zPING\0")
                 if b"PONG" not in sock.recv(32):
                     raise ScanError("not_ready")
+            ensure_fresh_database()
             return self.reply(200, {"status": "ready"})
         except (OSError, ScanError):
             return self.reply(503, {"status": "not_ready"})
