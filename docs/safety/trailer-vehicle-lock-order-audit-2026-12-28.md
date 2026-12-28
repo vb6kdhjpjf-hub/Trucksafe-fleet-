@@ -39,7 +39,7 @@ The compliance-document verification trigger updates trailer expiry fields while
 
 ## Still required before calling this complete
 
-- Run the full repository CI suite and resolve any failures.
+- GitHub Actions run #1725 passed the complete repository CI suite, isolated ClamAV scanner protocol tests, and Next.js production build.
 - Execute two-session database concurrency tests for trailer reassignment vs trip start, trailer compliance update vs trip start, concurrent reassignment in opposite directions, and trip finish vs trailer maintenance.
 - Exercise the new UI on Preview after CI, then run the user's manual acceptance test at the planned final stage.
 
