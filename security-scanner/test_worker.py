@@ -104,6 +104,28 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(body, {"prefixes": ["fleet/job/upload"]})
         self.assertEqual(request.call_args.kwargs["headers"]["Content-Type"], "application/json")
 
+    @patch("worker.delete_object")
+    @patch("worker.finish_job")
+    @patch("worker.upload_final")
+    @patch("worker.scan_payload", return_value="infected")
+    @patch("worker.download_object", return_value=b"%PDF-1.7")
+    def test_infected_legacy_file_is_removed_from_final_bucket_after_verdict(
+        self, download, scan, upload, finish, delete
+    ):
+        self.job["expected_size"] = len(b"%PDF-1.7")
+        self.job["source_type"] = "legacy"
+        self.assertEqual(process_job(self.job), "infected")
+        upload.assert_not_called()
+        self.assertEqual(finish.call_args.args[1], "infected")
+        self.assertEqual(
+            delete.call_args_list[0].args,
+            ("vehicle-registrations", "fleet/vehicle/file.pdf"),
+        )
+        self.assertEqual(
+            delete.call_args_list[1].args,
+            ("truck-safe-quarantine", self.job["quarantine_path"]),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
