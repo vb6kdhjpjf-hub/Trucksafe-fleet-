@@ -7,6 +7,10 @@ const migration = readFileSync(
   "utf8"
 );
 const page = readFileSync(new URL("../../app/trailers/page.js", import.meta.url), "utf8");
+const wrapperMigration = readFileSync(
+  new URL("../../supabase/migrations/20261228124500_hide_trailer_write_implementation.sql", import.meta.url),
+  "utf8"
+);
 
 test("trailer save RPC locks all affected vehicles in stable order before locking the trailer", () => {
   const parentLoop = migration.indexOf("for v_vehicle_id in");
@@ -32,4 +36,10 @@ test("trailer UI uses the serialized RPC and no longer writes directly to the ta
   assert.doesNotMatch(page, /supabase\.from\("trailers"\)\.update\(/);
   assert.match(page, /updated_at,registration_number/);
   assert.match(page, /בשימוש — מנוהל אוטומטית/);
+});
+
+test("public trailer RPC is invoker-only and delegates to the private guarded implementation", () => {
+  assert.match(wrapperMigration, /alter function public\.save_trailer\(uuid,uuid,jsonb\) set schema private/);
+  assert.match(wrapperMigration, /create or replace function public\.save_trailer\([\s\S]*?security invoker[\s\S]*?select private\.save_trailer/);
+  assert.match(wrapperMigration, /grant usage on schema private to authenticated/);
 });
