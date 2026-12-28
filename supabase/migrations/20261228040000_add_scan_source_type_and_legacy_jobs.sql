@@ -31,7 +31,7 @@ begin
   if p_fleet_id is null or p_created_by is null or p_request_id is null then
     raise exception 'legacy_job_identity_required' using errcode = '22023';
   end if;
-  if p_target_bucket not in (
+  if p_target_bucket is null or p_target_bucket not in (
     'vehicle-registrations','fleet-compliance-documents',
     'incident-photos','delivery-proof-private'
   ) then
@@ -42,7 +42,7 @@ begin
     raise exception 'invalid_target_path' using errcode = '22023';
   end if;
   if p_expected_size is null or p_expected_size < 1 or p_expected_size > 10485760
-     or p_expected_mime not in ('application/pdf','image/jpeg','image/png','image/webp') then
+     or p_expected_mime is null or p_expected_mime not in ('application/pdf','image/jpeg','image/png','image/webp') then
     raise exception 'invalid_legacy_file_metadata' using errcode = '22023';
   end if;
 
