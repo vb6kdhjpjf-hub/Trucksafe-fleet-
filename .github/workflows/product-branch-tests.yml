@@ -32,6 +32,7 @@ on:
       - security/clamav-scanner-service-2026-12-28
       - security/clamav-quarantine-pipeline-2026-12-28
       - security/clamav-test-worker-rpcs-2026-12-28
+      - security/clamav-worker-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -51,6 +52,7 @@ on:
       - fix/document-alert-action-scroll-2026-12-24
       - fix/compliance-document-center-resilience-2026-12-24
       - security/clamav-quarantine-pipeline-2026-12-28
+      - security/clamav-scanner-service-2026-12-28
 
 permissions:
   contents: read
