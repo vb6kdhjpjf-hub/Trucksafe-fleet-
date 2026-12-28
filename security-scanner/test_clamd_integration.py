@@ -12,7 +12,6 @@ EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 @unittest.skipUnless(os.getenv("CLAMD_HOST"), "requires the live ClamAV CI service and scanner API")
 class ClamAVLiveIntegrationTests(unittest.TestCase):
-
     def test_scanner_api_rejects_invalid_bearer_token(self):
         request = Request(
             SCANNER_URL,
@@ -32,13 +31,12 @@ class ClamAVLiveIntegrationTests(unittest.TestCase):
         self.assertEqual(scan_payload(payload), "clean")
 
     def test_eicar_signature_returns_infected_through_authenticated_http_api(self):
-        payload = b"%PDF-1.7\n" + EICAR + b"\n%%EOF"
-        self.assertEqual(scan_payload(payload), "infected")
+        self.assertEqual(scan_payload(EICAR), "infected")
 
     @patch("worker.delete_object")
     @patch("worker.finish_job")
     @patch("worker.upload_final")
-    @patch("worker.storage_download")
+    @patch("worker.download_object")
     def test_worker_releases_clean_pdf_only_after_real_clamav_clean_verdict(
         self, download, upload, finish, delete
     ):
@@ -60,18 +58,18 @@ class ClamAVLiveIntegrationTests(unittest.TestCase):
     @patch("worker.delete_object")
     @patch("worker.finish_job")
     @patch("worker.upload_final")
-    @patch("worker.storage_download")
-    def test_worker_never_releases_eicar_infected_pdf(
-        self, download, upload, finish, delete
+    @patch("worker.download_object")
+    @patch("worker.sniff_mime", return_value="application/pdf")
+    def test_worker_never_releases_eicar_infected_file(
+        self, sniff, download, upload, finish, delete
     ):
-        payload = b"%PDF-1.7\n" + EICAR + b"\n%%EOF"
-        download.return_value = payload
+        download.return_value = EICAR
         job = {
             "id": "22222222-2222-4222-8222-222222222222",
             "quarantine_path": "fleet/job/upload",
             "target_bucket": "fleet-compliance-documents",
             "target_path": "fleet/vehicle/document/infected.pdf",
-            "expected_size": len(payload),
+            "expected_size": len(EICAR),
             "expected_mime": "application/pdf",
         }
         self.assertEqual(process_job(job), "infected")
