@@ -26,9 +26,12 @@ test("quarantine upload completion verifies object size and MIME before marking 
   assert.match(route, /mark_file_scan_uploaded/);
 });
 
-test("incident photo upload requires an existing incident owned by the uploader", () => {
-  assert.match(route, /if \(!existing\) return \{ error: "יש ליצור ולשמור את דיווח האירוע לפני העלאת תמונה\."/);
-  assert.match(route, /existing\.created_by !== user\.id \|\| existing\.photo_path !== path/);
+test("incident photo upload preserves pre-insert flow and binds existing incidents to their creator", () => {
+  assert.match(route, /if \(existing && \(existing\.created_by !== user\.id \|\| existing\.photo_path !== path\)\)/);
+  const incidentCreate = fs.readFileSync("app/incidents/page.js", "utf8");
+  const uploadAt = incidentCreate.indexOf('targetType:"incident_photo"');
+  const insertAt = incidentCreate.indexOf('supabase.from("incidents").insert(payload)');
+  assert.ok(uploadAt >= 0 && insertAt > uploadAt, "incident photo upload intentionally precedes incident insert");
 });
 
 test("signed read route requires a clean scan and still uses user-scoped Storage authorization", () => {
