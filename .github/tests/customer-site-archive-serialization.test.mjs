@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const lifecycleMigration = readFileSync(new URL("../../supabase/migrations/20261228105316_serialize_customer_site_creation_and_archive.sql", import.meta.url), "utf8");
-const referenceMigration = readFileSync(new URL("../../supabase/migrations/20261228121500_serialize_customer_references_against_archive.sql", import.meta.url), "utf8");
-const workOrderReplayMigration = readFileSync(new URL("../../supabase/migrations/20261228124500_preserve_work_order_replay_after_customer_archive.sql", import.meta.url), "utf8");
+const referenceMigration = readFileSync(new URL("../../supabase/migrations/20261228110039_serialize_customer_references_against_archive.sql", import.meta.url), "utf8");
+const workOrderReplayMigration = readFileSync(new URL("../../supabase/migrations/20261228110123_preserve_work_order_replay_after_customer_archive.sql", import.meta.url), "utf8");
 
 test("customer-site creation locks the active parent customer before inserting", () => {
   const lock = lifecycleMigration.indexOf("FOR SHARE;");
