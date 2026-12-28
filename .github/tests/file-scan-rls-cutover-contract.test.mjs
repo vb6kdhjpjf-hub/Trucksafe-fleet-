@@ -30,3 +30,15 @@ test("direct authenticated final-bucket upload policies are removed", () => {
     assert.match(migration, new RegExp("drop policy if exists " + policy));
   }
 });
+
+
+const legacyBackfillMigration = fs.readFileSync(
+  "supabase/migrations/20261228041934_retry_interrupted_legacy_backfill.sql",
+  "utf8"
+);
+
+test("legacy backfill retries active jobs and excludes terminal or non-legacy jobs", () => {
+  assert.match(legacyBackfillMigration, /j\.state in \('clean','infected','expired'\)/);
+  assert.match(legacyBackfillMigration, /j\.source_type <> 'legacy'/);
+  assert.match(legacyBackfillMigration, /grant execute on function public\.list_legacy_file_scan_objects/);
+});
