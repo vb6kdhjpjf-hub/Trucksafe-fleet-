@@ -515,7 +515,12 @@ export default function ShipmentsPage(){
       if(error)throw error;
       clearShipmentStopAttempt(window.sessionStorage,storageKey,attempt.eventKey);
       notify("כמויות המסירה נשמרו. כעת ניתן להשלים אישור מסירה ולהפיק תעודה.","success");
-      await loadData(user);
+      try{
+        const refreshed=await loadData(user);
+        if(refreshed===false)notify("המסירה נשמרה בהצלחה, אך רענון הרשימה לא הושלם. אפשר לרענן את המסך; אין לשלוח שוב את המסירה.","error");
+      }catch(refreshError){
+        notify("המסירה נשמרה בהצלחה, אך רענון הרשימה נכשל. אפשר לרענן את המסך; אין לשלוח שוב את המסירה.","error");
+      }
     }catch(error){notify("לא ניתן לשמור את תוצאות הפריקה: "+error.message,"error");}
     finally{setBusy(false);}
   }
