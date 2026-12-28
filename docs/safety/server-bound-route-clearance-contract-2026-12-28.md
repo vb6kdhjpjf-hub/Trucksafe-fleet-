@@ -1,0 +1,82 @@
+# Server-bound truck route clearance — implementation contract (2026-12-28)
+
+## Current verified gap
+
+The Test database's `public.start_trip_with_inspection` currently accepts seven arguments:
+`(p_fleet_id, p_task_id, p_driver_id, p_vehicle_id, p_origin_address, p_destination_address, p_checklist)`.
+It locks and validates the task, driver, vehicle, legal vehicle documents, registration evidence, active safety incidents, and inspection checklist, then creates the trip. It does not accept or validate a route-clearance identifier.
+
+The current `POST /api/truck-route` validates a saved vehicle profile, actual trip/axle weights, HERE truck-route candidates, and the complete RLS-scoped fleet restriction catalogue. Its success response is explicitly scoped as `fleet_catalogue_only`, and returns route geometry/instructions without persisting a clearance. The task start UI calls the RPC directly and does not call the route API.
+
+Therefore, a successful route calculation is not currently a prerequisite for opening a trip. Do not describe the current workflow as route-cleared.
+
+## Required trust boundary
+
+A browser-generated identifier, digest, boolean, or copied route summary is not proof of a successful assessment. The assessment record must be written only by a trusted server path after the provider response and restriction evaluation have succeeded. The authenticated browser may request an assessment and later present its opaque ID, but must never be able to create, modify, extend, or mark an assessment successful.
+
+Preferred persistence boundary:
+- Server-only route handler authenticates the user's bearer token with Supabase Auth and resolves the active fleet membership.
+- The route handler loads authoritative task, assignment, cargo/weight, vehicle and stop-sequence data from the database; it does not trust client-supplied dimensions, load, customer stops, or fleet identifiers.
+- It performs provider routing and restriction checks; any missing provider approval, incomplete coverage, stale source, unvalidated geometry, unsupported vehicle/trailer profile, ambiguous stop order, or provider error means no assessment is issued.
+- A server-only credential writes the successful assessment through a narrowly scoped private RPC. That credential must never be exposed to the browser. If the deployment does not have an approved server-only credential and secure secret lifecycle, persistence must remain disabled; do not fall back to a client-writable table.
+- The trip-start database function validates the opaque assessment ID and all bindings inside the same transaction that locks and creates the trip.
+
+## Assessment record contract
+
+The private assessment record should include:
+- random UUID assessment ID; fleet ID; authenticated actor ID; task ID; assigned vehicle ID and driver ID;
+- canonical ordered stop IDs and sequence digest, including all delivery and pickup stops applicable to the task;
+- canonical cargo/load snapshot and units; verified vehicle profile snapshot (dimensions, gross/axle limits, axle count, trailer combination and special equipment evidence version);
+- origin/destination/waypoint coordinate digest and provider route/candidate digest;
+- provider name, API/profile version and route response timestamp;
+- restriction-catalogue digest, record count, verification/expiry boundary and last source refresh evidence;
+- assessment status, created_at, expires_at, and consumed_by_trip_id / consumed_at.
+
+Persist only the minimum route data needed for audit and replay prevention. Avoid storing provider API secrets or unnecessary personal location history. Assessment records are immutable except for one-time consumption metadata. A rejected or incomplete route must never produce a successful clearance row.
+
+## Atomic trip-start requirements
+
+Extend the trip-start workflow without weakening any existing checklist, membership, assignment, licence, document, incident, shipment, or lock-order gates.
+
+Within the same transaction:
+1. Lock task, driver, vehicle and other parent records in the established global lock order; re-read and validate all assignments and snapshots.
+2. Lock the assessment row; require same fleet, actor authorization, task, driver, vehicle, ordered stop digest, cargo/load digest and vehicle-profile digest.
+3. Require successful status, supported provider, current restriction coverage, not expired, not previously consumed, and assessment created after the latest relevant vehicle/task/stop/cargo/profile changes.
+4. Mark the assessment consumed by the newly created trip in the same transaction. A rollback must roll back both trip and consumption.
+5. Reject replay, cross-fleet IDs, changed assignment, changed stop order, changed load, changed vehicle/trailer profile, stale restriction data, expired assessment and missing assessment.
+6. Preserve the existing failed-inspection behavior: save the failed inspection and safety incident, but create no trip and consume no clearance.
+
+## Route coverage and multi-stop policy
+
+A one-origin/one-destination route must not be treated as approval for a multi-stop task. Until the provider integration routes every authoritative stop in order and the restriction engine validates the full resulting geometry, multi-stop tasks must not receive a clearance and trip start must remain blocked for those tasks when the clearance gate is enabled.
+
+Trailer combinations remain fail-closed until the complete legal combination profile is verified. A trailer count alone is insufficient.
+
+## Security and operational gates
+
+- No public/anon execution of private assessment-write or consume helpers.
+- No authenticated direct INSERT/UPDATE/DELETE on the assessment table.
+- SECURITY DEFINER functions use an empty search_path and fully qualified object names.
+- Explicit fleet/actor authorization and tenant binding at every boundary.
+- Server-only secrets must be read from server environment only; never use NEXT_PUBLIC variables.
+- Idempotent request key for assessment creation; ambiguous network outcomes require server-side read-back, not blind duplicate creation.
+- Rate limiting and bounded request/response sizes remain mandatory.
+- Audit records must distinguish route calculated, route assessed, trip started, and assessment consumed.
+- Feature rollout must be staged: schema and server tests first; then Preview-only integration; then manual acceptance; no Production changes without separate approval.
+
+## Required tests before enabling the gate
+
+1. Valid single-stop assessment can start exactly one matching trip.
+2. Missing, failed, expired, consumed, cross-fleet or wrong-actor assessment is rejected.
+3. Wrong task, vehicle, driver, load, dimensions, axle weight, trailer profile or stop-order digest is rejected.
+4. Editing task assignment, stops, cargo or vehicle profile after assessment invalidates it.
+5. Restriction catalogue freshness/verification failure prevents issuance and trip start.
+6. Provider timeout, partial geometry, unsupported route shape or missing waypoints never yields a clearance.
+7. Failed pre-trip checklist records the inspection/incident but does not consume the assessment or create a trip.
+8. Two concurrent starts using one assessment yield exactly one trip; second request fails without duplicate side effects.
+9. Concurrent vehicle/task/stop mutation and trip start follow the repository's established lock order without deadlocks or stale acceptance.
+10. Service-role/private RPC bypass attempts, direct table writes, anonymous calls and cross-tenant identifiers are denied.
+
+## Explicit non-goals for this stage
+
+This contract does not claim route clearance is implemented, does not turn on the route provider, does not approve national restriction coverage, does not modify Production, and does not enable a paid service. The implementation must not be activated until the required server-only credential and all integration/concurrency tests are verified.
