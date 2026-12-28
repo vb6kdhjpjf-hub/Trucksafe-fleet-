@@ -5,7 +5,7 @@ import { digestRouteBinding, validateRouteClearanceForTrip } from "../../lib/rou
 const ids = {
   fleet_id: "11111111-1111-4111-8111-111111111111",
   actor_id: "88888888-8888-4888-8888-888888888888",
-  task_id: "22222222-2222-4222-8222-222222222222",
+  task_id: null,
   driver_id: "33333333-3333-4333-8333-333333333333",
   vehicle_id: "44444444-4444-4444-8444-444444444444",
   plan_id: "77777777-7777-4777-8777-777777777777"
@@ -50,7 +50,7 @@ test("accepts a fresh approved assessment bound to the exact daily plan and load
 });
 
 test("rejects cross-fleet, cross-task, driver, vehicle and daily-plan reuse", () => {
-  for (const key of ["fleet_id", "actor_id", "task_id", "driver_id", "vehicle_id", "plan_id"]) {
+  for (const key of ["fleet_id", "actor_id", "driver_id", "vehicle_id", "plan_id"]) {
     const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: "66666666-6666-4666-8666-666666666666" }, now });
     assert.equal(result.valid, false, key);
     assert.equal(result.reason, `binding_mismatch:${key}`);
@@ -83,6 +83,7 @@ test("rejects non-approved, replayed, expired, stale and future-dated assessment
 test("accepts a standalone task with no daily plan when verified weighing evidence is bound", () => {
   const standaloneExpected = {
     ...expected,
+    task_id: "22222222-2222-4222-8222-222222222222",
     plan_id: null,
     load_revision: null,
     weight_evidence_digest: digest({
@@ -105,8 +106,8 @@ test("accepts a standalone task with no daily plan when verified weighing eviden
 });
 
 test("rejects omitted plan IDs instead of treating them as explicit standalone nulls", () => {
-  const standaloneExpected = { ...expected, plan_id: null, load_revision: null };
-  const standaloneAssessment = { ...approved, plan_id: null, load_revision: null };
+  const standaloneExpected = { ...expected, task_id: "22222222-2222-4222-8222-222222222222", plan_id: null, load_revision: null };
+  const standaloneAssessment = { ...approved, task_id: "22222222-2222-4222-8222-222222222222", plan_id: null, load_revision: null };
   const { plan_id: omittedAssessmentPlanId, ...missingAssessmentPlan } = standaloneAssessment;
   const { plan_id: omittedExpectedPlanId, ...missingExpectedPlan } = standaloneExpected;
   assert.equal(
@@ -119,8 +120,30 @@ test("rejects omitted plan IDs instead of treating them as explicit standalone n
   );
 });
 
+test("daily-plan assessments require task_id null and standalone assessments require an exact task ID", () => {
+  assert.equal(
+    validateRouteClearanceForTrip({ assessment: { ...approved, task_id: "22222222-2222-4222-8222-222222222222" }, expected, now }).reason,
+    "binding_mismatch:task_id"
+  );
+  const standaloneExpected = {
+    ...expected,
+    task_id: "22222222-2222-4222-8222-222222222222",
+    plan_id: null,
+    load_revision: null
+  };
+  const standaloneAssessment = { ...approved, ...standaloneExpected };
+  assert.equal(
+    validateRouteClearanceForTrip({ assessment: { ...standaloneAssessment, task_id: null }, expected: standaloneExpected, now }).reason,
+    "binding_mismatch:task_id"
+  );
+  assert.equal(
+    validateRouteClearanceForTrip({ assessment: standaloneAssessment, expected: { ...standaloneExpected, plan_id: undefined }, now }).reason,
+    "binding_mismatch:plan_id"
+  );
+});
+
 test("rejects a standalone assessment carrying a plan revision or a plan assessment without a revision", () => {
-  const standaloneExpected = { ...expected, plan_id: null, load_revision: null };
+  const standaloneExpected = { ...expected, task_id: "22222222-2222-4222-8222-222222222222", plan_id: null, load_revision: null };
   assert.equal(
     validateRouteClearanceForTrip({
       assessment: { ...approved, plan_id: null, load_revision: 4 },
