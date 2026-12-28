@@ -116,3 +116,44 @@ Before a revenue projection can be implemented, define and test:
 5. Idempotent event sourcing and reversal semantics so replayed delivery events cannot duplicate recognized revenue.
 
 The existing immutable price snapshot is the source for price terms; current price lists must never rewrite historical order values.
+
+
+## Fuel and trip-cost source-of-truth audit — Test project
+
+The current implementation was checked against the Test schema and the actual fuel-entry UI/RPC contracts.
+
+### Verified separation and current limitation
+
+- `fuel_entries` records pump-side purchase data: vehicle, optional driver, occurrence time, odometer, quantity, unit price, computed total, energy type and full/partial tank classification.
+- The fuel ledger uses ILS presentation and has a separate full-to-full efficiency read model. That model computes fuel consumption across a measured interval; it is not a trip-cost entry.
+- `trip_cost_entries` records a separate trip expense with ILS currency, category, amount, vehicle/trip, audit event and idempotency key. Its category constraint currently permits `fuel`.
+- `trip_cost_allocations` distributes a trip-cost entry to a customer; it has no foreign key to a `fuel_entries` row.
+- There is currently no stable purchase-to-trip-cost reference, receipt fingerprint, fuel-card transaction ID, or documented rule that distinguishes a manual fuel expense from a pump entry.
+- Therefore an automatic join or deduplication based on vehicle, date, amount or description would be unsafe. Two real fill-ups can share those values, and one purchase may cover fuel consumed over multiple trips.
+- The current fuel UI displays the cost of pump entries and separately displays full-to-full fuel efficiency. The trip-cost ledger can also accept a manually entered fuel category. Until an explicit reconciliation relationship exists, the two totals must not be added together as if independent costs.
+
+### Required accounting treatment
+
+1. Treat pump entries as purchase/cash acquisition records and keep them out of trip-level contribution totals by default.
+2. Treat full-to-full intervals as consumption evidence, not an additional purchase expense. Attribute consumed fuel cost once using a documented period/trip method, with an explicit uncertainty state when intervals span trips or vehicles have mixed energy types.
+3. Do not allow the same fuel purchase to be independently entered as a trip expense and counted again as consumed fuel. A future reconciliation workflow must link or explicitly classify manual fuel expenses as non-duplicative adjustments.
+4. Introduce immutable source references for fuel-card/pump records and trip-cost entries, with actor, reason, timestamp and reversal semantics. Do not use fuzzy matching as the accounting control.
+5. Keep AdBlue, electricity and other energy units distinct from liquid-fuel liters; never aggregate unlike units into one consumption metric.
+6. Show unreconciled, unclassified and unmatched fuel records as exceptions. Never silently discard them or convert unknown to zero.
+
+### Test-project evidence and limits
+
+At the time of this audit, the Test project returned zero rows in each of `fuel_entries`, `trip_cost_entries`, `trip_cost_allocations` and `vehicle_maintenance_financials`. The schemas, constraints, indexes, RLS policies and server-side allocation function contracts were inspected, but there is no populated Test dataset to validate real-world deduplication or reconciliation totals. This is a schema/code-contract review, not an end-to-end accounting acceptance test.
+
+The Test schema enforces ILS for trip costs and maintenance financial rows. Fuel entries store a unit price and computed total but have no currency column; the UI labels the amount as ILS. This assumption should be made explicit in the database contract before enabling multi-currency fleet support.
+
+### Access and integrity observations
+
+- Fuel entries have authenticated read/insert policies restricted to finance-managing fleet roles; the UI also gates the screen to owner/fleet manager.
+- Trip cost entries and allocations expose authenticated read policies to finance managers; creation and allocation are performed through server-side role-checked RPCs.
+- Trip-cost creation validates category, amount precision, fleet/trip linkage and idempotency. The allocation RPC requires a completed linked distribution trip and completed customer stops, and blocks incomplete GPS/cargo/delivery evidence.
+- No direct table trigger was found on these four financial tables in the Test schema; the reviewed invariants are primarily enforced through constraints, RLS and server RPCs.
+
+### Implementation decision
+
+Do not merge fuel purchase rows into the profitability read model as trip expenses. Phase A should initially include only explicitly allocated trip costs and a separately approved, non-duplicative fuel-consumption allocation source. Until the source-linkage and consumption-allocation contract is implemented and tested, show fuel purchase totals and consumption efficiency as separate operational indicators, not as combined customer margin.
