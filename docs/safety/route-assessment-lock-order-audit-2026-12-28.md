@@ -40,3 +40,26 @@ Therefore, do not implement the proposed vehicle -> trailer -> assessment lockin
 ## Safety boundary
 
 This audit does not approve a route provider, certify restriction coverage, alter the current fail-closed gates, or authorize any hosted database mutation. No Test or Production database was changed for this review.
+
+
+## Daily-plan route-start and completion lock paths verified (28 December 2026)
+
+The multi-task daily-route migration adds a second trip-start path. Its current `public.start_daily_work_plan_trip(uuid,uuid,jsonb)` function explicitly acquires:
+
+1. assigned driver row (`FOR UPDATE`),
+2. daily work plan row (`FOR UPDATE`),
+3. assigned vehicle row (`FOR UPDATE`),
+4. then inserts the active trip and pre-trip inspection and updates assigned task statuses.
+
+It does not accept a route-assessment ID, and it does not consume an assessment. The ordinary `start_trip_with_inspection` path instead follows task -> driver -> vehicle. Any assessment implementation must preserve both entry paths and must not assume one common prefix without a reviewed lock graph.
+
+The current `finish_trip` replacement in `20261227101606_link_task_shipments_and_guard_trip_completion.sql` locks task (when present) -> driver -> daily plan (when present) -> vehicle -> linked shipments in stable ID order -> shipment stops in shipment/sequence order -> daily-plan shipment-stop mappings and physical daily-work stops -> trip row. It then updates trip, vehicle, daily plan and tasks. This path is materially broader than the earlier simple task -> driver -> vehicle -> trip summary.
+
+The daily-plan route start checks the active plan, assignments, linked shipments and stop mappings after it locks driver -> plan -> vehicle, but its function signature contains no assessment ID. The separate daily-load freshness migration adds strict weighing evidence checks, but those checks are not route-clearance approval and do not prove provider/restriction coverage.
+
+### Consequences
+
+- Do not retrofit a single assessment-lock position based only on the ordinary task path. First map the daily-plan load mutation RPCs, shipment reassignment/proof writers, stop mapping writers, and their trigger-induced locks.
+- Do not lock or consume an assessment before the path-specific parent locks and current-input revalidation; doing so without a global graph may create a cycle with finish, load mutation, shipment mutation, or trailer synchronization.
+- The assessment must bind the complete ordered physical stop set, the complete mapped shipment-stop set, the exact linked task/shipment set, and the current load revision. A digest of only the first/last address is insufficient.
+- The current route start functions remain ungated. No migration or client change in this branch should imply that the route has been checked or approved.
