@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { digestRouteBinding, validateRouteClearanceForTrip } from "../../lib/route-clearance-binding.mjs";
+
+const ids = {
+  fleet_id: "11111111-1111-4111-8111-111111111111",
+  task_id: "22222222-2222-4222-8222-222222222222",
+  driver_id: "33333333-3333-4333-8333-333333333333",
+  vehicle_id: "44444444-4444-4444-8444-444444444444"
+};
+const digest = value => digestRouteBinding(value);
+const expected = {
+  ...ids,
+  stop_sequence_digest: digest([{ stop: 1 }, { stop: 2 }]),
+  cargo_digest: digest({ weightKg: 12000, pallets: 8 }),
+  vehicle_profile_digest: digest({ heightCm: 390, grossWeightKg: 26000 }),
+  route_result_digest: digest({ provider: "here", sections: 2 }),
+  restriction_catalogue_digest: digest({ count: 12, revision: "test-revision" })
+};
+const now = new Date("2026-12-28T12:00:00.000Z");
+const approved = {
+  id: "55555555-5555-4555-8555-555555555555",
+  ...expected,
+  status: "approved",
+  checked_at: "2026-12-28T11:58:00.000Z",
+  expires_at: "2026-12-28T12:03:00.000Z",
+  consumed_at: null,
+  consumed_trip_id: null
+};
+
+test("canonical binding digest is independent of object key order", () => {
+  assert.equal(digestRouteBinding({ b: 2, a: { y: true, x: 1 } }), digestRouteBinding({ a: { x: 1, y: true }, b: 2 }));
+});
+
+test("canonical binding digest preserves array order", () => {
+  assert.notEqual(digestRouteBinding(["first", "second"]), digestRouteBinding(["second", "first"]));
+});
+
+test("canonical binding digest rejects non-JSON and non-finite values", () => {
+  assert.throws(() => digestRouteBinding({ amount: Number.NaN }), /finite/);
+  assert.throws(() => digestRouteBinding(new Date()), /plain JSON/);
+});
+
+test("accepts a fresh approved assessment bound to the exact trip context", () => {
+  assert.deepEqual(validateRouteClearanceForTrip({ assessment: approved, expected, now }), { valid: true });
+});
+
+test("rejects cross-fleet, cross-task, driver and vehicle reuse", () => {
+  for (const key of ["fleet_id", "task_id", "driver_id", "vehicle_id"]) {
+    const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: "66666666-6666-4666-8666-666666666666" }, now });
+    assert.equal(result.valid, false, key);
+    assert.equal(result.reason, `binding_mismatch:${key}`);
+  }
+});
+
+test("rejects changed stops, cargo, vehicle profile, provider result or restriction snapshot", () => {
+  for (const key of ["stop_sequence_digest", "cargo_digest", "vehicle_profile_digest", "route_result_digest", "restriction_catalogue_digest"]) {
+    const result = validateRouteClearanceForTrip({ assessment: approved, expected: { ...expected, [key]: digest({ changed: key }) }, now });
+    assert.equal(result.valid, false, key);
+    assert.equal(result.reason, `binding_mismatch:${key}`);
+  }
+});
+
+test("rejects non-approved, replayed, expired, stale and future-dated assessments", () => {
+  assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, status: "rejected" }, expected, now }).reason, "not_approved");
+  assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, consumed_at: now.toISOString() }, expected, now }).reason, "already_consumed");
+  assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, expires_at: "2026-12-28T11:59:59.000Z" }, expected, now }).reason, "stale_or_expired");
+  assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, checked_at: "2026-12-28T11:50:00.000Z" }, expected, now }).reason, "stale_or_expired");
+  assert.equal(validateRouteClearanceForTrip({ assessment: { ...approved, checked_at: "2026-12-28T12:00:01.000Z" }, expected, now }).reason, "stale_or_expired");
+});
