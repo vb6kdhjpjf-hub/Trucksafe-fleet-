@@ -64,7 +64,7 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(order, ["download", "scan", "upload", "finish", "delete"])
 
     @patch("worker.delete_object")
-    @patch("worker.finish_job")
+    @patch("worker.finish_job", return_value="infected")
     @patch("worker.upload_final")
     @patch("worker.scan_payload")
     @patch("worker.download_object")
@@ -119,7 +119,7 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["headers"]["Content-Type"], "application/json")
 
     @patch("worker.delete_object")
-    @patch("worker.finish_job")
+    @patch("worker.finish_job", return_value="infected")
     @patch("worker.upload_final")
     @patch("worker.scan_payload", return_value="infected")
     @patch("worker.download_object", return_value=b"%PDF-1.7")
