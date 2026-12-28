@@ -37,3 +37,14 @@ test("legacy trip points remain explicitly unverified and new evidence fields ar
   assert.match(migration, /grant insert \(gps_fix_at, gps_accuracy_m\)/);
   assert.match(migration, /revoke all on function private\.stamp_trip_location_gps_evidence\(\)/);
 });
+
+test("local GPS RBAC integration fixtures use valid metadata so negative cases test tenant isolation", () => {
+  const source = fs.readFileSync(".github/tests/local-trip-map-rbac.e2e.mjs", "utf8");
+  const inserts = source.split('INSERT INTO public.trip_locations').slice(1);
+  assert.ok(inserts.length >= 3);
+  for (const insert of inserts) {
+    const statement = insert.split(');')[0];
+    assert.match(statement, /gps_fix_at/);
+    assert.match(statement, /gps_accuracy_m/);
+  }
+});
