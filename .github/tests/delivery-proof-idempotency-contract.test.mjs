@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261228111000_bind_delivery_proof_replay_to_stop.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261228110337_bind_delivery_proof_replay_to_stop.sql", import.meta.url), "utf8");
 
 test("delivery-proof replay requires the same stop as the original event", () => {
   assert.match(migration, /p\.stop_id=p_stop_id and p\.performed_by=v_actor/);
