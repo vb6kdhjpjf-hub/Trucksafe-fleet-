@@ -310,3 +310,10 @@ These are useful broad structural indicators and reduce concern that the advisor
 ### Current decision
 
 No database grants, function definitions, RLS policies, Auth settings or business rows were changed. The Test Auth leaked-password setting remains unchanged pending authorized owner-level configuration. The scanner feature flag remains OFF; no private worker host or final Storage RLS cutover has been provisioned. PR #89 remains open and draft; no merge to main or Production deployment was performed.
+### Focused overload review: customer shipment creation
+
+The metadata inventory surfaced two authenticated overloads of `create_shipment_for_customer` (11-argument and 12-argument signatures). Both are SECURITY DEFINER, use an empty search_path, reject anon execution, require auth.uid() and an owner/fleet_manager/dispatcher fleet-role check.
+
+- The current shipment UI sends `p_task_id` explicitly (including null), so its RPC call targets the 12-argument overload. When a task ID is supplied, that overload locks and validates the task, checks driver/vehicle assignment and delivery stop types, and only permits a retry after task start/completion when the exact idempotent shipment is already linked to that task.
+- The 11-argument overload remains a callable path for creating customer shipments without task linkage. It performs its own customer/fleet/actor idempotency checks and is not, by itself, a proven authorization bypass; taskless shipments may be a supported workflow. However, its continued public RPC exposure should be explicitly classified as intentional compatibility or deprecated surface. Do not revoke it until all client/integration call sites and intended taskless-shipment workflows are inventoried.
+- No change was made to either overload. The review did not find a basis for declaring this a vulnerability; it is a compatibility and API-surface item for the remaining semantic audit.
