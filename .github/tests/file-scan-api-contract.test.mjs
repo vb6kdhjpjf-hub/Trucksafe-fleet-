@@ -13,7 +13,7 @@ test("scan upload API authenticates through active fleet membership", () => {
 
 test("server generates target paths and does not accept arbitrary bucket paths on create", () => {
   assert.match(route, /resolveUploadTarget/);
-  assert.match(route, /randomUUID\(\)/);
+  assert.match(route, /body\.requestId/);
   assert.match(route, /create_file_scan_job/);
   assert.doesNotMatch(route, /body\.targetPath/);
 });
