@@ -26,6 +26,8 @@ test("report totals only active actual service and direct repair costs", () => {
   assert.equal(result[0].id, "m1");
   assert.equal(result[0].cost, 145.75);
   assert.equal(result[0].financial_count, 2);
+  const fractional = buildMaintenanceCostReportRows([financial("fractional", { amount: "0.29" })]);
+  assert.equal(fractional[0].cost, 0.29);
 });
 
 test("report excludes completed expenses outside the requested period", () => {
