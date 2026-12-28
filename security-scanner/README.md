@@ -47,8 +47,8 @@ A migration that adds clean-scan checks to all four final-bucket read policies a
 
 ## Remaining integration work
 - An authenticated Next.js quarantine API and browser helper now exist for creating jobs, signed uploads, upload completion, status checks, and clean-only signed reads.
-- The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off and must remain off until the worker is hosted, Test end-to-end checks pass, legacy files are backfilled, and final-bucket RLS blocks direct bypass uploads/reads.
+- The five existing UI surfaces now contain a feature-flagged cutover to the quarantine helper and clean-read endpoint. The flag defaults off. Safe rollout order: (1) host and verify the worker against Test, (2) backfill and reconcile every live-fleet legacy object, (3) enable the flag on the Preview deployment and verify uploads/reads, then (4) apply the final-bucket RLS cutover. Do not apply the RLS cutover while the flag is off: direct uploads would be blocked and the UI would not yet use quarantine.
 - The API verifies fleet membership, role, related record, file size/MIME metadata, and the clean scan record before issuing a signed read URL.
-- Backfill and scan all existing final-bucket objects before adding clean-scan checks to current read policies.
+- Backfill and scan all existing final-bucket objects associated with live fleets before adding clean-scan checks to current read policies. Objects belonging to deleted fleets/users remain untouched and inaccessible; reconcile them separately rather than deleting them automatically.
 - Test EICAR, clean fixtures, cross-tenant IDs, expired leases, replay, object substitution, retries, and idempotent final copy.
 - Do not deploy a public scanner endpoint. Choose a private ingress/host and confirm cost and data-residency before provisioning.
