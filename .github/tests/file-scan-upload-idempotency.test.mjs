@@ -16,16 +16,27 @@ test("file scan request IDs remain stable for the same file after a timeout/retr
     }
   };
   try {
-    const file = { name: "registration.pdf", size: 2048, lastModified: 1234, type: "application/pdf" };
-    const first = getOrCreateFileUploadRequestId("vehicle-registration:test", file);
-    const retry = getOrCreateFileUploadRequestId("vehicle-registration:test", file);
-    assert.equal(retry, first);
-    const changed = getOrCreateFileUploadRequestId("vehicle-registration:test", {
-      ...file, lastModified: 1235
+    const makeFile = (bytes, lastModified = 1234) => ({
+      name: "registration.pdf",
+      size: bytes.length,
+      lastModified,
+      type: "application/pdf",
+      arrayBuffer: async () => Uint8Array.from(bytes).buffer
     });
+    const file = makeFile([1, 2, 3]);
+    const first = await getOrCreateFileUploadRequestId("vehicle-registration:test", file);
+    const retry = await getOrCreateFileUploadRequestId("vehicle-registration:test", file);
+    assert.equal(retry, first);
+    const sameMetadataDifferentContent = await getOrCreateFileUploadRequestId(
+      "vehicle-registration:test", makeFile([3, 2, 1])
+    );
+    assert.notEqual(sameMetadataDifferentContent, first);
+    const changed = await getOrCreateFileUploadRequestId(
+      "vehicle-registration:test", makeFile([1, 2, 3], 1235)
+    );
     assert.notEqual(changed, first);
     clearFileUploadRequestId("vehicle-registration:test");
-    const afterClear = getOrCreateFileUploadRequestId("vehicle-registration:test", file);
+    const afterClear = await getOrCreateFileUploadRequestId("vehicle-registration:test", file);
     assert.notEqual(afterClear, changed);
   } finally {
     if (originalWindow === undefined) delete globalThis.window;
