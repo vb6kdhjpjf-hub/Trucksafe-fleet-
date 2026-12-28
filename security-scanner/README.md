@@ -1,15 +1,15 @@
 # TruckSafe isolated ClamAV scanner
 
-This is a scanner service foundation only. It does not yet replace the application's direct Supabase Storage uploads. Do not describe documents as scanned or clean until the upload/quarantine pipeline is integrated and end-to-end tested.
+This is a scanner-service foundation only. It does not yet replace the application's direct Supabase Storage uploads. Do not describe documents as scanned or clean until the upload/quarantine pipeline is integrated and end-to-end tested.
 
 ## Security properties
 - POST /scan accepts raw bytes and does not persist the submitted payload.
 - ClamAV is reachable only over a private Docker network; no daemon port is published.
+- Only the ClamAV container has outbound network access, for FreshClam signature updates. The scanner API has no outbound network route.
 - The API requires a high-entropy bearer token (32+ characters).
-- Request size and scan timeout are bounded.
+- Request size, upload-read timeout, scan timeout, and concurrent scans are bounded.
 - A clean verdict is returned only for ClamAV's explicit OK response.
-- Infected content returns verdict=infected. Any timeout, malformed response, or daemon failure returns HTTP 503.
-- Callers must fail closed and must never issue a download URL unless a trusted server-side state transition confirms a clean scan.
+- Infected content returns verdict=infected. Any timeout, malformed response, busy scanner, or daemon failure returns a non-clean response; callers must fail closed.
 - Request logging omits filenames, content, and authorization data.
 
 ## Local run
