@@ -44,5 +44,6 @@ test("API uses verified Auth, owner membership, a bounded JSON body and a caller
   assert.match(api, /auth\.supabase\.rpc\("create_enterprise_import_job"/);
   assert.doesNotMatch(api, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.match(route, /handleCreateEnterpriseImportJob/);
-  assert.match(route, /Cache-Control/);
+  assert.match(route, /headers: result\.headers/);
+  assert.match(api, /Cache-Control/);
 });
