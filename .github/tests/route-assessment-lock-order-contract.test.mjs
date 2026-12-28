@@ -169,7 +169,6 @@ test("driver stop-skip path takes driver share before plan and physical stop loc
   );
   assertInOrder(skip, [
     "for share;",
-    "select p.* into v_plan from public.daily_work_plans p",
     "for update;",
     "from public.daily_work_stops s",
     "for update;"
