@@ -49,6 +49,6 @@ test("API uses verified Auth, owner membership, a bounded JSON body and a caller
   assert.match(api, /Cache-Control/);
   assert.match(readRoute, /export async function GET/);
   assert.match(readRoute, /handleGetEnterpriseImportJob/);
-  assert.match(readRoute, /headers: result\\.headers/);
+  assert.match(readRoute, /headers: result\.headers/);
   assert.doesNotMatch(readRoute, /SUPABASE_SERVICE_ROLE_KEY|service_role/i);
 });
