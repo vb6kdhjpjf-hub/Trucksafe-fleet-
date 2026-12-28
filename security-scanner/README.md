@@ -1,6 +1,6 @@
 # TruckSafe isolated ClamAV scanner and quarantine worker
 
-This is a development implementation of the private scanner and worker. It is not yet connected to the application's upload UI or final-bucket read gates. Do not describe the product as actively scanning user uploads until the Next.js upload/read integration, Test end-to-end checks, and hosting setup are complete.
+This is a development implementation of the private scanner and worker. The authenticated Next.js upload/read integration is present behind a feature flag, but the worker is not hosted, the flag remains off, and the final-bucket clean-scan RLS gate is not applied. User uploads are not actively malware-scanned yet. Do not enable the flag or describe scanning as operational until the private worker is hosted and end-to-end Test checks pass.
 
 ## Network layout
 - ClamAV has outbound access only for FreshClam signature updates.
