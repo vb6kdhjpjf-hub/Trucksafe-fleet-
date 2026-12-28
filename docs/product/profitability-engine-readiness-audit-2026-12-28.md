@@ -268,3 +268,22 @@ Read-only inspection of constraints and indexes confirms:
 ### Remaining engineering boundary
 
 Do not add a guessed join from allocation rows to stop-line rows. A future stop-level allocation operation must define how quantities are assigned when multiple work orders share one shipment line, when one shipment line is split across several stops, and when partial/returned/damaged/rejected outcomes occur. It must lock the parent shipment and relevant allocation/stop rows in one documented order, enforce both sides' remaining quantity ceilings, and write immutable audit events. It must also define whether allocation changes are frozen once route execution starts and how later reversals affect billable quantity. No schema change was made during this follow-up.
+## Follow-up: Test database advisor review — 28 December 2026
+
+### Security advisor findings
+
+A fresh Supabase security-advisor run on the Test project reported:
+
+- Six INFO findings for RLS-enabled tables without policies: private idempotency/scan-job tables and three public internal binding/staging tables. A direct privilege inventory confirmed that these tables grant no table privileges to anon or authenticated; only postgres and service_role have explicit privileges. The RLS-without-policy state is therefore intentional deny-by-default for direct client access, but any future server API/RPC must continue to be the only controlled access path.
+- 43 WARN findings for SECURITY DEFINER functions executable by authenticated. This is a broad API-surface warning, not proof of a bypass by itself. The reviewed allocation and stop-result RPCs explicitly authenticate the actor, check fleet role or assigned-driver membership, use an empty search_path, and scope rows by fleet. The remaining functions still need a systematic per-function authorization audit; do not blanket-revoke EXECUTE because intended client RPC workflows would break.
+- One WARN for Supabase Auth leaked-password protection being disabled. This requires a deliberate Auth configuration decision and owner-level permission; it was not changed in this review.
+
+### Performance advisor findings relevant to order fulfillment
+
+- The advisor reports 50 unindexed foreign keys and 50 unused indexes across the Test schema. For work-order allocation tables it flags the composite same-fleet foreign keys and actor foreign keys; for stop and allocation tables it also marks some indexes unused.
+- Existing indexes already support the active allocation aggregation paths by (fleet_id, work_order_line_id, status) and (fleet_id, shipment_line_id, status), and the shipment-line/stop-line lookup paths. The advisor's FK coverage warnings are distinct from those workload indexes.
+- Test has very little or no representative allocation/event workload, so unused-index status is not evidence that an index is unnecessary. Do not drop indexes or add a large batch of indexes from lint output alone. Measure representative query plans and expected delete/update FK checks first, then add only targeted indexes in a separately tested migration.
+
+### Security decision
+
+No RLS policies, grants, Auth settings, indexes, functions or business data were changed in response to these advisories. The current internal-table grants were verified as not directly accessible to anon/authenticated. The 43 SECURITY DEFINER warnings remain an explicit audit backlog and must be triaged function-by-function before enterprise production readiness; the latest scanner CI success does not close this separate database authorization review.
