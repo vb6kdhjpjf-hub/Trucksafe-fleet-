@@ -174,6 +174,7 @@ export default function SpecialEquipmentPage(){
     if(!committed){preserveSaveLock=true;throw new Error("לא התקבל אישור לשמירת פרופיל הציוד. המסמכים שהועלו נשמרו מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");}
    }
    uploadedPaths.length=0;
+   if(FILE_SCAN_ENABLED)uploadRequestKeys.forEach(clearFileUploadRequestId);
    if(!isCurrent())return;
    setChart(null);setManual(null);
    try{
@@ -183,7 +184,10 @@ export default function SpecialEquipmentPage(){
     if(isCurrent())setMessage("פרטי הציוד והמסמכים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.");
    }
   }catch(error){
-   if(uploadedPaths.length&&authGeneration===authGenerationRef.current)await supabase.storage.from("vehicle-registrations").remove(uploadedPaths).catch(()=>{});
+   if(uploadedPaths.length&&authGeneration===authGenerationRef.current){
+    const {error:cleanupError}=await supabase.storage.from("vehicle-registrations").remove(uploadedPaths);
+    if(!cleanupError&&FILE_SCAN_ENABLED)uploadRequestKeys.forEach(clearFileUploadRequestId);
+   }
    if(isCurrent())setMessage("לא ניתן לשמור את הציוד: "+(error?.message||"שגיאה לא ידועה"));
   }finally{if(!preserveSaveLock&&saveInFlightRef.current===saveLockToken)saveInFlightRef.current=null;if(!preserveSaveLock&&isCurrent())setBusy(false);}
  }
