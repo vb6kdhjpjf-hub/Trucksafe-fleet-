@@ -14,6 +14,18 @@ const trailerSyncMigration = readFileSync(
   new URL("../../supabase/migrations/20261224130000_sync_vehicle_trailer_count.sql", import.meta.url),
   "utf8"
 );
+const dailyLoadMigration = readFileSync(
+  new URL("../../supabase/migrations/20261112140000_add_daily_work_and_load_ledger.sql", import.meta.url),
+  "utf8"
+);
+const shipmentStopMappingMigration = readFileSync(
+  new URL("../../supabase/migrations/20261217050819_link_daily_work_stops_to_customer_shipments.sql", import.meta.url),
+  "utf8"
+);
+const stopSkipMigration = readFileSync(
+  new URL("../../supabase/migrations/20261217050837_add_daily_run_stop_skip_audit.sql", import.meta.url),
+  "utf8"
+);
 const lockAudit = readFileSync(
   new URL("../../docs/safety/route-assessment-lock-order-audit-2026-12-28.md", import.meta.url),
   "utf8"
@@ -94,4 +106,81 @@ test("lock audit documents the second trip-start path and missing assessment con
   assert.match(lockAudit, /start_daily_work_plan_trip/i);
   assert.match(lockAudit, /does not accept a route-assessment ID/i);
   assert.match(lockAudit, /complete ordered physical stop set/i);
+});
+
+
+test("daily load operation serializes on the plan before vehicle and physical stop", () => {
+  const load = section(
+    dailyLoadMigration,
+    "create or replace function public.record_daily_load_operation",
+    "revoke all on function public.record_daily_load_operation"
+  );
+  assertInOrder(load, [
+    "from public.daily_work_plans as p",
+    "for update;",
+    "from public.vehicles as v",
+    "for update;",
+    "from public.daily_work_stops as s",
+    "for update;"
+  ]);
+});
+
+test("daily stop mapping attach and detach serialize on the plan before subordinate rows", () => {
+  const attach = section(
+    shipmentStopMappingMigration,
+    "create or replace function public.attach_daily_work_stop_shipment_stops",
+    "create or replace function public.detach_daily_work_stop_shipment_stop"
+  );
+  assertInOrder(attach, [
+    "from public.daily_work_plans p",
+    "for update;",
+    "from public.daily_work_stops dws",
+    "for update;",
+    "from public.shipment_stops st",
+    "for update;",
+    "from public.shipments s",
+    "for update;"
+  ]);
+
+  const detach = section(
+    shipmentStopMappingMigration,
+    "create or replace function public.detach_daily_work_stop_shipment_stop",
+    "create or replace function private.reject_daily_plan_if_other_work_active"
+  );
+  assertInOrder(detach, [
+    "from public.daily_work_plans p",
+    "for update;",
+    "from public.daily_work_stop_shipment_stops a",
+    "for update;",
+    "from public.daily_work_stops dws",
+    "for update;",
+    "from public.shipments s",
+    "for update;",
+    "from public.shipment_stops st",
+    "for update;"
+  ]);
+});
+
+test("driver stop-skip path takes driver share before plan and physical stop locks", () => {
+  const skip = section(
+    stopSkipMigration,
+    "create or replace function public.skip_daily_work_stop",
+    "revoke all on function public.skip_daily_work_stop"
+  );
+  assertInOrder(skip, [
+    "for share;",
+    "from public.daily_work_plans p",
+    "for update;",
+    "from public.daily_work_stops s",
+    "for update;"
+  ]);
+});
+
+test("lock audit records the plan-row serialization boundary and snapshot invalidation inputs", () => {
+  assert.match(lockAudit, /record_daily_load_operation/i);
+  assert.match(lockAudit, /attach_daily_work_stop_shipment_stops/i);
+  assert.match(lockAudit, /detach_daily_work_stop_shipment_stop/i);
+  assert.match(lockAudit, /skip_daily_work_stop/i);
+  assert.match(lockAudit, /load_revision/i);
+  assert.match(lockAudit, /shipment-stop mappings/i);
 });
