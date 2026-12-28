@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+const route = fs.readFileSync("app/api/file-scan-upload/route.js", "utf8");
+const helper = fs.readFileSync("lib/file-scan-upload.mjs", "utf8");
+
+test("scan upload API authenticates through active fleet membership", () => {
+  assert.match(route, /resolveFleetApiAccess/);
+  assert.match(route, /Authorization/);
+  assert.match(route, /SUPABASE_SERVICE_ROLE_KEY/);
+});
+
+test("server generates target paths and does not accept arbitrary bucket paths on create", () => {
+  assert.match(route, /resolveUploadTarget/);
+  assert.match(route, /randomUUID\(\)/);
+  assert.match(route, /create_file_scan_job/);
+  assert.doesNotMatch(route, /body\.targetPath/);
+});
+
+test("quarantine upload completion verifies object size and MIME before marking uploaded", () => {
+  assert.match(route, /metadata\?\.size/);
+  assert.match(route, /metadata\?\.mimetype/);
+  assert.match(route, /mark_file_scan_uploaded/);
+});
+
+test("signed read route requires a clean scan and still uses user-scoped Storage authorization", () => {
+  assert.match(route, /get_clean_file_scan_job_by_path/);
+  assert.match(route, /state === "clean"/);
+  assert.match(route, /db\.storage\.from\(bucket\)\.createSignedUrl/);
+});
+
+test("browser helper uploads only to quarantine and requests status through the API", () => {
+  assert.match(helper, /from\("truck-safe-quarantine"\)/);
+  assert.match(helper, /uploadToSignedUrl/);
+  assert.match(helper, /action: "complete"/);
+  assert.match(helper, /action: "status"/);
+  assert.doesNotMatch(helper, /SUPABASE_SERVICE_ROLE_KEY/);
+});
