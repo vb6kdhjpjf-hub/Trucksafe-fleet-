@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { readJsonBodyLimited } from "../../../../lib/request-body-limits.mjs";
-import { resolveFleetApiAccess } from "../../../../lib/fleet-api-access.mjs";
+import { readJsonBodyLimited } from "../../../lib/request-body-limits.mjs";
+import { resolveFleetApiAccess } from "../../../lib/fleet-api-access.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,7 +73,7 @@ async function resolveUploadTarget(db, membership, user, body) {
     if (size > 8 * 1024 * 1024) return { error: "גודל הקובץ המרבי הוא 8MB.", status: 413 };
     const result = await existsInFleet(db, "vehicles", targetId, fleetId, "id,is_demo");
     if (result.error || !result.data || result.data.is_demo) return { error: "הרכב אינו קיים בצי הפעיל או שאינו מורשה למסמכים.", status: 404 };
-    const path = fleetId + "/" + targetId + "/" + randomUUID() + "-" + safeName(body.fileName);
+    const path = fleetId + "/" + targetId + "/" + body.requestId + "-" + safeName(body.fileName);
     return { bucket: "vehicle-registrations", path, size, mime };
   }
 
@@ -88,7 +88,7 @@ async function resolveUploadTarget(db, membership, user, body) {
     const result = await existsInFleet(db, table, targetId, fleetId);
     if (result.error || !result.exists) return { error: "הרשומה אינה קיימת בצי הפעיל.", status: 404 };
     if (size > 10 * 1024 * 1024) return { error: "גודל הקובץ המרבי הוא 10MB.", status: 413 };
-    const documentId = randomUUID();
+    const documentId = body.requestId;
     const path = [fleetId, entityType, targetId, documentId, safeName(body.fileName)].join("/");
     return { bucket: "fleet-compliance-documents", path, size, mime, documentId };
   }
@@ -135,7 +135,7 @@ async function resolveUploadTarget(db, membership, user, body) {
         return { error: "רק הנהג הפעיל המשויך למשלוח יכול להעלות אישור מסירה.", status: 403 };
       }
     }
-    const path = fleetId + "/" + targetId + "/" + stopId + "/" + randomUUID() + "." + extensionForMime(mime);
+    const path = fleetId + "/" + targetId + "/" + stopId + "/" + body.requestId + "." + extensionForMime(mime);
     return { bucket: "delivery-proof-private", path, size, mime };
   }
 
@@ -195,7 +195,7 @@ export async function POST(request) {
         return response({ error: error?.code === "23505" ? "מפתח ניסיון זה כבר שימש לקובץ אחר." : "לא ניתן ליצור בקשת סריקה." }, 409);
       }
       if (job.state !== "pending_upload") {
-        return response({ jobId: job.job_id, targetPath: target.path, state: job.state });
+        return response({ jobId: job.job_id, targetPath: target.path, documentId: target.documentId || null, state: job.state });
       }
       const { data: signed, error: signError } = await admin.storage.from(QUARANTINE_BUCKET)
         .createSignedUploadUrl(job.quarantine_path, { upsert: false });
