@@ -27,7 +27,7 @@ Preferred persistence boundary:
 ## Assessment record contract
 
 The private assessment record should include:
-- random UUID assessment ID; fleet ID; authenticated actor ID; task ID; assigned vehicle ID and driver ID;
+- random UUID assessment ID; fleet ID; authenticated actor ID; exactly one subject shape (standalone task ID with null plan ID, or daily plan ID with null task ID); assigned vehicle ID and driver ID;
 - canonical ordered stop IDs and sequence digest, including all delivery and pickup stops applicable to the task;
 - canonical cargo/load snapshot and units; verified vehicle profile snapshot (dimensions, gross/axle limits, axle count, trailer combination and special equipment evidence version);
 - origin/destination/waypoint coordinate digest and provider route/candidate digest;
@@ -118,3 +118,6 @@ The daily-plan start function's established lock order is driver -> daily plan -
 ## Standalone-task binding clarification (2026-12-28)
 
 A route assessment may be associated either with a daily work plan or with a standalone task. For a daily-plan task, both `plan_id` and the exact non-negative `load_revision` are mandatory and bind the assessment to the current ordered load state. For a standalone task, both fields must be explicitly null; a plan revision must never be fabricated or inferred. The standalone assessment still requires a separately attributable, fresh, verified weighing-evidence snapshot, and its `weight_evidence_digest` remains mandatory and immutable. The binding helper now enforces these two mutually exclusive shapes. This is a contract/test correction only: it does not issue assessments or authorize trip starts.
+
+
+A daily-plan trip is created with `task_id = NULL` and `daily_work_plan_id = p_plan_id`. Its route assessment must therefore bind `plan_id` and the exact `load_revision`, and must carry an explicit `task_id = NULL`; it must not select an arbitrary task from a multi-task plan. A standalone trip must carry an exact UUID `task_id` and explicit `plan_id = NULL`. The validator and database RPC must reject missing or mixed subject fields rather than coercing them.
