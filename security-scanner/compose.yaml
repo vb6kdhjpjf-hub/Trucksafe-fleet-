@@ -13,6 +13,7 @@ services:
       timeout: 10s
       retries: 5
       start_period: 180s
+
   scanner_api:
     build: .
     restart: unless-stopped
@@ -28,10 +29,18 @@ services:
       clamav:
         condition: service_healthy
     networks: [scanner_private]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    # No published port. Keep the API on the internal network only.
+
   backfill:
     build: .
     command: ["python", "/app/backfill.py"]
-    profiles: ["maintenance"]
+    profiles: [maintenance]
     restart: "no"
     environment:
       SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase Test URL}
@@ -40,6 +49,13 @@ services:
     healthcheck:
       disable: true
     networks: [worker_egress]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+
   scan_worker:
     build: .
     command: ["python", "/app/worker.py"]
@@ -61,10 +77,20 @@ services:
     networks:
       - scanner_private
       - worker_egress
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+
 networks:
   scanner_private:
     internal: true
   clamav_egress: {}
   worker_egress: {}
+
 volumes:
   clamav_database:
