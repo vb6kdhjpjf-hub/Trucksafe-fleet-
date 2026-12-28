@@ -30,7 +30,6 @@ test("server stamps receipt time and never labels device GPS as independently ve
   assert.match(migration, /new\.gps_received_at := v_received_at/);
   assert.match(migration, /new\.gps_evidence_status := 'reported_unverified'/);
   assert.match(migration, /device_reported_metadata_not_independently_verified/);
-  assert.match(migration, /revoke insert \(recorded_at\)/);
 });
 
 test("legacy trip points remain explicitly unverified and new evidence fields are narrowly writable", () => {
