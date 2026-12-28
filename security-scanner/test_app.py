@@ -64,6 +64,22 @@ class ScannerProtocolTests(unittest.TestCase):
         version.return_value = ("ClamAV 1.4.3/1/recent", datetime.now(timezone.utc) - timedelta(hours=1))
         ensure_fresh_database()
 
+
+    @patch("app.clamav_version")
+    def test_future_signature_timestamp_fails_closed(self, version):
+        version.return_value = ("ClamAV 1.4.3/1/future", datetime.now(timezone.utc) + timedelta(hours=1))
+        with self.assertRaises(ScanError) as ctx:
+            ensure_fresh_database()
+        self.assertEqual(str(ctx.exception), "stale_signature_database")
+
+    @patch("app.socket.create_connection")
+    def test_unparseable_signature_timestamp_fails_closed(self, connect):
+        sock = connect.return_value.__enter__.return_value
+        sock.recv.side_effect = [b"ClamAV 1.4.3/27902/not-a-date\\0"]
+        with self.assertRaises(ScanError) as ctx:
+            clamav_version()
+        self.assertEqual(str(ctx.exception), "signature_version_unavailable")
+
     def test_rejects_empty_payload(self):
         with self.assertRaises(ScanError):
             scan_bytes(b"")
