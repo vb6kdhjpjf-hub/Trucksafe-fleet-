@@ -49,6 +49,7 @@ class ClamAVLiveIntegrationTests(unittest.TestCase):
     ):
         payload = b"%PDF-1.7\nTruckSafe clean worker fixture.\n%%EOF"
         download.return_value = payload
+        finish.return_value = "clean"
         job = {
             "id": "11111111-1111-4111-8111-111111111111",
             "quarantine_path": "fleet/job/upload",
@@ -71,6 +72,7 @@ class ClamAVLiveIntegrationTests(unittest.TestCase):
         self, sniff, download, upload, finish, delete
     ):
         download.return_value = EICAR
+        finish.return_value = "infected"
         job = {
             "id": "22222222-2222-4222-8222-222222222222",
             "quarantine_path": "fleet/job/upload",
