@@ -18,7 +18,7 @@ import { isDriverEligibleForVehicleAssignment } from "../lib/driver-eligibility.
 import { isSupportedFleetRole } from "../lib/fleet-membership.mjs";
 import { validateVehicleEvidenceFile } from "../lib/vehicle-evidence-files.mjs";
 import { validateFileSignature } from "../lib/file-signature-validation.mjs";
-import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl } from "../lib/file-scan-upload.mjs";
+import { uploadFileToQuarantine, waitForFileScan, createCleanFileSignedUrl, getOrCreateFileUploadRequestId, clearFileUploadRequestId } from "../lib/file-scan-upload.mjs";
 const FILE_SCAN_ENABLED = process.env.NEXT_PUBLIC_FILE_SCAN_ENABLED === "true";
 
 export default function Home() {
@@ -627,7 +627,10 @@ export default function Home() {
     }
     if(!(await validateFileSignature(file))){setMessage("תוכן הקובץ אינו תואם לסוג הקובץ שהוצהר. בחר קובץ PDF או תמונה תקין.");return;}
     const safeName=file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-90)||"registration";
-    const requestId=crypto.randomUUID();
+    const requestStorageKey=`trucksafe:vehicle-registration:${fleet.id}:${vehicle.id}`;
+    const requestId=FILE_SCAN_ENABLED
+      ?getOrCreateFileUploadRequestId(requestStorageKey,file)
+      :crypto.randomUUID();
     let path=`${fleet.id}/${vehicle.id}/${requestId}-${safeName}`;
     setRegistrationUploadBusy(vehicle.id);
     setMessage("");
@@ -646,12 +649,25 @@ export default function Home() {
         registration_verification_status:"pending"
       }).eq("id",vehicle.id).eq("fleet_id",fleet.id).select("id").maybeSingle();
       if(updateError||!data){
-        await supabase.storage.from("vehicle-registrations").remove([path]);
-        throw updateError||new Error("לא ניתן לעדכן את פרטי הרכב");
+        const {data:stored,error:verifyError}=await supabase.from("vehicles")
+          .select("registration_document_path")
+          .eq("id",vehicle.id).eq("fleet_id",fleet.id).maybeSingle();
+        if(verifyError){
+          throw new Error("לא ניתן לאמת אם הרישיון נשמר. הקובץ נשמר מטעמי בטיחות; רענן ובדוק לפני ניסיון נוסף.");
+        }
+        if(stored?.registration_document_path!==path){
+          await supabase.storage.from("vehicle-registrations").remove([path]);
+          if(FILE_SCAN_ENABLED)clearFileUploadRequestId(requestStorageKey);
+          throw updateError||new Error("לא ניתן לעדכן את פרטי הרכב");
+        }
       }
+      if(FILE_SCAN_ENABLED)clearFileUploadRequestId(requestStorageKey);
       await loadFleet(session.user);
       setMessage("הרישיון הועלה באופן פרטי ונשלח לבדיקה. הרכב עדיין אינו מאושר לניווט.");
     }catch(error){
+      if(FILE_SCAN_ENABLED&&/הקובץ נדחה בבדיקת האבטחה|לא ניתן להשלים את סריקת הקובץ/.test(error?.message||"")){
+        clearFileUploadRequestId(requestStorageKey);
+      }
       setMessage("העלאת הרישיון לא הושלמה: "+(error?.message||"שגיאה לא ידועה"));
     }finally{
       setRegistrationUploadBusy("");
