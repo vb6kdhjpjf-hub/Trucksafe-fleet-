@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleCreateEnterpriseImportJob } from "../../lib/enterprise-import-jobs-api.mjs";
+import { handleCreateEnterpriseImportJob, handleGetEnterpriseImportJob } from "../../lib/enterprise-import-jobs-api.mjs";
 
 const userId = "00000000-0000-4000-8000-000000000001";
 const fleetId = "00000000-0000-4000-8000-000000000002";
@@ -156,4 +156,116 @@ test("maps database authorization and validation errors without leaking backend 
   const invalidResult = await handleCreateEnterpriseImportJob(request(), { env, createSupabaseClient: invalid.createSupabaseClient });
   assert.equal(invalidResult.status, 400);
   assert.equal(JSON.stringify(invalidResult).includes("private SQL detail"), false);
+});
+
+function readFixture({ role = "owner", jobData, datasetData, jobError = null, datasetError = null } = {}) {
+  const calls = { auth: [], tables: [] };
+  const supabase = {
+    auth: { getUser: async token => {
+      calls.auth.push(token);
+      return { data: { user: { id: userId } }, error: null };
+    } },
+    from(table) {
+      calls.tables.push(table);
+      if (table === "fleet_members") {
+        const query = {
+          select() { return this; },
+          eq() { return this; },
+          maybeSingle: async () => ({ data: role ? { fleet_id: fleetId, role } : null, error: null })
+        };
+        return query;
+      }
+      if (table === "enterprise_import_jobs") {
+        const query = {
+          select() { return this; },
+          eq() { return this; },
+          maybeSingle: async () => ({ data: jobData === undefined ? {
+            id: jobId, state: "draft", revision: 1, source_type: "file_bundle",
+            source_label: "Legacy TMS migration", created_at: "2026-12-28T06:00:00Z",
+            updated_at: "2026-12-28T06:00:00Z", object_key: "must_not_be_returned"
+          } : jobData, error: jobError })
+        };
+        return query;
+      }
+      if (table === "enterprise_import_datasets") {
+        const query = {
+          select() { return this; },
+          eq() { return this; },
+          order: async () => ({
+            data: datasetData === undefined ? [{
+              dataset_key: "vehicles", state: "pending", discovered_count: 0,
+              accepted_count: 0, rejected_count: 0, duplicate_count: 0,
+              review_required_count: 0, safe_error_code: null,
+              updated_at: "2026-12-28T06:00:00Z", checkpoint: { secret: "must_not_be_returned" }
+            }] : datasetData,
+            error: datasetError
+          })
+        };
+        return query;
+      }
+      throw new Error("Unexpected table " + table);
+    }
+  };
+  return {
+    calls,
+    createSupabaseClient: () => supabase
+  };
+}
+
+function readRequest(extra = "") {
+  return new Request("https://app.test/api/enterprise-import/jobs/" + jobId + "?fleetId=" + fleetId + extra, {
+    method: "GET",
+    headers: { authorization: "Bearer signed.jwt.token" }
+  });
+}
+
+test("reads only safe job progress for the selected fleet owner", async () => {
+  const f = readFixture();
+  const result = await handleGetEnterpriseImportJob(readRequest(), jobId, { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.job.id, jobId);
+  assert.equal(result.body.job.datasets[0].key, "vehicles");
+  assert.equal(result.body.job.datasets[0].discovered, 0);
+  assert.equal(result.body.job.datasets[0].safe_error_code, null);
+  assert.equal(JSON.stringify(result.body).includes("must_not_be_returned"), false);
+  assert.deepEqual(f.calls.tables, ["fleet_members", "enterprise_import_jobs", "enterprise_import_datasets"]);
+  assert.equal(result.headers["Cache-Control"], "no-store, max-age=0");
+});
+
+test("hides a job that does not exist in the selected fleet", async () => {
+  const f = readFixture({ jobData: null });
+  const result = await handleGetEnterpriseImportJob(readRequest(), jobId, { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(result.status, 404);
+  assert.deepEqual(f.calls.tables, ["fleet_members", "enterprise_import_jobs"]);
+});
+
+test("denies non-owners before reading enterprise import metadata", async () => {
+  const f = readFixture({ role: "fleet_manager" });
+  const result = await handleGetEnterpriseImportJob(readRequest(), jobId, { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(result.status, 403);
+  assert.deepEqual(f.calls.tables, ["fleet_members"]);
+});
+
+test("rejects malformed job IDs and unrecognized query parameters", async () => {
+  const f = readFixture();
+  const badId = await handleGetEnterpriseImportJob(readRequest(), "not-a-uuid", { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(badId.status, 400);
+  const badQuery = await handleGetEnterpriseImportJob(readRequest("&debug=true"), jobId, { env, createSupabaseClient: f.createSupabaseClient });
+  assert.equal(badQuery.status, 400);
+  assert.deepEqual(f.calls.tables, []);
+});
+
+test("fails closed on malformed dataset progress and backend errors", async () => {
+  const malformed = readFixture({ datasetData: [{
+    dataset_key: "vehicles", state: "pending", discovered_count: -1,
+    accepted_count: 0, rejected_count: 0, duplicate_count: 0,
+    review_required_count: 0, safe_error_code: null
+  }] });
+  const malformedResult = await handleGetEnterpriseImportJob(readRequest(), jobId, { env, createSupabaseClient: malformed.createSupabaseClient });
+  assert.equal(malformedResult.status, 503);
+
+  const failed = readFixture({ jobError: { message: "private database detail" } });
+  const failedResult = await handleGetEnterpriseImportJob(readRequest(), jobId, { env, createSupabaseClient: failed.createSupabaseClient });
+  assert.equal(failedResult.status, 503);
+  assert.equal(JSON.stringify(failedResult).includes("private database detail"), false);
 });
