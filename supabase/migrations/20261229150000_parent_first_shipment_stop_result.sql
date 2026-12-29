@@ -26,7 +26,7 @@ DECLARE
  if v_candidate_driver_id is not null then
   perform 1 from public.drivers d
   where d.id=v_candidate_driver_id and d.fleet_id=p_fleet_id
-  for share;
+  for update;
   if not found then
    raise exception 'Shipment driver is not available in this fleet';
   end if;
