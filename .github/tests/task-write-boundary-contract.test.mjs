@@ -42,6 +42,9 @@ test("task edits fail closed for plan reservations, trips and linked shipment ch
   assert.match(migration, /FROM public\.trips tr/);
   assert.match(migration, /FROM public\.shipments s/);
   assert.match(migration, /s\.status <> 'cancelled'/);
+  assert.match(migration, /v_non_title_change :=/);
+  assert.match(migration, /v_task\.task_type IS DISTINCT FROM p_task_type/);
+  assert.match(migration, /v_task\.pickup_address IS DISTINCT FROM/);
   assert.match(migration, /Task assignment or status cannot change while linked shipments remain/);
 });
 
