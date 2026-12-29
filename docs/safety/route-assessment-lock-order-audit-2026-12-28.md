@@ -303,16 +303,18 @@ A fleet-wide advisory mutex would be simpler to reason about, but it would seria
 
 A candidate resource-scoped hierarchy to validate is:
 
-1. Driver parent rows, sorted by UUID.
-2. Vehicle parent rows, sorted by UUID (and assigned trailers in sorted UUID order where the operation touches trailer lifecycle).
-3. Daily-plan parent rows, sorted by UUID.
-4. Task rows, sorted by UUID.
-5. Shipment rows, sorted by UUID.
-6. Shipment-stop rows, sorted by shipment ID then sequence/UUID.
-7. Daily physical-stop and mapping rows in a documented stable order.
-8. Trip rows, only after all parent/operational rows needed by the operation are locked and the original trip identifiers are revalidated.
+1. Active customer parent rows, sorted by UUID, when the operation creates or links customer-owned resources.
+2. Request/idempotency binding rows in a fixed table order (customer-shipment binding before generic create-request binding), then by stable key.
+3. Driver parent rows, sorted by UUID.
+4. Vehicle parent rows, sorted by UUID.
+5. Daily-plan parent rows, sorted by UUID.
+6. Task rows, sorted by UUID.
+7. Shipment rows, sorted by UUID.
+8. Shipment-stop rows, sorted by shipment ID then sequence/UUID.
+9. Daily physical-stop and mapping rows in a documented stable order.
+10. Trip rows, only after all parent/operational rows needed by the operation are locked and the original trip identifiers are revalidated. Trailer rows remain children of vehicle locks and must be locked in sorted UUID order before any path releases the vehicle parent lock.
 
-This is a candidate hierarchy, not a migration instruction. Each operation may lock a subset, but must not acquire a later class and then subsequently request an earlier class. For any multi-resource task reassignment, the RPC must first read the old assignment without locking, lock the union of old/new driver IDs in sorted order, then the union of old/new vehicle IDs in sorted order, then lock the task and revalidate the assignment snapshot. If the snapshot changed while waiting, abort with a retryable conflict rather than taking newly discovered parent locks out of order.
+This is a candidate hierarchy, not a migration instruction. Each operation may lock a subset, but must not acquire a later class and then subsequently request an earlier class. The task-linked create_shipment_for_customer overload must be refactored to reserve/validate its customer and idempotency bindings before driver/vehicle parents, then lock/revalidate the task, then create/link the shipment; calling the current nested idempotent create path only after taking the task lock is not compatible with this order. For any multi-resource task reassignment, the RPC must first read the old assignment without locking, lock the union of old/new driver IDs in sorted order, then the union of old/new vehicle IDs in sorted order, then lock the task and revalidate the assignment snapshot. If the snapshot changed while waiting, abort with a retryable conflict rather than taking newly discovered parent locks out of order.
 
 ### Required path conversions before adoption
 
@@ -337,12 +339,12 @@ No code, grants, RLS, triggers, migrations, or business rows were changed for th
 
 The function-definition inventory was expanded to include shipment creation and stop completion. It found another task-first path that must be included in any global lock redesign:
 
-- The task-linked overload `public.create_shipment_for_customer(..., p_task_id uuid)` locks the task row `FOR UPDATE` first. It then calls the customer/idempotent shipment-creation path, which locks the active customer and creates a shipment. The shipment INSERT triggers vehicle eligibility/reservation functions that lock the assigned vehicle. Its effective order therefore includes task -> customer/idempotency -> vehicle/shipment.
-- This is incompatible with a resource hierarchy that locks driver/vehicle before task. If a reassignment or trip-start transaction holds the vehicle and waits for the task while task-linked shipment creation holds the task and waits for the vehicle, a new two-transaction cycle is possible. The task-linked shipment RPC must be refactored to pre-read and validate the task assignment, lock the required customer and driver/vehicle parent resources first, then lock/revalidate the task before creating/linking the shipment.
+- The task-linked overload `public.create_shipment_for_customer(..., p_task_id uuid)` locks the task row `FOR UPDATE` first. It then calls the customer/idempotent shipment-creation path, which locks the active customer, the customer-shipment idempotency binding, and the generic create-request idempotency binding before shipment INSERT triggers lock the assigned vehicle. Its effective order therefore includes task -> customer -> idempotency -> vehicle -> shipment.
+- This is incompatible with the candidate hierarchy. If a reassignment or trip-start transaction holds the vehicle and waits for the task while task-linked shipment creation holds the task and waits for the vehicle, a two-transaction cycle is possible. The task-linked shipment RPC must reserve/validate customer and idempotency rows first, pre-read the task assignment, lock required driver/vehicle parents, then lock/revalidate the task before creating/linking the shipment.
 - The non-task `create_shipment` implementation checks driver status with an ordinary SELECT (no row lock) before inserting. The inspected shipment trigger set locks the vehicle but did not show a corresponding driver row lock. This should be reviewed against the driver-deactivation guard: shipment creation should not be able to commit an assignment to a driver concurrently being deactivated. Add a driver parent lock and post-lock status revalidation if the broader source/trigger inventory confirms no equivalent lock already exists.
 - The task-linked overload must preserve the exact idempotent retry rule: a committed request may be replayed after the task later starts only when that same idempotency key already created the same task-linked shipment. A new shipment must remain prohibited for a started/completed task.
 - `public.record_shipment_stop_result` locks shipment -> stop -> stop-line rows, then updates the stop and shipment. This is a child-only completion path; it can remain a subset of the proposed hierarchy only if it never later requests driver, vehicle, plan or task locks. The trip-finish path must continue to lock shipment and stop rows in a stable matching order.
-- `public.create_shipment_for_customer` without a task ID locks the active customer before its idempotency binding and shipment creation. `public.link_shipment_customer` also locks customer -> shipment. Preserve customer-before-shipment ordering when adding driver/vehicle parent locks to task-linked creation.
+- `public.create_shipment_for_customer` without a task ID locks the active customer, then customer-shipment idempotency binding, then generic create-request idempotency binding before shipment creation/vehicle trigger work. `public.link_shipment_customer` locks customer -> shipment. Preserve customer/idempotency-before-parent-resource ordering when refactoring task-linked creation.
 
 This read-only function inventory found the following database function writers among the operational tables: `activate_daily_work_plan`, `attach_daily_work_plan_tasks`, `create_daily_work_plan`, `create_shipment`, both `create_shipment_for_customer` overloads, `finish_trip`, `link_shipment_customer`, `reassign_shipment_vehicle`, `record_daily_load_operation`, `record_shipment_stop_result`, `start_daily_work_plan_trip`, `start_trip_with_inspection`, plus trailer and compliance trigger helpers. It does not include direct PostgREST writes or every trigger side effect, so it is not a complete inventory by itself.
 
