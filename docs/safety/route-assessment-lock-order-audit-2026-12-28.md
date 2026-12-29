@@ -456,3 +456,20 @@ Required replacement:
 5. Add deterministic races for driver deactivation vs task assignment, shipment creation, shipment stop-result/partial delivery, trip start and plan activation.
 
 No driver/task/shipment function, trigger, grant, policy, or business row was changed. This is a Test-only schema finding; no Production project was accessed or modified.
+
+
+## Daily-plan task attachment follow-up — 29 December 2026
+
+The hosted Test definition of `attach_daily_work_plan_tasks(uuid,uuid,uuid[])` was re-read. It previously acquired the daily-plan row first, then iterated `p_task_ids` in caller order while locking task rows. This left two independent concerns:
+- Plan -> task could participate in the driver -> plan -> task -> driver cycle when concurrent task assignment or plan activation held the driver parent.
+- Two overlapping attachment calls could request the same task rows in opposite caller-provided orders.
+
+The new candidate migration `20261229055140_parent_first_daily_plan_task_attachment.sql` changes the boundary to:
+1. Read the plan's driver/vehicle assignment without locking the plan.
+2. Lock driver, then vehicle.
+3. Lock and revalidate the plan assignment/status.
+4. Lock task rows in ascending UUID order.
+
+The existing validation and insertion body remains intact, including role/fleet checks, unique task list, assigned delivery task eligibility, no other open plan reservation, linked shipment requirements, physical stop mappings, and conflict-safe membership insert.
+
+This is currently repository code only. It has not been applied to hosted Test. The migration uses exact-one-match guards against the expected function definition and must be exercised against a disposable database built from the authoritative migration chain before Test application. The isolated PostgreSQL harness now includes representative attachment/activation and overlapping-attachment lock-order simulations, but does not yet execute the complete business RPC definition.
