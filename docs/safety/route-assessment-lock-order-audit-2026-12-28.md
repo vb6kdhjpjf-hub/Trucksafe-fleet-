@@ -170,3 +170,21 @@ A second read-only catalog check verified the trigger's execution boundary:
 This is a useful security property to preserve when the authoritative migration is recovered. Any reconstructed migration must retain the private schema, empty search path, owner-only direct execution, and the trigger's intended firing scope. The function's business predicate and lock order still require correction and concurrency testing; the current ACL does not resolve either issue.
 
 The repository tree was checked again on main, release/review-candidate-2026-12, the route-clearance base branch, the scanner integration branch, and the trailer-lock branch. None contains a migration defining this trigger or the exact Test history version. No source was synthesized and no database state was changed.
+
+### Historical source recovered from Test migration metadata — 29 December 2026
+
+The earlier statement that the task-trigger source could not be recovered has now been superseded by a read-only inspection of the full Test migration metadata. The source was found in the recorded statements array for:
+
+- Version: 20261217091402
+- Name: add_audited_shipment_vehicle_reassignment_test_alignment
+- statements array length: 1; original SQL length: 11,190 characters
+- rollback field: NULL
+
+That exact SQL defines the task trigger and two companion reservation triggers, along with the audited shipment-vehicle reassignment table and RPC. The task trigger definition matches the live Test catalog inspection. The similarly named 20261217091356 migration is a separate shipment-vehicle eligibility definition and does not contain this task trigger.
+
+The exact recorded SQL has been preserved as an audit artifact at:
+.github/tests/test-db-migrations/20261217091402_add_audited_shipment_vehicle_reassignment_test_alignment.sql
+
+This file is intentionally outside supabase/migrations. It is not a new migration, has not been applied, and must not be moved to the production migration chain. The Test database, its migration history, triggers and business rows remain unchanged.
+
+This recovery closes the source-provenance gap, but not the behavioral or concurrency blockers. The recovered task trigger still performs a vehicle-wide open-shipment check without task/plan ownership matching, and it takes the vehicle lock after the task row has already been locked by the triggering UPDATE. The next implementation work must therefore be based on this exact recovered source, with rollback-only SQL behavior tests and deterministic two-session races, before any live Test change is considered.
