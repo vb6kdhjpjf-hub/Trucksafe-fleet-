@@ -1,0 +1,42 @@
+# Task write integrity — 29 December 2026
+
+## Scope
+
+This change closes three gaps in the parent-first `save_task` boundary:
+- Lost updates from stale task forms.
+- Duplicate task creation or repeated writes after an uncertain network response.
+- Missing immutable actor/operation/before-after evidence for task mutations.
+
+## Optimistic concurrency
+
+- Adds `public.tasks.revision bigint NOT NULL DEFAULT 1`.
+- A task-specific BEFORE UPDATE trigger increments the revision from `OLD.revision + 1`; this is monotonic and does not depend on transaction-start `now()` timestamps.
+- Edit and manual-status calls must supply the exact revision read from the task row. A mismatch raises SQLSTATE `40001` and rolls back the write.
+- Create calls must omit the expected revision.
+- `updated_at` remains a display/audit timestamp, not the concurrency token.
+
+## Idempotency
+
+- `private.task_write_requests` is keyed by fleet, authenticated actor and client request UUID.
+- The request payload is stored as JSONB and compared on replay. A matching committed retry returns the original task ID; a reused request UUID with different content is rejected.
+- The request reservation, task mutation, audit event and result task ID update are one transaction.
+- The UI retains request UUIDs in session storage and in-memory state so a retry after a lost response reuses the same key. Request keys are scoped by fleet, actor, task/action and expected revision.
+
+## Append-only audit
+
+- `private.task_audit_events` records fleet, task, actor, request UUID, operation, before-state, after-state and timestamp.
+- The event is inserted in the same transaction as the task write.
+- Direct table privileges are revoked and RLS is enabled without client policies.
+- A trigger rejects UPDATE and DELETE, making the event stream append-only for application callers.
+
+## Validation
+
+The disposable PostgreSQL fixture:
+1. Applies the existing parent-first task RPC migration.
+2. Applies this integrity migration.
+3. Creates an assigned task and replays the same create request; verifies only one task exists.
+4. Edits using the current revision and replays the same edit request; verifies one audit event per successful request.
+5. Rejects a stale revision and a reused request UUID with different payload.
+6. Verifies before/after audit snapshots, append-only enforcement, RLS and absence of direct authenticated table access.
+
+This fixture is an isolated schema test, not a full hosted Supabase schema or multi-session business workload test. The migration has not been applied to hosted Test or Production. Test application remains gated on the complete branch CI, source/migration provenance review and an explicit deployment step.
