@@ -148,3 +148,11 @@ The exact Test read-back also confirms:
 - `skip_daily_work_stop`: driver lock for non-manager callers only, then plan -> physical stop.
 - `detach_daily_work_stop_shipment_stop`: plan -> mapping -> physical stop -> shipment -> shipment stop.
 - `attach_daily_work_stop_shipment_stops`: plan first, then mapping/physical-stop and shipment/stop resources in its loop. Its per-assignment resource sequence and multi-assignment caller order need a separate deterministic race audit.
+
+### Additional parent/child inversion: daily-plan activation
+
+The exact Test function and trigger read-back found a second writer with the same inversion. `activate_daily_work_plan` locks the plan row before it locks the vehicle. Its BEFORE UPDATE trigger `z_daily_work_plans_reject_other_work_active` also locks the vehicle while the plan row is already being updated. `finish_trip` locks the vehicle before the plan. Therefore activation vs finish can form the same plan -> vehicle / vehicle -> plan wait cycle, independently of the manager load path.
+
+The corrected protocol must include activation, not only load recording: take an unlocked snapshot of plan driver/vehicle IDs, lock driver then vehicle, lock plan, revalidate snapshot and status, then perform activation. Because the trigger executes during the plan UPDATE, it will find the vehicle already held by the same transaction. Do not change this trigger in isolation; review other trigger paths and preserve the activation checks for open shipments, attached tasks, trips, driver licence, and vehicle eligibility.
+
+The same Test read-back shows `start_daily_work_plan_trip` currently locks driver -> plan -> vehicle, so it also needs reordering to driver -> vehicle -> plan. `skip_daily_work_stop` takes driver only for non-manager callers, then plan -> physical stop; manager and driver paths must use a consistent parent lock sequence. These are source-level ordering findings. Only the load/finish pair is currently covered by the protocol fixture; separate actual-RPC tests are still required for activation, start, skip, attach and detach.
