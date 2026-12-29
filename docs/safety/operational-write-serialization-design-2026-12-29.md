@@ -1,0 +1,117 @@
+# TruckSafe operational write serialization design — 29 December 2026
+
+## Status and scope
+
+Design artifact only. This document does not implement an RPC, alter a migration, change a hosted database, or authorize a Test/Production write. It is based on the current source audit recorded in `route-assessment-lock-order-audit-2026-12-28.md` and must be reconciled against fresh catalog read-backs before implementation.
+
+The immediate objective is to replace raceable browser preflight + direct PostgREST writes for task and driver lifecycle operations with authenticated transactional write boundaries, while preserving the existing trip, daily-plan, shipment, load, delivery-evidence, authorization, audit, and idempotency rules.
+
+## Corrected facts and important non-claims
+
+- Current repository callers in `app/tasks/page.js` still perform task creation, edit/reassignment, and manual status/cancellation as direct table writes. Their separate preflight reads are not atomic with the subsequent write.
+- Current repository callers in `app/drivers/page.js` still perform driver create/edit/status writes directly. The driver deactivation preflight reads reservations separately from the status update.
+- The current Test catalog and repository migration history are not identical. In particular, the repository's historical task-assignment eligibility migration is not installed in the inspected Test schema. Do not infer live Test behavior from a repository migration filename.
+- The Test task trigger `zz_tasks_reject_open_shipment_vehicle` locks the assigned vehicle after PostgreSQL has already locked the task row. Its current predicate is ownership-blind and may reject a legitimate task promotion when the open shipment belongs to that same task/active plan. This is a separate correctness defect from deadlock prevention.
+- The read-only lock audit records `record_daily_load_operation` as acquiring the plan's driver row `FOR SHARE` before the daily-plan row and vehicle. The audit does **not** establish the earlier claim that the manager path skips the driver lock. Do not use that claim as a basis for a migration.
+- Existing static lock-order assertions are not multi-session database race tests. A successful unit/build run is not evidence that the cross-table wait-for graph is deadlock-free.
+- No full canonical order has yet been proven. The design below is a protocol to validate, not a claim that current writers already comply.
+
+## Required invariants
+
+1. Every mutation derives actor identity from `auth.uid()`; fleet and role membership are checked inside the transaction, not trusted from the browser.
+2. Driver assignment requires a same-fleet driver and vehicle pair, active driver status, current licence eligibility, and a vehicle that is eligible and available under the authoritative database state.
+3. A driver cannot be deactivated, made ineligible, or have licence eligibility invalidated while reserved work exists, unless a separately authorized transactional operation first releases/cancels that work with an immutable audit trail.
+4. Task create/edit/reassign/status/cancel validates current trip, plan membership, shipment ownership, and vehicle/driver reservations atomically with the write.
+5. Daily-plan membership and start/finish semantics remain authoritative. A task attached to a planned/active plan cannot use standalone trip start.
+6. An open shipment may be exempted from a vehicle conflict only when its exact task or exact active plan ownership, fleet, driver, vehicle, and required stop mappings all match. Unrelated, ambiguous, incomplete, or cross-assigned shipments remain blockers.
+7. Every successful state change and its append-only audit event commit in the same transaction. Replays are idempotent; stale revisions fail with a conflict and do not partially write.
+8. No client can bypass the controlled write boundary through direct table INSERT/UPDATE/DELETE grants.
+
+## Proposed canonical resource protocol
+
+Do not select a lock order by intuition or patch only one RPC. First build a complete directed lock graph from live function definitions, triggers, FK effects, and all browser/API callers. Then choose one canonical order and refactor **every** writer that can touch the same resources.
+
+Candidate resource classes to include in the graph (not an approved order): fleet-scoped driver, vehicle, daily plan, task, shipment, shipment stop, physical daily stop/mapping, trailer, and trip. For multiple rows in a class, acquire locks in stable UUID order; for ordered stop collections, use a documented stable key. Re-read and revalidate assignment snapshots after acquiring all required locks.
+
+Every operation must declare:
+- the exact resource classes and rows it may lock;
+- the lock order, including trigger-induced locks;
+- the preconditions rechecked after locks;
+- the tables it writes;
+- the audit/idempotency record written in the same transaction;
+- the error code for stale or conflicting state.
+
+A writer must never acquire a lower-ranked parent lock after taking a higher-ranked child lock. If a legacy trigger makes that impossible, replace or redesign the trigger as part of the same controlled protocol; do not add an advisory lock in a row trigger after the task row is already locked.
+
+## Controlled RPC boundaries
+
+### Task write boundary
+
+Introduce one authenticated transactional RPC for task create/edit/reassign/status/cancel (or a small set with one shared internal lock/validation helper). The browser sends the intended change, expected task revision, and stable request UUID. It does not send trusted actor/role claims or authoritative eligibility facts.
+
+The RPC must:
+- resolve and authorize the fleet actor;
+- acquire the proven canonical parent/resource locks;
+- load and revalidate the current task and assignment snapshot;
+- reject changes to tasks with active trips or incompatible daily-plan membership;
+- validate driver/vehicle pair, driver status/licence, vehicle availability, and exact shipment ownership/mapping;
+- enforce status transition rules and cancellation preconditions inside the same transaction;
+- write the task and increment its revision exactly once;
+- insert an immutable audit event and idempotency record transactionally;
+- return the committed task and revision.
+
+Do not revoke direct task write grants until every repository caller, API route, server action, background job, import path, and test fixture has been inventoried and migrated.
+
+### Driver lifecycle boundary
+
+Introduce authenticated transactional RPCs for driver creation/edit and status/licence lifecycle changes, using the same shared resource protocol as task writes and trip/plan writers.
+
+Deactivation or licence-expiry changes must lock and revalidate all affected reservations before changing driver eligibility. If reserved work exists, fail closed with a clear conflict unless the request explicitly performs a separately authorized, fully audited release/cancellation workflow. A browser preflight is advisory UX only, never the enforcement boundary.
+
+Do not install the old child-row trigger migration unchanged: its trigger timing and child-to-parent lock acquisition do not solve the verified global lock-order problem.
+
+## Required migration and deployment sequence
+
+1. Recover the exact currently installed Test definitions and migration provenance for every relevant trigger/function. Keep historical Test-only source artifacts outside `supabase/migrations`.
+2. Inventory every writer and trigger for task, driver, plan, vehicle, shipment, shipment-stop, mapping, trailer, and trip resources.
+3. Draw and review the full lock graph, including multi-row ordering and trigger-induced locks. Mark every edge with its source definition.
+4. Design the canonical order and refactor all participating writers as one coherent set. Include a safe ownership-aware replacement for the open-shipment task trigger.
+5. Build disposable PostgreSQL fixtures using the actual proposed migration SQL and actual RPC bodies. Avoid simplified stubs for the functions whose lock behavior is being claimed.
+6. Add deterministic two- and three-session tests with barriers that prove the relevant lock has been acquired before releasing the competing transaction. Assert both no deadlock and correct final state.
+7. Convert all application callers to the RPCs and verify authorization and error handling.
+8. Only after source tests pass, request explicit authorization for a Test-only migration. Apply to Test only, then read back function definitions, trigger definitions, grants, RLS, and migration history.
+9. Run Test-only integration races against the hosted Test database. Do not claim Production readiness from disposable fixtures alone.
+10. Keep Production, main-branch merge, deployment, and paid infrastructure outside scope unless separately authorized.
+
+## Minimum deterministic concurrency matrix
+
+- Task edit/reassignment vs daily-plan start.
+- Task attachment vs plan activation and start.
+- Driver deactivation vs task assignment and shipment creation.
+- Licence expiry/update vs reservation and trip start.
+- Driver stop-skip vs plan start and finish.
+- Daily load operation vs plan start and finish.
+- Daily-plan start vs finish.
+- Task-linked shipment creation vs trip finish.
+- Shipment vehicle reassignment vs finish and stop-result write.
+- Delivery proof/stop-result write vs finish.
+- Plan attach/detach vs finish.
+- Two plans attaching overlapping tasks in opposite caller order.
+- Task cancellation vs shipment creation and trip start.
+- Vehicle/trailer reassignment and compliance update vs trip start/finish.
+
+For each race, assert: no deadlock; one valid winner or a documented serialization conflict; no duplicate trip/shipment/audit event; no lost update; no stale driver/vehicle/plan assignment; no missing or duplicate physical/customer stop; no bypass of delivery, weighing, or route-safety evidence.
+
+## Evidence required before declaring completion
+
+- All actual RPC bodies and relevant triggers are exercised by the PostgreSQL fixture, not approximated with lock-only stand-ins.
+- Every concurrency test is deterministic and repeatable; both transaction orderings are exercised where relevant.
+- Application callers no longer write protected tables directly.
+- Database grants and RLS confirm that authenticated clients cannot bypass the RPC boundary.
+- Security-definer functions use an empty search_path, explicit actor/role checks, and least-privilege grants.
+- Audit and idempotency behavior is verified under success, replay, stale revision, authorization failure, and transaction rollback.
+- Test hosted schema read-back matches the reviewed migration; no Production mutation is implied.
+
+## Explicit non-actions
+
+This design does not approve a route provider or certify Israeli road-restriction coverage. It does not enable route clearance, remove any safety guard, apply a Supabase migration, change business data, deploy an Edge Function, merge a PR, deploy Production, or provision paid infrastructure.
