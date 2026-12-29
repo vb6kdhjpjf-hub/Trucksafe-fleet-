@@ -386,3 +386,18 @@ A fresh read-only catalog check of the Test project `yxxrgblpqzhnnyojbwcr` confi
 - No task-specific audit-event table exists in the live `public`/ `private` table inventory. A controlled mutation RPC design must define append-only audit coverage rather than silently losing change history.
 
 This evidence reinforces that direct task writes cannot simply be revoked as an isolated fix: first implement and verify authenticated create/edit/reassign/status RPCs, migrate every supported caller, preserve existing RLS read scope and role rules, add database-side assignment-pair and driver/vehicle eligibility enforcement, define task audit events, and test the complete lock hierarchy. Only then may direct authenticated INSERT/UPDATE be revoked. No Test schema, data, grants, policies, triggers, or functions were changed by this inspection.
+
+
+## Standalone task-start membership guard — code-only remediation (29 December 2026)
+
+A fail-closed migration has been added to this branch:
+
+- Migration: 20261229100000_block_standalone_start_for_daily_plan_tasks.sql.
+- It patches the existing start_trip_with_inspection definition only if the exact expected status guard occurs exactly once and no prior daily_work_plan_tasks membership check exists. It fails closed on an unexpected function definition.
+- After the task row is already locked and its status is validated, it checks membership using a plain MVCC SELECT (no FOR UPDATE/FOR SHARE). A task associated with any non-cancelled daily plan must be started through the daily-plan RPC.
+- The guard deliberately does not take a plan or membership row lock after the task lock; that would add another lock-order edge.
+- Static contract coverage was added to route-assessment-lock-order-contract.test.mjs.
+
+Validation: product-branch push run #1865 passed the complete unit/safety CI job. The live ClamAV integration job was skipped because the private scanner worker is not provisioned.
+
+This migration has **not** been applied to Supabase Test. The current Test daily-plan start still conflicts with the ownership-blind task open-shipment trigger, and the broader task/vehicle lock inversion is unresolved. Applying only the standalone-start guard would remove an unsafe bypass without restoring a working daily-plan start path; wait until the task/vehicle trigger and controlled write protocol are corrected together. No Test or Production database function, schema, grant, policy or business row was changed.
