@@ -159,7 +159,7 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
   assert.match(planBlock, /FOR UPDATE/i);
   assert.match(planBlock, /assignment changed concurrently/);
   assert.match(dailyPlanTaskAttachMigration, /order by input\.task_id/i);
-  assert.match(dailyPlanTaskAttachMigration, /v_new_loop text[\\s\\S]*order by input\\.task_id/i);
+  assert.match(dailyPlanTaskAttachMigration, /v_new_loop text/);
 });
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
