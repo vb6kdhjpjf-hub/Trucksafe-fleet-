@@ -297,7 +297,7 @@ export default function TasksPage() {
   function closeTaskForm() {
     // Closing explicitly discards this draft. Its request key remains scoped to the
     // old draft ID, while a new task receives a fresh draft ID.
-    clearTaskWriteDraftId();
+    if (!editingTaskId) clearTaskWriteDraftId();
     setTaskWriteRecoveryRequired(false);
     setShowForm(false);
     setEditingTaskId(null);
@@ -383,8 +383,8 @@ export default function TasksPage() {
           await loadWorkspace(session.user, generation);
           if (isCurrentAuthSession(generation, requestingUserId)) {
             setMessage(editingTaskId
-              ? "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את המשימות ושמרתי את הטיוטה פתוחה לקריאה בלבד כדי למנוע דריסת נתונים. בדוק את הגרסה שנשמרה לפני שתמשיך."
-              : "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את רשימת המשימות ושמרתי את הטיוטה פתוחה לקריאה בלבד כדי למנוע יצירת כפילות. בדוק אם המשימה כבר נוצרה לפני שתסגור את הטיוטה.");
+              ? "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את המשימות ושמרתי את הטיוטה פתוחה כדי למנוע דריסת נתונים. בדוק את הגרסה שנשמרה לפני שתמשיך."
+              : "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את רשימת המשימות ושמרתי את הטיוטה פתוחה כדי למנוע יצירת כפילות. בדוק אם המשימה כבר נוצרה לפני שתסגור את הטיוטה.");
           }
           return;
         }
