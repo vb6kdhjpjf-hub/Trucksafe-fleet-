@@ -169,3 +169,18 @@ The inspected public tables have these non-internal trigger groups:
 This confirms why a complete protocol must include trigger-induced locks, not just explicit `FOR UPDATE` statements in RPC bodies. In particular, plan activation's plan-row-first trigger is a parent/child inversion against finish-trip's vehicle-first order. Shipment/task/trip BEFORE triggers also make direct child-first writes unsafe unless callers pre-lock parent resources or direct writes are removed.
 
 The trigger inventory is scoped to the listed tables and the inspected Test project. It is not a complete repository-wide inventory of every function, Edge Function, scheduled job, import, or service-role writer.
+
+### CI result for deterministic lock-cycle fixture — 29 December 2026
+
+PR CI run #2148 (run ID `52579055518`) passed on code head `2a16d97bd9bedb96a551298235da25c986d4e49d`:
+- deterministic PostgreSQL 16 inverted-order deadlock reproduction: PASS;
+- canonical driver -> vehicle -> plan two-session commit check: PASS;
+- complete unit/safety suite: PASS;
+- production dependency audit: PASS;
+- isolated ClamAV protocol tests: PASS;
+- Next.js build: PASS.
+- Live ClamAV integration: skipped because the private scanner worker host is not provisioned.
+
+The initial CI attempt failed because the workflow's static secret-pattern guard treated the local fixture environment variable name `DATABASE_URL` as a credential. The fixture connection variable was renamed to `PGURL`; no secret or hosted database URL was introduced. The subsequent PR CI run passed.
+
+This validates only the minimal lock-protocol fixture. It does not execute the production RPC bodies. The current Test function definitions still require coordinated parent-first refactoring and actual-RPC concurrency fixtures. No hosted Test or Production schema/data changes were made.
