@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
@@ -16,6 +17,24 @@ const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta
 const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase/migrations/20261229240000_parent_first_shipment_stop_attachment.sql", import.meta.url), "utf8");
 const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrations/20261229055140_parent_first_daily_plan_task_attachment.sql", import.meta.url), "utf8");
+const taskWriteIntegrityMigration = readFileSync(new URL("../../supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql", import.meta.url), "utf8");
+
+function collectAppSourceFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) return collectAppSourceFiles(fullPath);
+    return /\.(?:js|jsx|ts|tsx)$/.test(entry.name) ? [fullPath] : [];
+  });
+}
+
+test("no application screen writes directly to the tasks table", () => {
+  const appRoot = new URL("../../app/", import.meta.url).pathname;
+  const files = collectAppSourceFiles(appRoot);
+  const directWrite = /from\(\s*["']tasks["']\s*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/s;
+  const violations = files.filter((file) => directWrite.test(readFileSync(file, "utf8")));
+  assert.deepEqual(violations, [], "All task writes must use the controlled save_task RPC.");
+});
+
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -161,6 +180,36 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
   assert.match(planBlock, /assignment changed concurrently/);
   assert.match(dailyPlanTaskAttachMigration, /order by input\.task_id/i);
   assert.match(dailyPlanTaskAttachMigration, /v_new_loop text/);
+});
+
+test("task writes use optimistic revisions, stable request keys and append-only audit events", () => {
+  assert.match(taskPage, /const \[newTaskDraftId, setNewTaskDraftId\] = useState\(null\)/);
+  assert.match(taskPage, /function taskWriteRequestScope\(taskId, action, revision = "new", draftId = null\)/);
+  assert.match(taskPage, /create-\$\{draftId \|\| "missing-draft"\}/);
+  assert.match(taskPage, /editingTaskRevision \|\| "new",\s*newTaskDraftId/);
+  assert.match(taskPage, /function taskWriteDraftScope\(\)/);
+  assert.match(taskPage, /function getTaskWriteDraftId\(\)/);
+  assert.match(taskPage, /setNewTaskDraftId\(getTaskWriteDraftId\(\)\)/);
+  assert.match(taskPage, /function clearTaskWriteDraftId\(\)/);
+  assert.match(taskPage, /error\.message\?\.includes\("already been used with different data"\)/);
+  assert.match(taskPage, /if \(error\.message\?\.includes\("already been used with different data"\)\)/);
+  assert.match(taskPage, /setShowForm\(false\);\s*setEditingTaskId\(null\);\s*setEditingTaskRevision\(null\);\s*setNewTaskDraftId\(null\);/);
+  assert.match(taskPage, /בקשת עריכה קודמת כבר הושלמה/);
+  assert.match(taskPage, /בקשת יצירה קודמת כבר הושלמה/);
+  assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
+  assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
+  assert.match(taskPage, /p_request_id:\s*requestId/);
+  assert.match(taskPage, /created_at,updated_at,revision/);
+  assert.match(taskWriteIntegrityMigration, /v_task\.revision IS DISTINCT FROM p_expected_revision/);
+  assert.match(taskWriteIntegrityMigration, /NEW\.revision := OLD\.revision \+ 1/);
+  assert.match(taskWriteIntegrityMigration, /ON CONFLICT \(fleet_id, actor_id, request_id\) DO NOTHING/);
+  assert.match(taskWriteIntegrityMigration, /v_existing_payload IS DISTINCT FROM v_request_payload/);
+  assert.match(taskWriteIntegrityMigration, /RETURN v_existing_task_id/);
+  assert.match(taskWriteIntegrityMigration, /INSERT INTO private\.task_audit_events/);
+  assert.match(taskWriteIntegrityMigration, /BEFORE UPDATE OR DELETE ON private\.task_audit_events/);
+  assert.match(taskWriteIntegrityMigration, /Task audit events are append-only/);
+  assert.match(taskWriteIntegrityMigration, /DROP FUNCTION public\.save_task/);
+  assert.match(taskWriteIntegrityMigration, /GRANT EXECUTE ON FUNCTION public\.save_task/);
 });
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
