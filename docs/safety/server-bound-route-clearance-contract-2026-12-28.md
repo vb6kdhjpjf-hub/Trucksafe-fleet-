@@ -27,7 +27,7 @@ Preferred persistence boundary:
 ## Assessment record contract
 
 The private assessment record should include:
-- random UUID assessment ID; fleet ID; authenticated actor ID; task ID; assigned vehicle ID and driver ID;
+- random UUID assessment ID; fleet ID; authenticated actor ID; exactly one subject shape (standalone task ID with null plan ID, or daily plan ID with null task ID); assigned vehicle ID and driver ID;
 - canonical ordered stop IDs and sequence digest, including all delivery and pickup stops applicable to the task;
 - canonical cargo/load snapshot and units; verified vehicle profile snapshot (dimensions, gross/axle limits, axle count, trailer combination and special equipment evidence version);
 - origin/destination/waypoint coordinate digest and provider route/candidate digest;
@@ -99,3 +99,25 @@ A cargo-weight estimate and an axle-weight value typed into a browser are not au
 The Test database already has a stronger source for measured load than the generic route form: `daily_work_plans` stores tare, registered gross/axle limits, current measured gross/heaviest axle, `load_revision`, measurement timestamp/source/reference; its constraints limit measurement source to `weighbridge_ticket` or `certified_onboard_scale`. The `record_daily_load_operation` RPC requires a referenced measurement no older than 24 hours (and no more than five minutes in the future), locks the active plan and vehicle, checks the vehicle's reviewed registration profile against tare/gross/axle limits, enforces expected gross weight and axle limits, checks the expected revision, appends a load event, then advances the plan revision atomically.
 
 For tasks attached to a daily work plan, the route assessment should bind the plan ID, load revision, measured gross and heaviest axle, measurement timestamp/source/reference, and all linked ordered stops. The route assessment must become stale immediately after any subsequent load/unload operation (revision change). A standalone task without an authoritative current weighing record must not be approved using the browser's manually supplied gross/axle values. The 24-hour age check is the existing load-ledger acceptance window; route assessment itself must have a much shorter freshness window and expire independently.
+
+
+## Daily-plan load revision binding primitive (2026-12-28)
+
+The non-authoritative client-independent binding helper now additionally requires the exact plan_id and a non-negative safe-integer load_revision on both the assessment and current expected context. It rejects a different plan, a changed load revision, string-coerced revisions, negative revisions, and missing/invalid values. This makes the known daily-load mutation boundary explicit: every successful record_daily_load_operation advances the plan revision, so an assessment for the prior load state cannot match the current context.
+
+The helper and tests remain defense-in-depth contract code only. They do not read the database, issue assessments, authorize trips, or replace the required row locks and atomic database consumption. The live trip-start functions still do not accept an assessment ID, so no route-clearance gate is enabled by this change.
+
+
+## Second trip-start entry point discovered in Test (2026-12-28)
+
+A second authoritative start path exists and must be included in the same eventual gate: `public.start_daily_work_plan_trip(p_fleet_id uuid, p_plan_id uuid, p_checklist jsonb)`. It creates a trip with `task_id = NULL` and `daily_work_plan_id = p_plan_id`, after validating the active plan, driver, vehicle, registration evidence, current scale record, gross/axle limits, assigned tasks and shipment-stop mappings. It currently accepts no route-assessment ID and does not require an evaluated route. Therefore, hardening only `start_trip_with_inspection` would leave daily distribution runs able to start without route clearance.
+
+The daily-plan start function's established lock order is driver -> daily plan -> vehicle, with the vehicle/trailer compliance trigger then enforcing vehicle-before-trailer locks. Any assessment consumption added to this path must be designed around and tested against this actual order; do not copy a different task-start lock sequence into it. The plan's route snapshot must include the full ordered `daily_work_stops` list, all mapped shipment stops, the linked task/shipment set, and the current `load_revision`. A load/unload event advances that revision, invalidating the previous assessment. Because the resulting trip has no single task_id, the assessment's authoritative subject must be the daily plan rather than an arbitrary first task.
+
+
+## Standalone-task binding clarification (2026-12-28)
+
+A route assessment may be associated either with a daily work plan or with a standalone task. For a daily-plan task, both `plan_id` and the exact non-negative `load_revision` are mandatory and bind the assessment to the current ordered load state. For a standalone task, both fields must be explicitly null; a plan revision must never be fabricated or inferred. The standalone assessment still requires a separately attributable, fresh, verified weighing-evidence snapshot, and its `weight_evidence_digest` remains mandatory and immutable. The binding helper now enforces these two mutually exclusive shapes. This is a contract/test correction only: it does not issue assessments or authorize trip starts.
+
+
+A daily-plan trip is created with `task_id = NULL` and `daily_work_plan_id = p_plan_id`. Its route assessment must therefore bind `plan_id` and the exact `load_revision`, and must carry an explicit `task_id = NULL`; it must not select an arbitrary task from a multi-task plan. A standalone trip must carry an exact UUID `task_id` and explicit `plan_id = NULL`. The validator and database RPC must reject missing or mixed subject fields rather than coercing them.

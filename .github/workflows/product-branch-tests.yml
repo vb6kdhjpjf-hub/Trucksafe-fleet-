@@ -36,8 +36,10 @@ on:
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
+      - feat/route-clearance-load-revision-binding-2026-12-28
   pull_request:
     branches:
+      - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
       - fix/route-completion-validate-direct-shipments-2026-12-27
@@ -89,6 +91,37 @@ jobs:
         run: python -m unittest discover -s security-scanner -p 'test_*.py'
       - name: Build Next.js application without Supabase credentials
         run: npm run build
+
+
+  daily-load-finish-lock-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trucksafe_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trucksafe_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Reproduce the current daily-load versus trip-finish lock cycle
+        env:
+          PGURL: postgresql://postgres:postgres@localhost:5432/trucksafe_test
+        run: bash scripts/test-daily-load-finish-lock-cycle.sh
 
   clamav-live-integration:
     if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
