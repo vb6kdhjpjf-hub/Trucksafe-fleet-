@@ -11,7 +11,7 @@ DECLARE
   select d.* into v_driver
   from public.drivers d
   where d.id=p_assigned_driver_id and d.fleet_id=p_fleet_id
-  for share;
+  for update;
   if not found or v_driver.status<>'active' then
     raise exception 'Assigned driver is not active in this fleet';
   end if;
