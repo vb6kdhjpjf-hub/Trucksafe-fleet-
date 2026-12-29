@@ -35,12 +35,13 @@ The disposable PostgreSQL fixture:
 1. Applies the parent-first task RPC migration.
 2. Applies the direct task table write-revocation migration.
 3. Applies this revision/idempotency/audit migration.
-3. Creates an assigned task and replays the same create request; verifies only one task exists.
-4. Edits using the current revision and replays the same edit request; verifies one audit event per successful request.
-5. Rejects a stale revision and a reused request UUID with different payload.
-6. Verifies before/after audit snapshots, append-only enforcement and private-table RLS.
-7. Verifies authenticated task SELECT remains available while direct INSERT/UPDATE/DELETE are revoked; verifies the legacy 11-argument RPC is absent and only authenticated can execute the new 13-argument RPC.
-8. Runs two concurrent edit sessions against the same revision and requires exactly one commit, one stale-revision conflict, one revision increment and one audit event.
+4. Creates an assigned task and replays the same create request; verifies only one task exists.
+5. Edits using the current revision and replays the same edit request; verifies one audit event per successful request.
+6. Rejects a stale revision and a reused request UUID with different payload.
+7. Verifies before/after audit snapshots, append-only enforcement and private-table RLS.
+8. Verifies authenticated task SELECT remains available while direct INSERT/UPDATE/DELETE are revoked; verifies the legacy 11-argument RPC is absent and only authenticated can execute the new 13-argument RPC.
+9. Runs two concurrent edit sessions against the same revision and requires exactly one commit, one stale-revision conflict, one revision increment and one audit event.
+10. Applies driver deactivation/licence-expiry guards and verifies a driver with a reserved task cannot be set off duty or have their licence expired.
 
 This fixture is an isolated schema test, not a full hosted Supabase schema or multi-session business workload test. The migration has not been applied to hosted Test or Production. Test application remains gated on the complete branch CI, source/migration provenance review and an explicit deployment step.
 
