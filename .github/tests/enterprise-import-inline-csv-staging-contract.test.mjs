@@ -70,8 +70,8 @@ test("vehicle imports remain review-gated until safety profile and registration 
 });
 
 test("API authenticates the caller, enforces fleet-owner access and bounded chunk requests", () => {
-  assert.match(route, /authenticateEnterpriseImportRequest/);
-  assert.match(route, /authorizeEnterpriseImportFleetOwner/);
+  assert.match(route, /resolveFleetApiAccess\(db, token, \{ allowedRoles: \["owner"\] \}\)/);
+  assert.match(route, /membership\.fleet_id/);
   assert.match(route, /MAX_REQUEST_BYTES = 4 \* 1024 \* 1024/);
   assert.match(route, /Cache-Control": "no-store"/);
   assert.match(route, /CHUNK_SIZE = 250/);
