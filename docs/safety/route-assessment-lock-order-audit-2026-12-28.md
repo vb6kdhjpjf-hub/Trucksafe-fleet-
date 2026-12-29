@@ -525,3 +525,17 @@ This section supersedes earlier lock-order summaries wherever they conflict with
 - Each race must assert both absence of deadlock and final business invariants; static source ordering alone is insufficient.
 
 This is a read-only correction to the audit. No SQL function, trigger, grant, RLS policy, migration history, or business row was changed. No Test or Production schema was modified.
+
+
+## Concurrency-test execution capability check — Test and CI (29 December 2026)
+
+A read-only capability check was performed before attempting any operational race test:
+
+- The confirmed Test database is PostgreSQL 17.11.
+- The `dblink` and `pg_background` extensions are not installed.
+- Two simultaneous, read-only SQL requests returned distinct backend PIDs (`1419732` and `1419734`), confirming that the SQL connector can obtain separate database sessions. This probe used only `pg_backend_pid()` and `pg_sleep(1)`; it did not acquire application row locks or change schema/business data.
+- The current `.github/workflows/product-branch-tests.yml` job has no PostgreSQL service/container and the repository's `test:ci` suite is Node-based/static for these lock contracts. It therefore does not currently provision an isolated, disposable database seeded with the relevant operational schema and migration state.
+- A valid deterministic concurrency suite must execute the real function definitions against an isolated database, hold transactions at explicit barriers, and assert final rows plus deadlock/serialization outcomes. A static regex test or an advisory-lock-only demonstration is not equivalent.
+- Do not enable extensions, create helper objects, change production/Test schemas, or invoke business RPCs with fabricated operational rows merely to claim a race test. First establish an isolated CI database fixture and reproducible migration baseline; then implement the controlled-write protocol and execute the full race matrix there before any Test migration is considered.
+
+This check narrows the blocker: independent sessions are available, but a safe, repeatable fixture/harness for exercising the actual business transactions has not yet been established. No extension, schema, function, trigger, grant, RLS policy, migration-history entry, or business row was changed.
