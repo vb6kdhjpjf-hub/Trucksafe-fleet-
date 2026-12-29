@@ -147,7 +147,7 @@ BEGIN
   v_task_order := position('order by input.task_id' in v_definition);
   IF v_driver=0 OR v_vehicle<=v_driver OR v_plan<=v_vehicle OR v_task_order<=v_plan
      OR position('foreach v_task_id in array p_task_ids' in v_definition)>0 THEN
-    RAISE EXCEPTION 'Daily-plan task attachment function did not receive the expected parent-first sorted lock protocol';
+    RAISE EXCEPTION 'Daily-plan task attachment function did not receive expected parent-first sorted lock protocol (driver %, vehicle %, plan %, task %, foreach %)', v_driver, v_vehicle, v_plan, v_task_order, position('foreach v_task_id in array p_task_ids' in v_definition);
   END IF;
 END;
 $verify$;
