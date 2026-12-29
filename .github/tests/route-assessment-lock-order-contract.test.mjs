@@ -276,3 +276,49 @@ test("multi-task attach lock order warning matches caller-ordered task iteration
   assert.match(lockAudit, /caller-provided array order/i);
   assert.match(lockAudit, /canonicalize task IDs/i);
 });
+
+
+test("audit captures the three-transaction daily-start, task-assignment and task-attachment cycle", () => {
+  const attach = section(
+    dailyRouteMigration,
+    "create or replace function public.attach_daily_work_plan_tasks",
+    "revoke all on function public.attach_daily_work_plan_tasks"
+  );
+  const assignment = section(
+    taskAssignmentMigration,
+    "CREATE OR REPLACE FUNCTION private.validate_task_assignment",
+    "REVOKE ALL ON FUNCTION private.validate_task_assignment"
+  );
+  const start = section(
+    dailyRouteMigration,
+    "create or replace function public.start_daily_work_plan_trip",
+    "revoke all on function public.start_daily_work_plan_trip"
+  );
+
+  assertInOrder(attach, [
+    "from public.daily_work_plans p",
+    "for update;",
+    "foreach v_task_id in array p_task_ids",
+    "from public.tasks t",
+    "for update;"
+  ]);
+  assertInOrder(assignment, [
+    "FROM public.drivers",
+    "FOR UPDATE;",
+    "FROM public.vehicles",
+    "FOR UPDATE;"
+  ]);
+  assertInOrder(start, [
+    "FROM public.drivers d",
+    "FOR UPDATE;",
+    "FROM public.daily_work_plans p",
+    "FOR UPDATE;",
+    "FROM public.vehicles v",
+    "FOR UPDATE;",
+    "UPDATE public.tasks t SET status='in_progress'"
+  ]);
+  assert.match(lockAudit, /three-transaction daily-start deadlock cycle/i);
+  assert.match(lockAudit, /T1 holds the driver and waits for the plan held by T3/i);
+  assert.match(lockAudit, /T3 holds the plan and waits for a task row held by T2/i);
+  assert.match(lockAudit, /T2 holds that task row and waits for the driver held by T1/i);
+});
