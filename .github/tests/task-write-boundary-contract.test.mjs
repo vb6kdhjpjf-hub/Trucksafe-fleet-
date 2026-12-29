@@ -15,6 +15,7 @@ const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/2
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
 const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrations/20261229055140_parent_first_daily_plan_task_attachment.sql", import.meta.url), "utf8");
+const taskWriteIntegrityMigration = readFileSync(new URL("../../supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -160,6 +161,22 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
   assert.match(planBlock, /assignment changed concurrently/);
   assert.match(dailyPlanTaskAttachMigration, /order by input\.task_id/i);
   assert.match(dailyPlanTaskAttachMigration, /v_new_loop text/);
+});
+
+test("task writes use optimistic revisions, stable request keys and append-only audit events", () => {
+  assert.match(taskPage, /p_expected_updated_at:\s*editingTaskId\s*\?\s*editingTaskUpdatedAt\s*:\s*null/);
+  assert.match(taskPage, /p_expected_updated_at:\s*task\.updated_at/);
+  assert.match(taskPage, /p_request_id:\s*requestId/);
+  assert.match(taskPage, /created_at,updated_at/);
+  assert.match(taskWriteIntegrityMigration, /v_task\.updated_at IS DISTINCT FROM p_expected_updated_at/);
+  assert.match(taskWriteIntegrityMigration, /ON CONFLICT \(fleet_id, actor_id, request_id\) DO NOTHING/);
+  assert.match(taskWriteIntegrityMigration, /v_existing_payload IS DISTINCT FROM v_request_payload/);
+  assert.match(taskWriteIntegrityMigration, /RETURN v_existing_task_id/);
+  assert.match(taskWriteIntegrityMigration, /INSERT INTO private\.task_audit_events/);
+  assert.match(taskWriteIntegrityMigration, /BEFORE UPDATE OR DELETE ON private\.task_audit_events/);
+  assert.match(taskWriteIntegrityMigration, /Task audit events are append-only/);
+  assert.match(taskWriteIntegrityMigration, /DROP FUNCTION public\.save_task/);
+  assert.match(taskWriteIntegrityMigration, /GRANT EXECUTE ON FUNCTION public\.save_task/);
 });
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
