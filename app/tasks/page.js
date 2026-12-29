@@ -36,7 +36,7 @@ export default function TasksPage() {
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
-  const [editingTaskRevision, setEditingTaskUpdatedAt] = useState(null);
+  const [editingTaskRevision, setEditingTaskRevision] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -103,7 +103,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setRouteStops([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskUpdatedAt(null); taskWriteRequestIdsRef.current.clear();
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); taskWriteRequestIdsRef.current.clear();
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -119,7 +119,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskUpdatedAt(null); taskWriteRequestIdsRef.current.clear();
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); taskWriteRequestIdsRef.current.clear();
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         router.replace("/");
       }
@@ -258,7 +258,7 @@ export default function TasksPage() {
         assigned_vehicle_id: latestTask.data.assigned_vehicle_id || ""
       });
       setEditingTaskId(task.id);
-      setEditingTaskUpdatedAt(latestTask.data.updated_at);
+      setEditingTaskRevision(latestTask.data.revision);
       setShowForm(true);
       setMessage("עריכת המשימה פתוחה. השינויים יישמרו רק לאחר לחיצה על שמירת שינויים.");
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -274,7 +274,7 @@ export default function TasksPage() {
     // after commit, a later retry must not create a duplicate task.
     setShowForm(false);
     setEditingTaskId(null);
-    setEditingTaskUpdatedAt(null);
+    setEditingTaskRevision(null);
     setForm(emptyForm);
   }
 
@@ -342,7 +342,7 @@ export default function TasksPage() {
       if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
       if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
       clearTaskWriteRequestId(requestScope);
-      setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskUpdatedAt(null);
+      setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskRevision(null);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) {
         setMessage(editingTaskId ? "השינויים במשימה נשמרו בהצלחה." : "המשימה נשמרה בהצלחה.");
@@ -600,7 +600,7 @@ export default function TasksPage() {
         </article>)}</div>}
       </section>
       <section className="fleet-panel">
-        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskUpdatedAt(null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
+        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
         {showForm && canManageTasks && <form className="task-form" onSubmit={saveTask}>
           <div className="driver-form-title">{editingTaskId ? "עריכת פרטי משימה" : "פרטי המשימה"}</div>
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
