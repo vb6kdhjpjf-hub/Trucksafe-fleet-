@@ -36,7 +36,7 @@ export default function TasksPage() {
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
-  const [editingTaskUpdatedAt, setEditingTaskUpdatedAt] = useState(null);
+  const [editingTaskRevision, setEditingTaskUpdatedAt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -151,7 +151,7 @@ export default function TasksPage() {
     const current = data.fleet;
     setFleet(current);
     const [t, d, v, tr, routeTaskResult, currentDriver] = await Promise.all([
-      supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at,updated_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
+      supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at,updated_at,revision").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
@@ -234,7 +234,7 @@ export default function TasksPage() {
     setBusy(true); setMessage("");
     try {
       const [latestTask, linkedTrip] = await Promise.all([
-        supabase.from("tasks").select("id,status,updated_at,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id").eq("id", task.id).eq("fleet_id", fleet.id).maybeSingle(),
+        supabase.from("tasks").select("id,status,updated_at,revision,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id").eq("id", task.id).eq("fleet_id", fleet.id).maybeSingle(),
         supabase.from("trips").select("id,status").eq("task_id", task.id).limit(1).maybeSingle()
       ]);
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
@@ -242,7 +242,7 @@ export default function TasksPage() {
         setMessage("לא הצלחנו לאמת את מצב המשימה והנסיעה. לא ניתן לפתוח עריכה כרגע.");
         return;
       }
-      if (!latestTask.data || !latestTask.data.updated_at || !["pending", "assigned"].includes(latestTask.data.status) || linkedTrip.data) {
+      if (!latestTask.data || latestTask.data.revision == null || !["pending", "assigned"].includes(latestTask.data.status) || linkedTrip.data) {
         setMessage("לא ניתן לערוך משימה שכבר נפתחה לה נסיעה או שמצבה השתנה. רענן את הרשימה ובדוק שוב.");
         await loadWorkspace(session.user, generation);
         return;
@@ -320,7 +320,7 @@ export default function TasksPage() {
       const requestScope = taskWriteRequestScope(
         editingTaskId,
         editingTaskId ? "edit" : "create",
-        editingTaskUpdatedAt || "new"
+        editingTaskRevision || "new"
       );
       const requestId = getTaskWriteRequestId(requestScope);
       const { data: savedTaskId, error } = await supabase.rpc("save_task", {
@@ -335,7 +335,7 @@ export default function TasksPage() {
         p_assigned_driver_id: payload.assigned_driver_id,
         p_assigned_vehicle_id: payload.assigned_vehicle_id,
         p_status: payload.status,
-        p_expected_updated_at: editingTaskId ? editingTaskUpdatedAt : null,
+        p_expected_revision: editingTaskId ? editingTaskRevision : null,
         p_request_id: requestId
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
@@ -360,10 +360,10 @@ export default function TasksPage() {
     if (!isCurrentAuthSession(generation, requestingUserId)) return;
     if (!fleet || !canManageTasks) { setMessage("אין לך הרשאה לעדכון סטטוס משימה."); return; }
     if (!["pending", "assigned", "cancelled"].includes(status)) { setMessage("סטטוס זה אינו ניתן לעדכון ידני."); return; }
-    if (!task.updated_at) { setMessage("לא ניתן לאמת את גרסת המשימה. רענן את הרשימה ונסה שוב."); return; }
+    if (task.revision == null) { setMessage("לא ניתן לאמת את גרסת המשימה. רענן את הרשימה ונסה שוב."); return; }
     setBusy(true); setMessage("");
     try {
-      const requestScope = taskWriteRequestScope(task.id, `status-${status}`, task.updated_at);
+      const requestScope = taskWriteRequestScope(task.id, `status-${status}`, task.revision);
       const requestId = getTaskWriteRequestId(requestScope);
       const { data: savedTaskId, error } = await supabase.rpc("save_task", {
         p_fleet_id: fleet.id,
@@ -377,7 +377,7 @@ export default function TasksPage() {
         p_assigned_driver_id: task.assigned_driver_id || null,
         p_assigned_vehicle_id: task.assigned_vehicle_id || null,
         p_status: status,
-        p_expected_updated_at: task.updated_at,
+        p_expected_revision: task.revision,
         p_request_id: requestId
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
