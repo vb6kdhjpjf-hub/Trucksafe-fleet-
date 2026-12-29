@@ -73,6 +73,7 @@ psql -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $test$
 DECLARE
  v_result jsonb;
+ v_error text;
 BEGIN
  INSERT INTO public.delivery_proofs(id,fleet_id,shipment_id,event_key,stop_id,performed_by)
  VALUES('11111111-1111-1111-1111-111111111111',
@@ -106,8 +107,11 @@ BEGIN
    NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL
   );
   RAISE EXCEPTION 'Cross-stop replay unexpectedly succeeded';
- EXCEPTION WHEN unique_violation THEN
-   NULL;
+ EXCEPTION WHEN raise_exception THEN
+   GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
+   IF v_error IS DISTINCT FROM 'Idempotency key was already used with different delivery data' THEN
+     RAISE;
+   END IF;
  END;
 END;
 $test$;
