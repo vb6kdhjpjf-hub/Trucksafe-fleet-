@@ -250,3 +250,29 @@ The ordinary `start_trip_with_inspection` path has a different prefix: task -> d
 A future fix must make task assignment and task status transitions enter through a controlled transaction boundary that acquires the shared parent locks before any task row lock, or otherwise prove an equivalent global protocol across every writer. It must also cover daily-plan membership changes, task attachment, driver stop-skip, plan activation, shipment reassignment/proof, and vehicle/trailer triggers. Direct client task assignment updates must not remain as an alternate path around the protocol.
 
 No database or application behavior was changed by this finding. The exact Test definitions were inspected read-only; no business rows were written. Do not apply a partial lock-order migration until deterministic two-session (and where needed three-session) tests reproduce and then eliminate this cycle, while proving that authorization, task assignment eligibility, plan membership, audit events and trip uniqueness remain intact.
+
+
+## Client task-write boundary verification — 29 December 2026
+
+A targeted source review of the current route-clearance branch confirms that the task lock graph is not yet protected by a complete server-controlled write boundary:
+
+- `app/tasks/page.js` creates tasks with a direct authenticated PostgREST `INSERT` into `public.tasks`.
+- The edit flow directly updates task attributes, including `assigned_driver_id`, `assigned_vehicle_id`, and `status`, through PostgREST `UPDATE`. It performs a prior read of task/trip state, but that read is not an atomic serialization boundary and cannot prevent the later update from racing with plan start.
+- The manual status flow directly updates `status` through PostgREST after a separate trip lookup. The pre-read does not close the race with trip/plan activation.
+- The inspected `app/daily-work/page.js` routes plan creation, task attachment, start, skip, activation, load recording, and shipment-stop mapping through database RPCs. This is a useful existing boundary, but task creation/edit/status remains outside it.
+- Test schema grants `authenticated` SELECT/INSERT/UPDATE/DELETE on `public.tasks`. RLS policies allow manager INSERT and manager UPDATE for the allowed statuses. No DELETE policy was present in the inspected policy set. Therefore direct INSERT/UPDATE are real supported database paths, not just unused frontend code.
+
+### Consequence
+
+A new trigger that waits on a fleet/operation advisory lock cannot safely retrofit the lock before the task row is acquired: PostgreSQL takes the UPDATE row lock before firing a row-level BEFORE trigger. If a plan-start transaction already owns the advisory/parent lock and later needs the task row, the direct UPDATE can own the task row while waiting for that same advisory/parent lock, recreating the cycle.
+
+### Required cutover sequence
+
+1. Introduce authenticated, narrowly scoped task mutation RPCs for create, edit/reassign, and permitted manual status transitions. Each RPC must authenticate the actor, resolve fleet membership from trusted DB state, preserve role restrictions, enforce task/driver/vehicle eligibility, preserve existing return/error semantics, and append required audit events.
+2. Route every task INSERT/UPDATE path in the client through those RPCs. Search all app, API, server-action, and background paths; do not rely on the currently inspected pages alone.
+3. Only after all supported callers are migrated, revoke direct authenticated INSERT/UPDATE on `public.tasks` and retain SELECT according to the existing role/assignment policy. Keep any privileged service path explicit and audited.
+4. Define one lock protocol shared by task mutation, task attachment, plan activation/start/finish, driver stop-skip, shipment reassignment/proof, and vehicle/trailer lifecycle. A fleet-wide transaction advisory lock is a possible serialization primitive but is not approved by this audit: it would serialize all operational writes within a fleet and still must be acquired before any conflicting row lock on every participating path.
+5. Preserve the current business invariants: a task must have driver and vehicle together; assigned driver must be active with a current recorded licence; vehicle must belong to the fleet, be non-demo and eligible; started/completed tasks cannot be reassigned; only allowed roles may create/edit/cancel; a task cannot be cancelled while planned/active trip exists; task-plan membership and one-trip uniqueness remain enforced.
+6. Add deterministic multi-session tests for direct API bypass denial, task create/edit/status authorization, reassignment-vs-start, attachment-vs-start, finish-vs-edit, and retry/error behavior before applying a Test migration.
+
+No client code, grants, RLS policies, triggers, or database functions were changed during this read-only verification. The Test database was inspected only. The task write cutover and global lock redesign remain unimplemented; route assessment must remain ungated and fail closed until this is resolved.
