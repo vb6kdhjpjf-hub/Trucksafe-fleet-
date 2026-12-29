@@ -184,4 +184,55 @@ END;
 $test$;
 SQL
 
-echo "Task write revision, idempotency and append-only audit migration fixture passed."
+task_row=$(psql -X -At -F '|' -v ON_ERROR_STOP=1 -c "SELECT id,revision FROM public.tasks WHERE title='Revised task' LIMIT 1;")
+task_id="${task_row%%|*}"
+task_revision="${task_row#*|}"
+if [[ -z "$task_id" || -z "$task_revision" ]]; then
+  echo "Could not load the task revision for the concurrent CAS test." >&2
+  exit 1
+fi
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+set +e
+psql -X -v ON_ERROR_STOP=1 -c "SELECT pg_sleep(0.2); SELECT public.save_task('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','$task_id','Concurrent A','cargo_delivery',NULL,NULL,NULL,NULL,'22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','assigned',$task_revision,'77777777-7777-7777-7777-777777777777');" >"$tmp_dir/a.log" 2>&1 &
+pid_a=$!
+psql -X -v ON_ERROR_STOP=1 -c "SELECT pg_sleep(0.2); SELECT public.save_task('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','$task_id','Concurrent B','cargo_delivery',NULL,NULL,NULL,NULL,'22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','assigned',$task_revision,'88888888-8888-8888-8888-888888888888');" >"$tmp_dir/b.log" 2>&1 &
+pid_b=$!
+wait "$pid_a"; status_a=$?
+wait "$pid_b"; status_b=$?
+set -e
+
+if [[ "$status_a" -eq "$status_b" ]]; then
+  cat "$tmp_dir/a.log" "$tmp_dir/b.log"
+  echo "Expected exactly one concurrent task edit to win the same revision." >&2
+  exit 1
+fi
+if [[ "$status_a" -ne 0 ]] && ! grep -q "Task changed since it was loaded" "$tmp_dir/a.log"; then
+  cat "$tmp_dir/a.log"
+  echo "Concurrent A failed for an unexpected reason." >&2
+  exit 1
+fi
+if [[ "$status_b" -ne 0 ]] && ! grep -q "Task changed since it was loaded" "$tmp_dir/b.log"; then
+  cat "$tmp_dir/b.log"
+  echo "Concurrent B failed for an unexpected reason." >&2
+  exit 1
+fi
+
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $race_assert$
+DECLARE
+  v_count integer;
+  v_revision bigint;
+  v_title text;
+BEGIN
+  SELECT count(*) INTO v_count FROM private.task_audit_events;
+  SELECT revision,title INTO v_revision,v_title FROM public.tasks;
+  IF v_count<>3 OR v_revision<>3 OR v_title NOT IN ('Concurrent A','Concurrent B') THEN
+    RAISE EXCEPTION 'Concurrent CAS outcome invalid: audit events %, revision %, title %',v_count,v_revision,v_title;
+  END IF;
+END;
+$race_assert$;
+SQL
+
+echo "Task write revision, idempotency, append-only audit and concurrent CAS fixtures passed."
