@@ -188,3 +188,22 @@ The exact recorded SQL has been preserved as an audit artifact at:
 This file is intentionally outside supabase/migrations. It is not a new migration, has not been applied, and must not be moved to the production migration chain. The Test database, its migration history, triggers and business rows remain unchanged.
 
 This recovery closes the source-provenance gap, but not the behavioral or concurrency blockers. The recovered task trigger still performs a vehicle-wide open-shipment check without task/plan ownership matching, and it takes the vehicle lock after the task row has already been locked by the triggering UPDATE. The next implementation work must therefore be based on this exact recovered source, with rollback-only SQL behavior tests and deterministic two-session races, before any live Test change is considered.
+
+### Refined task/plan lock graph — 29 December 2026
+
+A further source-to-catalog pass refined the deadlock mechanism. The assignment-side path is not merely a conceptual task-to-driver dependency:
+
+- An UPDATE of a task acquires the task row lock before its BEFORE trigger executes.
+- The live Test trigger `zz_tasks_reject_open_shipment_vehicle` then locks the assigned vehicle row with `FOR UPDATE`.
+- Updating `assigned_driver_id` also invokes the task-to-driver foreign-key check, which can wait on a conflicting lock held by the daily-plan start transaction.
+- `start_daily_work_plan_trip` currently locks driver -> plan -> vehicle, then updates all attached task rows to `in_progress`. The task UPDATE trigger then attempts the vehicle lock again within the transaction.
+
+Therefore, an assignment UPDATE can hold a task row while waiting for a driver/vehicle lock, while daily-plan start holds the driver and vehicle and waits for that task row. The explicit vehicle lock in the task trigger makes the task -> vehicle versus vehicle -> task cycle independently material, even where a particular FK lock mode does not conflict.
+
+The multi-task route migration also defines `attach_daily_work_plan_tasks`, which locks the plan first and then task rows one at a time in caller-provided array order. It does not sort the input UUIDs before locking. This creates two additional design constraints:
+- Any start-path task locking must be compatible with plan -> task ordering, otherwise attach-vs-start can deadlock.
+- Multi-task attach calls with overlapping task sets in different input orders can acquire task locks in opposite orders unless the RPC canonicalizes IDs before locking.
+
+A safe redesign cannot simply move all task locks ahead of the plan lock. It must preserve plan -> task ordering for plan membership operations, establish deterministic UUID ordering for every multi-task path, and ensure the start path acquires task locks before driver/vehicle locks that task assignment can wait on. The exact ordering must be validated against FK checks, task reassignment, shipment creation/reassignment, stop-skip, load measurement, trailer/compliance gates and trip completion using deterministic two-session tests.
+
+The current source does not provide that proof. No lock-order migration or live Test change was made.
