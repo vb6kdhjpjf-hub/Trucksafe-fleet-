@@ -164,6 +164,11 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
 });
 
 test("task writes use optimistic revisions, stable request keys and append-only audit events", () => {
+  assert.match(taskPage, /const \[newTaskDraftId, setNewTaskDraftId\] = useState\(null\)/);
+  assert.match(taskPage, /function taskWriteRequestScope\(taskId, action, revision = "new", draftId = null\)/);
+  assert.match(taskPage, /create-\$\{draftId \|\| "missing-draft"\}/);
+  assert.match(taskPage, /editingTaskRevision \|\| "new",\s*newTaskDraftId/);
+  assert.match(taskPage, /setNewTaskDraftId\(typeof crypto !== "undefined" && typeof crypto\.randomUUID === "function" \? crypto\.randomUUID\(\) : null\)/);
   assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
   assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
   assert.match(taskPage, /p_request_id:\s*requestId/);
