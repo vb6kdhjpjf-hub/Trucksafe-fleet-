@@ -196,7 +196,7 @@ BEGIN
       WHERE v.fleet_id = p_fleet_id
         AND v.id = p_assigned_vehicle_id;
       IF NOT FOUND OR v_vehicle.is_demo IS DISTINCT FROM false
-         OR v_vehicle.status NOT IN ('available','assigned') THEN
+         OR (v_vehicle.status IS DISTINCT FROM 'available' AND v_vehicle.status IS DISTINCT FROM 'assigned') THEN
         RAISE EXCEPTION 'Assigned vehicle is not eligible in this fleet';
       END IF;
     END IF;
@@ -226,9 +226,8 @@ BEGIN
     FROM public.trips tr
     WHERE tr.fleet_id = p_fleet_id
       AND tr.task_id = p_task_id
-      AND tr.status IN ('planned','active')
   ) THEN
-    RAISE EXCEPTION 'Task cannot be edited while a planned or active trip exists';
+    RAISE EXCEPTION 'Task cannot be edited after a trip record exists';
   END IF;
 
   IF EXISTS (
@@ -254,9 +253,9 @@ BEGIN
        FROM public.shipments s
        WHERE s.fleet_id = p_fleet_id
          AND s.task_id = p_task_id
-         AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+         AND s.status <> 'cancelled'
      ) THEN
-    RAISE EXCEPTION 'Task assignment or status cannot change while linked shipments remain open';
+    RAISE EXCEPTION 'Task assignment or status cannot change while linked shipments remain; use the shipment workflow';
   END IF;
 
   IF p_status = 'assigned' AND p_assigned_driver_id IS NULL THEN
