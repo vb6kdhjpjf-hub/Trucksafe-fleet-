@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
@@ -19,13 +20,10 @@ const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrat
 const taskWriteIntegrityMigration = readFileSync(new URL("../../supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql", import.meta.url), "utf8");
 
 function collectAppSourceFiles(directory) {
-  return readdirSync(directory).flatMap((entry) => {
-    const path = new URL(`../../app/${entry}`, import.meta.url);
-    const fullPath = path.pathname;
-    if (statSync(fullPath).isDirectory()) {
-      return collectAppSourceFiles(fullPath.replace(/\\/$/, ""));
-    }
-    return /\\.(?:js|jsx|ts|tsx)$/.test(entry) ? [fullPath] : [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) return collectAppSourceFiles(fullPath);
+    return /\\.(?:js|jsx|ts|tsx)$/.test(entry.name) ? [fullPath] : [];
   });
 }
 
