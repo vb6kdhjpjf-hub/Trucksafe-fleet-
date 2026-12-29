@@ -147,8 +147,9 @@ BEGIN
   END IF;
 
   SELECT pg_get_functiondef('public.activate_daily_work_plan(uuid,uuid)'::regprocedure) INTO d;
-  IF position('for update' IN lower(d))=0 OR position('license_expires_at' IN lower(d))=0 THEN
-    RAISE EXCEPTION 'Activation driver lock or licence guard is missing';
+  IF position('for update' IN lower(d))=0 OR position('license_expires_at' IN lower(d))=0
+     OR length(lower(d))-length(replace(lower(d),'license_expires_at',''))<>length('license_expires_at') THEN
+    RAISE EXCEPTION 'Activation driver lock is missing or licence guard was duplicated';
   END IF;
 
   SELECT pg_get_functiondef('public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)'::regprocedure) INTO d;
