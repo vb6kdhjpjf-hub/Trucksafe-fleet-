@@ -112,7 +112,7 @@ BEGIN
 END;
 $test$;
 
-SELECT CASE WHEN count(*)=1 THEN 'Delivery-proof stop-bound replay fixture passed.'
- ELSE 'Unexpected delivery-proof row count' END
-FROM public.delivery_proofs;
+SELECT (count(*)=1) FROM public.delivery_proofs;
+psql -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*)=1 FROM public.delivery_proofs" | grep -qx t
+echo "Delivery-proof same-stop replay and cross-stop rejection fixture passed."
 SQL
