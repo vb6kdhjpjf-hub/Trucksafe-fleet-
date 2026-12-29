@@ -250,10 +250,14 @@ The current Test catalog confirms this possible wait-for cycle:
 - T2 — direct task assignment/edit: the UPDATE locks the task row first; the live zz_tasks_reject_open_shipment_vehicle BEFORE trigger then tries to lock the assigned vehicle.
 
 A possible cycle is:
-1. T1 owns the vehicle and waits for a task row.
-2. T2 owns that task row and waits for the vehicle held by T1.
+1. T1 daily-plan start owns the vehicle and later waits for a task row.
+2. T2 direct task edit owns that task row and waits for the vehicle held by T1.
 
-This is a source/catalog-derived possible deadlock, not a reproduced runtime deadlock. It is sufficient to block a partial lock migration. The ordinary start_trip_with_inspection path still locks task -> driver -> vehicle. Daily-plan start locks driver -> plan -> vehicle -> task UPDATE. The current Test task trigger adds task -> vehicle. The repository-only migration 20261118194500_guard_task_assignment_eligibility.sql would add task -> driver -> vehicle if applied, but is not installed in the current Test project and must not be treated as live state.
+Two additional inversions must be covered by the same redesign:
+- Ordinary start_trip_with_inspection locks task -> driver -> vehicle, while daily-plan start locks driver -> plan -> vehicle -> task. If ordinary start owns the task and waits for the driver while daily-plan start owns the driver and waits for the task, they can deadlock.
+- Task-linked create_shipment_for_customer locks task -> customer/idempotency bindings -> vehicle through shipment triggers. Daily-plan start owns the vehicle before it updates the task, so this is another task -> vehicle versus vehicle -> task inversion.
+
+These are source/catalog-derived possible deadlocks, not reproduced runtime deadlocks. They are sufficient to block a partial lock migration. The current Test task trigger adds task -> vehicle. The repository-only migration 20261118194500_guard_task_assignment_eligibility.sql would add task -> driver -> vehicle if applied, but is not installed in the current Test project and must not be treated as live state. The code-only standalone-start membership guard added in this branch can prevent the ordinary start bypass for tasks already attached to a non-cancelled plan, but it does not fix direct task edits or task-linked shipment creation.
 
 A separate attach-vs-attach hazard exists: attach_daily_work_plan_tasks locks plan -> task rows in caller-provided order. Concurrent attaches to different plans with overlapping task IDs in opposite array order can deadlock task A vs task B. Sorting IDs canonically can address that independent hazard but does not solve the task/vehicle cycle.
 
