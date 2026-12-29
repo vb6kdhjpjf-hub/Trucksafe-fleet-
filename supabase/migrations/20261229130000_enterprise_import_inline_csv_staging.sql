@@ -131,37 +131,18 @@ BEGIN
         v_rejected := true;
       END IF;
     END LOOP;
-    FOREACH v_key IN ARRAY ARRAY['year','capacity_kg','odometer_km','height_cm','width_cm','length_cm','gross_weight_kg','empty_weight_kg','axle_count','trailer_count','weight_per_axle_kg'] LOOP
-      IF p_record ? v_key AND jsonb_typeof(p_record->v_key) NOT IN ('number','string','null') THEN
-        v_codes := array_append(v_codes, v_key || '_type_invalid');
-        v_rejected := true;
-      END IF;
-    END LOOP;
-
-    v_value := nullif(btrim(p_record->>'registration_number'), '');
-    IF v_value IS NULL OR length(v_value) > 32 THEN
-      v_codes := array_append(v_codes, 'registration_number_invalid');
-      v_rejected := true;
-    END IF;
-
-    FOREACH v_key IN ARRAY ARRAY['make','model','vehicle_type'] LOOP
-      v_value := nullif(btrim(p_record->>v_key), '');
-      IF v_value IS NOT NULL AND length(v_value) > CASE v_key WHEN 'vehicle_type' THEN 40 ELSE 100 END THEN
-        v_codes := array_append(v_codes, v_key || '_too_long');
-        v_rejected := true;
-      END IF;
-    END LOOP;
-
-    v_status := lower(coalesce(nullif(btrim(p_record->>'status'), ''), 'available'));
-    IF v_status NOT IN ('available','inactive','maintenance') THEN
-      v_codes := array_append(v_codes, 'vehicle_status_invalid');
-      v_rejected := true;
-    END IF;
-
     FOREACH v_key IN ARRAY ARRAY['year','axle_count','trailer_count'] LOOP
       v_value := nullif(btrim(p_record->>v_key), '');
       IF v_value IS NOT NULL THEN
-        IF length(v_value) > 6 OR v_value !~ '^\d+
+        IF length(v_value) > 6 OR v_value !~ '^[0-9]+$' THEN
+          v_codes := array_append(v_codes, v_key || '_invalid');
+          v_rejected := true;
+        ELSE
+          v_num := v_value::numeric;
+          IF trunc(v_num) <> v_num
+             OR (v_key='year' AND v_num NOT BETWEEN 1950 AND 2100)
+             OR (v_key='axle_count' AND v_num NOT BETWEEN 2 AND 12)
+             OR (v_key='trailer_count' AND v_num NOT BETWEEN 0 AND 3) THEN
             v_codes := array_append(v_codes, v_key || '_out_of_range');
             v_rejected := true;
           END IF;
@@ -172,7 +153,7 @@ BEGIN
     FOREACH v_key IN ARRAY ARRAY['capacity_kg','odometer_km','height_cm','width_cm','length_cm','gross_weight_kg','empty_weight_kg','weight_per_axle_kg'] LOOP
       v_value := nullif(btrim(p_record->>v_key), '');
       IF v_value IS NOT NULL THEN
-        IF length(v_value) > 32 OR v_value !~ '^\d+(\.\d+)?
+        IF length(v_value) > 32 OR v_value !~ '^[0-9]+([.][0-9]+)?$' THEN
           v_codes := array_append(v_codes, v_key || '_invalid');
           v_rejected := true;
         ELSE
@@ -221,8 +202,8 @@ BEGIN
     IF p_record ? 'empty_weight_kg' AND p_record ? 'gross_weight_kg'
        AND nullif(p_record->>'empty_weight_kg','') IS NOT NULL
        AND nullif(p_record->>'gross_weight_kg','') IS NOT NULL
-       AND p_record->>'empty_weight_kg' ~ '^\d+(\.\d+)?$'
-       AND p_record->>'gross_weight_kg' ~ '^\d+(\.\d+)?$'
+       AND p_record->>'empty_weight_kg' ~ '^[0-9]+([.][0-9]+)?$'
+       AND p_record->>'gross_weight_kg' ~ '^[0-9]+([.][0-9]+)?$'
        AND (p_record->>'empty_weight_kg')::numeric > (p_record->>'gross_weight_kg')::numeric THEN
       v_codes := array_append(v_codes, 'empty_weight_exceeds_gross');
       v_rejected := true;
