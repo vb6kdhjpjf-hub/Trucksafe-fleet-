@@ -80,6 +80,8 @@ export async function POST(request) {
       !SCHEMA_FIELDS[datasetKey].includes(field) || !Number.isSafeInteger(source) || source < 0 || source >= 100
     )) return jsonError("invalid_mapping");
 
+    const sourceLabel = safeSourceLabel(body.fileName);
+    if (!sourceLabel.toLowerCase().endsWith(".csv")) return jsonError("csv_file_name_required");
     const canonicalMapping = Object.fromEntries(mappingEntries.sort(([a], [b]) => a.localeCompare(b)));
     const mappingFingerprint = sha256(JSON.stringify(canonicalMapping));
     const schemaFingerprint = sha256(JSON.stringify({
@@ -91,7 +93,7 @@ export async function POST(request) {
 
     const { data, error } = await auth.supabase.rpc("create_enterprise_import_inline_csv_job", {
       p_fleet_id: fleetId,
-      p_source_label: safeSourceLabel(body.fileName),
+      p_source_label: sourceLabel,
       p_source_checksum: body.sourceChecksum,
       p_mapping_fingerprint: mappingFingerprint,
       p_schema_fingerprint: schemaFingerprint,
