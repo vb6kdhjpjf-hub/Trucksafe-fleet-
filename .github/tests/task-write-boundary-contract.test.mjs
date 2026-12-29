@@ -193,10 +193,9 @@ test("task writes use optimistic revisions, stable request keys and append-only 
   assert.match(taskPage, /function clearTaskWriteDraftId\(\)/);
   assert.match(taskPage, /error\.message\?\.includes\("already been used with different data"\)/);
   assert.match(taskPage, /if \(error\.message\?\.includes\("already been used with different data"\)\)/);
-  const conflictHandler = taskPage.slice(
-    taskPage.indexOf('if (error.message?.includes("already been used with different data"))'),
-    taskPage.indexOf('if (error.message?.includes("already been used with different data"))') + 1500
-  );
+  const conflictStart = taskPage.indexOf('if (error.message?.includes("already been used with different data"))');
+  const conflictEnd = taskPage.indexOf('setMessage("לא הצלחנו לשמור את המשימה:', conflictStart);
+  const conflictHandler = taskPage.slice(conflictStart, conflictEnd);
   assert.ok(taskPage.includes("const [taskWriteRecoveryRequired, setTaskWriteRecoveryRequired] = useState(false);"));
   assert.ok(conflictHandler.includes("setTaskWriteRecoveryRequired(true);"));
   assert.doesNotMatch(conflictHandler, /clearTaskWriteRequestId|setForm\(emptyForm\)|setShowForm\(false\)/);
