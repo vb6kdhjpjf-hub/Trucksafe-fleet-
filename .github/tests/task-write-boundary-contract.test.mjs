@@ -14,6 +14,7 @@ const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/2
 const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229055110_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
 const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
+const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrations/20261229055140_parent_first_daily_plan_task_attachment.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -144,6 +145,21 @@ test("daily-plan creation and activation lock the driver before vehicle/plan and
   assert.match(dailyPlanMigration, /license_expires_at/);
   assert.match(dailyPlanMigration, /record_daily_load_operation/);
   assert.match(dailyPlanMigration, /skip_daily_work_stop/);
+});
+
+test("daily-plan task attachment locks driver and vehicle before plan and sorts task rows", () => {
+  const planBlock = dailyPlanTaskAttachMigration.slice(
+    dailyPlanTaskAttachMigration.indexOf("v_new_plan_lock text"),
+    dailyPlanTaskAttachMigration.indexOf("$new$;", dailyPlanTaskAttachMigration.indexOf("v_new_plan_lock text"))
+  );
+  const driver = planBlock.indexOf("public.drivers");
+  const vehicle = planBlock.indexOf("public.vehicles");
+  const plan = planBlock.indexOf("public.daily_work_plans");
+  assert.ok(driver >= 0 && vehicle > driver && plan > vehicle);
+  assert.match(planBlock, /FOR UPDATE/i);
+  assert.match(planBlock, /assignment changed concurrently/);
+  assert.match(dailyPlanTaskAttachMigration, /order by input\.task_id/i);
+  assert.match(dailyPlanTaskAttachMigration, /foreach v_task_id in array p_task_ids/i);
 });
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
