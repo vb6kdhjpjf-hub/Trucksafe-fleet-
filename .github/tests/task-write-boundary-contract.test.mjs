@@ -173,6 +173,10 @@ test("task writes use optimistic revisions, stable request keys and append-only 
   assert.match(taskPage, /setNewTaskDraftId\(getTaskWriteDraftId\(\)\)/);
   assert.match(taskPage, /function clearTaskWriteDraftId\(\)/);
   assert.match(taskPage, /error\.message\?\.includes\("already been used with different data"\)/);
+  assert.match(taskPage, /if \(error\.message\?\.includes\("already been used with different data"\)\)/);
+  assert.match(taskPage, /setShowForm\(false\);\s*setEditingTaskId\(null\);\s*setEditingTaskRevision\(null\);\s*setNewTaskDraftId\(null\);/);
+  assert.match(taskPage, /בקשת עריכה קודמת כבר הושלמה/);
+  assert.match(taskPage, /בקשת יצירה קודמת כבר הושלמה/);
   assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
   assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
   assert.match(taskPage, /p_request_id:\s*requestId/);
