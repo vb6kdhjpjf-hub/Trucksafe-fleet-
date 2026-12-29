@@ -482,6 +482,7 @@ export default function ImportsPage() {
               <div className="fleet-stat"><b>{stageResult.rejected_count}</b><span>נדחו</span></div>
             </div>
             <p style={{ marginTop: 12 }}>מצב הטיוטה: {stageResult.state === "ready" ? "מוכנה לבדיקת אישור" : "נדרשת בדיקה נוספת"}. עדיין לא נוצרו או עודכנו נהגים ורכבים.</p>
+            {entityType === "vehicles" && <p>כל רכב יישאר לבדיקה: קובץ CSV אינו מאמת רישיון רכב או פרופיל בטיחות. אין להפעיל רכב לפני השלמת אימות המסמכים והמידות/משקלים.</p>}
           </>}
         </section>}
       </>}
