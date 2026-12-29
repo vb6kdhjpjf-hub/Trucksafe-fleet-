@@ -243,3 +243,16 @@ Fresh Test catalog and function-definition read-back found:
 - Vehicle BEFORE triggers enforce driver status transitions and trusted registration evidence; a deferred vehicle consistency trigger calls private.assert_vehicle_trip_status. These checks must remain intact when moving vehicle edits behind controlled RPCs.
 - This expands the serialization graph beyond daily plan rows: driver parent -> task/shipment/plan/trip child; vehicle parent -> trailer/trip/shipment/task child; and multi-parent reassignment must acquire all affected parent rows in a stable order before child writes.
 - No triggers or functions were modified. No Test or Production schema changes were made.
+
+### Shipment-stop attachment versus finish-trip lock inversion — 29 December 2026
+
+Full current Test definitions expose a concrete multi-row inversion that the parent-prefix proposal alone does not solve:
+
+- finish_trip, after locking driver -> vehicle -> plan -> primary task, locks all linked shipments ordered by shipment id, then shipment_stops ordered by shipment id/sequence, then (for a daily plan) additional plan tasks, shipments, shipment stops, delivery_proofs, delivery_notes, and finally physical daily_work_stops ordered by sequence_no,id. It later locks the trip row and performs status updates.
+- attach_daily_work_stop_shipment_stops currently locks plan -> daily_work_stop -> shipment_stop -> shipment for each JSON assignment, then inserts mapping and event rows. This reverses finish_trip's shipment -> shipment_stop order and daily_work_stop-last ordering. It can deadlock with finish_trip even though the plan row serializes many paths, because the two transactions can already hold different subordinate rows.
+- detach_daily_work_stop_shipment_stop currently locks plan -> assignment mapping -> daily_work_stop -> shipment -> shipment_stop. It reverses finish_trip's shipment/shipment_stop-before-daily-stop sequence and can deadlock with completion.
+- Both attach and detach must be refactored as whole-batch operations, not one assignment at a time. Proposed order after the common driver -> vehicle -> plan prefix: snapshot all assignment identifiers; lock all referenced task rows (if needed) by UUID; lock all shipments by UUID; lock all shipment_stops by (shipment_id, sequence_no, id); lock delivery proof/note rows if touched; lock all daily_work_stops by (sequence_no,id); finally lock mapping rows by UUID. Revalidate all relationships/statuses and assignment uniqueness after locks, then write mapping/events. No loop may acquire a lower-ranked resource after a higher-ranked one.
+- For detach, snapshot mapping -> shipment/stop/daily-stop IDs without FOR UPDATE, then acquire shipment -> shipment_stop -> daily_work_stop -> mapping in the same global order as finish_trip. Do not lock the mapping first.
+- finish_trip currently holds plan and evidence rows before the trip row, which is an intentional documented order; preserve its validation and evidence checks. The actual lock graph should be tested with concurrent execution of these exact function bodies and the real triggers before changing production functions.
+
+This is a concrete, reproducible candidate deadlock path from current Test definitions, not a proven occurrence in production. No function was changed and no migration was applied.
