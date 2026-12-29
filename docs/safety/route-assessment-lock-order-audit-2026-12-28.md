@@ -539,3 +539,25 @@ A read-only capability check was performed before attempting any operational rac
 - Do not enable extensions, create helper objects, change production/Test schemas, or invoke business RPCs with fabricated operational rows merely to claim a race test. First establish an isolated CI database fixture and reproducible migration baseline; then implement the controlled-write protocol and execute the full race matrix there before any Test migration is considered.
 
 This check narrows the blocker: independent sessions are available, but a safe, repeatable fixture/harness for exercising the actual business transactions has not yet been established. No extension, schema, function, trigger, grant, RLS policy, migration-history entry, or business row was changed.
+
+
+## Controlled-write caller and isolated PostgreSQL harness source check — 29 December 2026
+
+A further source-level check was completed against the current PR branch:
+
+- `app/tasks/page.js` (609 lines) still contains direct task writes: edit/reassignment via `tasks.update` at lines 307–327, creation via `tasks.insert` at line 328, and manual status/cancellation via `tasks.update` at line 358. The page also starts trips through `start_trip_with_inspection` at line 428. These are distinct call paths and must be migrated together before direct authenticated task writes can safely be revoked.
+- `app/drivers/page.js` contains direct driver edit/create at lines 148–149 and direct status update at line 230. Reservation preflight reads begin around line 198 and are not transactionally bound to the status update.
+- The old repository migration `20261118194500_guard_driver_task_assignment_eligibility.sql` is absent from this PR branch; it must not be assumed to exist in the current deployable migration chain. The live Test catalog/history remains the authority for the Test state.
+- The current standalone-start guard migration `20261229100000_block_standalone_start_for_daily_plan_tasks.sql` is present in the repository but remains unapplied to live Test. Its membership query is deliberately read-only after the task lock; adding row locks to that membership check would introduce another lock edge.
+- `package-lock.json` contains Supabase JS and the Supabase CLI but no direct PostgreSQL Node client dependency. `supabase/config.toml` specifies a local PostgreSQL 17 database port of 55432, but the current product-branch workflow does not start a local Supabase stack or PostgreSQL service.
+
+### Safe implementation order
+
+1. Add an isolated PostgreSQL 17 service/job to CI and choose an explicit client/driver strategy; do not silently depend on a developer-local database or the hosted Test project.
+2. Establish a reproducible schema fixture from the authoritative migration chain plus explicitly labelled Test-only alignment artifacts. Fail the job if required migrations are missing or the fixture differs from the expected version.
+3. Implement the parent-first resource reservation protocol in SQL, with authenticated wrappers deriving actor/fleet/role from the session; include task create/edit/reassign/cancel, driver deactivation, task-linked shipment creation, plan membership/activation, and trip start/finish.
+4. Migrate every browser/API caller and add expected-revision checks plus append-only audit events in the same transaction.
+5. Add multi-connection tests using explicit barriers for the race matrix already listed above. Assert no deadlock, no duplicate reservation, correct ownership, correct task/plan/shipment association, and rollback of all partial effects.
+6. Only after the isolated tests pass, review the migration for Test application. Do not modify live Test as a substitute for CI fixture development.
+
+No SQL migration, extension, schema object, privilege, RLS policy, hosted database row, or business workflow was changed by this source check.
