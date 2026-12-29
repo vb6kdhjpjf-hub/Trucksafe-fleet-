@@ -32,6 +32,16 @@ CREATE TABLE lock_protocol_test.tasks(id uuid PRIMARY KEY);
 CREATE TABLE lock_protocol_test.shipments(id uuid PRIMARY KEY);
 CREATE TABLE lock_protocol_test.stops(id uuid PRIMARY KEY);
 CREATE TABLE lock_protocol_test.trailers(id uuid PRIMARY KEY);
+CREATE TABLE lock_protocol_test.rounds(round_name text PRIMARY KEY, start_at timestamptz NOT NULL);
+CREATE FUNCTION lock_protocol_test.wait_for_round(p_round_name text)
+RETURNS void LANGUAGE plpgsql AS $function$
+DECLARE v_start timestamptz;
+BEGIN
+  SELECT start_at INTO v_start FROM lock_protocol_test.rounds WHERE round_name=p_round_name;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Missing concurrency-test start barrier'; END IF;
+  WHILE clock_timestamp() < v_start LOOP PERFORM pg_sleep(0.01); END LOOP;
+END;
+$function$;
 INSERT INTO lock_protocol_test.drivers VALUES ('00000000-0000-0000-0000-000000000001');
 INSERT INTO lock_protocol_test.vehicles VALUES
  ('00000000-0000-0000-0000-000000000002'),
@@ -88,7 +98,7 @@ run_expected_deadlock() {
   echo "Confirmed: the legacy child-first three-session cycle is deadlock-prone."
 }
 
-common_settings="PERFORM set_config('deadlock_timeout','100ms',true); PERFORM set_config('lock_timeout','8s',true);"
+common_settings="PERFORM set_config('deadlock_timeout','100ms',true); PERFORM set_config('lock_timeout','8s',true); PERFORM lock_protocol_test.wait_for_round('__ROUND__');"
 
 # Reproduce the legacy three-way cycle:
 # start: driver -> plan; attach: plan -> task; assignment: task -> driver.
