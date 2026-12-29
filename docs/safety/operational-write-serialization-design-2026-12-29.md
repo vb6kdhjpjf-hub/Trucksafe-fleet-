@@ -233,3 +233,13 @@ A fresh catalog read-back of authenticated table privileges and current RLS poli
 - trips: authenticated INSERT/UPDATE/DELETE table grants exist, but the only current RLS policy returned is SELECT. With RLS enabled and no mutation policies, direct authenticated trip mutations are blocked; start/finish should use the controlled RPCs.
 
 Implication: the current direct-write privilege boundary is narrower than some older source notes implied. Driver and vehicle management remain direct authenticated mutation surfaces and must be included in parent-first serialization and server-side validation work. Do not revoke driver/vehicle grants or change policies until all UI callers have been moved to controlled RPCs and acceptance tests are ready. No grants, policies, functions or data were changed by this inspection.
+
+### Driver and trailer trigger lock audit — 29 December 2026
+
+Fresh Test catalog and function-definition read-back found:
+- Driver BEFORE UPDATE guards for status deactivation and licence expiry scan trips, tasks, daily plans and shipments. They do not explicitly lock child rows; the driver row is already held by the UPDATE statement. To make the checks race-safe, every writer that creates/reassigns reserved work for a driver must acquire that driver parent lock before mutating child task/shipment/trip/plan rows. Otherwise a child-first writer can race the driver's reservation scan.
+- The deferred driver consistency trigger checks only that an inactive driver has no active trip or active daily plan; the BEFORE guards additionally check planned trips, pending/assigned/in-progress tasks, planned/active plans, and reserved shipment statuses. Preserve both layers.
+- Trailer trigger sync_vehicle_trailer_count runs AFTER trailer insert/delete/reassignment and updates the old/new vehicle row. This is a child-trailer -> parent-vehicle lock path. Any trip/vehicle writer that locks vehicle then trailer (including the trailer/vehicle protocol tracked separately in PR #94) can deadlock unless trailer mutation paths pre-lock affected vehicle parents in canonical order before changing trailer rows.
+- Vehicle BEFORE triggers enforce driver status transitions and trusted registration evidence; a deferred vehicle consistency trigger calls private.assert_vehicle_trip_status. These checks must remain intact when moving vehicle edits behind controlled RPCs.
+- This expands the serialization graph beyond daily plan rows: driver parent -> task/shipment/plan/trip child; vehicle parent -> trailer/trip/shipment/task child; and multi-parent reassignment must acquire all affected parent rows in a stable order before child writes.
+- No triggers or functions were modified. No Test or Production schema changes were made.
