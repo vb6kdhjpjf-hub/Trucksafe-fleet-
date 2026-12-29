@@ -25,7 +25,7 @@ CREATE SCHEMA public;
 CREATE SCHEMA IF NOT EXISTS private;
 CREATE TABLE public.drivers(id uuid PRIMARY KEY,fleet_id uuid,user_id uuid,status text,license_expires_at date);
 CREATE TABLE public.vehicles(id uuid PRIMARY KEY,fleet_id uuid,status text,is_demo boolean);
-CREATE FUNCTION private.is_fleet_member(uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT true $;
+CREATE FUNCTION private.is_fleet_member(uuid) RETURNS boolean LANGUAGE sql STABLE AS $fn$ SELECT true $fn$;
 CREATE FUNCTION private.has_fleet_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT true $;
 
 CREATE FUNCTION public.create_daily_work_plan(
