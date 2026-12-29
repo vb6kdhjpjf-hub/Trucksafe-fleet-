@@ -225,3 +225,28 @@ This confirms the primary inversion without relying on an inferred foreign-key l
 The multi-task attach RPC also iterates `p_task_ids` in caller-provided array order after locking the plan. It does not sort the UUIDs. Concurrent overlapping attach requests with different array orders can therefore lock the same task set in opposite orders. A fix should canonicalize task IDs before taking any task row locks, while retaining the plan-first boundary.
 
 This is a confirmed source-level lock graph, not a reproduced live deadlock. Deterministic two-session reproduction remains required before changing the live Test schema.
+
+
+## Three-transaction daily-start deadlock cycle — explicit graph (29 December 2026)
+
+The Test-schema function definitions were re-read directly from the current database. They confirm a concrete cycle involving three independently valid writers, not merely a theoretical pairwise concern:
+
+- **T1 — daily-plan start:** locks driver -> plan -> vehicle, then updates every attached task to `in_progress`. That UPDATE obtains task row locks and fires task status triggers.
+- **T2 — task assignment/edit:** PostgreSQL locks the task row before its BEFORE UPDATE trigger runs; `private.validate_task_assignment()` then locks driver -> vehicle.
+- **T3 — task attachment:** locks plan -> each task, iterating the caller-provided `p_task_ids` array without canonical sorting.
+
+A possible wait-for cycle is:
+
+1. T1 holds the driver and waits for the plan held by T3.
+2. T3 holds the plan and waits for a task row held by T2.
+3. T2 holds that task row and waits for the driver held by T1.
+
+This is the same underlying driver/task inversion already identified, with the plan/task attachment path acting as the intermediate edge. It means a fix limited to reordering the daily-start task UPDATE, or merely sorting task IDs in the attachment RPC, cannot independently close the full cycle.
+
+The ordinary `start_trip_with_inspection` path has a different prefix: task -> driver -> vehicle. The daily-plan path is driver -> plan -> vehicle -> task UPDATE. The assignment trigger is entered after the task row is already locked and then takes driver -> vehicle. These cannot be unified safely by adding a late task lock to the daily-plan path.
+
+### Required remediation boundary
+
+A future fix must make task assignment and task status transitions enter through a controlled transaction boundary that acquires the shared parent locks before any task row lock, or otherwise prove an equivalent global protocol across every writer. It must also cover daily-plan membership changes, task attachment, driver stop-skip, plan activation, shipment reassignment/proof, and vehicle/trailer triggers. Direct client task assignment updates must not remain as an alternate path around the protocol.
+
+No database or application behavior was changed by this finding. The exact Test definitions were inspected read-only; no business rows were written. Do not apply a partial lock-order migration until deterministic two-session (and where needed three-session) tests reproduce and then eliminate this cycle, while proving that authorization, task assignment eligibility, plan membership, audit events and trip uniqueness remain intact.
