@@ -5,6 +5,7 @@ import test from "node:test";
 const migration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
 const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
+const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229210000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -65,4 +66,6 @@ test("task table privilege revocation remains deferred until every writer is par
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.save_task/);
   assert.match(migration, /Direct table-write privileges are revoked only in the final cutover migration/);
   assert.doesNotMatch(migration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks/);
+  assert.match(taskWriteCutoverMigration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks FROM PUBLIC, anon, authenticated/);
+  assert.match(taskWriteCutoverMigration, /GRANT SELECT ON TABLE public\.tasks TO authenticated/);
 });
