@@ -192,7 +192,6 @@ test("shipment vehicle reassignment refuses task-linked, route-mapped or active-
   assert.match(shipmentReassignMigration, /t\.status IN \('pending','assigned','in_progress'\)/);
 });
 
-
 test("daily-plan shipment-stop attachment locks shipment before shipment stop and revalidates its parent snapshot", () => {
   assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_driver_id uuid"));
   assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_vehicle_id uuid"));
