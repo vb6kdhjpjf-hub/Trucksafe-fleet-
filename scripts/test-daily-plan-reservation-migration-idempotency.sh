@@ -147,8 +147,9 @@ BEGIN
   SELECT pg_get_functiondef('public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)'::regprocedure) INTO d;
   IF position('where d.id=p_driver_id and d.fleet_id=p_fleet_id' IN lower(d))=0
      OR position('for update' IN lower(d))=0
-     OR position('where v.id=p_vehicle_id and v.fleet_id=p_fleet_id' IN lower(d))=0 THEN
-    RAISE EXCEPTION 'Daily-plan creation did not retain driver/vehicle locks';
+     OR position('where v.id=p_vehicle_id and v.fleet_id=p_fleet_id' IN lower(d))=0
+     OR length(lower(d))-length(replace(lower(d),'license_expires_at',''))<>length('license_expires_at') THEN
+    RAISE EXCEPTION 'Daily-plan creation locks or licence guard were not preserved exactly once';
   END IF;
 
   SELECT pg_get_functiondef('public.activate_daily_work_plan(uuid,uuid)'::regprocedure) INTO d;
