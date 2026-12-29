@@ -143,6 +143,9 @@ begin
   if not found or v_plan.driver_id is distinct from v_assigned_driver_id then
     raise exception 'Daily work plan assignment changed; retry the operation';
   end if;
+  if not v_is_manager and not private.is_active_assigned_fleet_driver(p_fleet_id,v_plan.driver_id) then
+    raise exception 'Only the active assigned driver or an authorized fleet manager may record this stop';
+  end if;
   select * into v_vehicle from public.vehicles as v
   where v.id=v_plan.vehicle_id and v.fleet_id=p_fleet_id
   for update;
