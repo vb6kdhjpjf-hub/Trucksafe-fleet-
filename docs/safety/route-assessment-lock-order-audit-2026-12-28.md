@@ -111,7 +111,7 @@ The earlier candidate proposal to lock all plan task rows before acquiring the d
 - Task attachment currently locks plan -> task.
 - Driver stop-skip currently locks driver -> plan.
 - Trip completion currently locks task -> driver -> plan -> vehicle.
-- Task assignment begins with the task row lock, then its BEFORE trigger locks driver -> vehicle.
+- In the current Test schema, direct task UPDATE locks the task row first and the only relevant BEFORE trigger then locks the assigned vehicle. The repository migration 20261118194500_guard_task_assignment_eligibility.sql would add a driver -> vehicle eligibility trigger, but its function and trigger are absent from the live Test catalog and its version is absent from Test migration history.
 - Daily-plan trip start currently locks driver -> plan -> vehicle -> task UPDATE.
 
 No single safe replacement order has yet been proven across these paths. In particular, simply moving task locks before driver/plan locks could create a plan/task cycle with attachment or completion; moving the plan lock before task rows could conflict with task-first completion; moving driver after plan could conflict with driver-first stop-skip.
@@ -122,18 +122,52 @@ Required two-session tests must cover at minimum: task reassignment vs daily sta
 
 Until the global graph is resolved and those races pass, the task/driver/plan/vehicle lock protocol is not approved for live migration.
 
-## Task-assignment trigger interaction — do not add task locks after driver lock
 
-The task-assignment eligibility trigger in `20261118194500_guard_task_assignment_eligibility.sql` runs BEFORE task INSERT/assignment UPDATE. PostgreSQL has already locked the target task row for an UPDATE when the trigger runs; the trigger then explicitly locks driver -> vehicle. The status-activation guard also revalidates the driver and locks the vehicle.
+## Task assignment lock path and Test/repository divergence — 29 December 2026
 
-The daily-plan trip-start RPC locks driver -> plan -> vehicle, but then executes `UPDATE public.tasks ... SET status='in_progress'`. PostgreSQL acquires a row lock for each task updated even though the statement does not spell `FOR UPDATE`. The previous assertion that the function avoided task-row locks was incomplete.
+A fresh read-only inspection of the confirmed Supabase project TruckSafe Fleet Test (yxxrgblpqzhnnyojbwcr) supersedes the earlier assumption that the repository's task-assignment eligibility trigger is installed there.
 
-This creates a concrete lock-order inversion with the task-assignment trigger in `20261118194500_guard_task_assignment_eligibility.sql`: an assignment UPDATE obtains the task row lock before its BEFORE trigger locks driver -> vehicle. If that transaction holds the task row and waits for the driver while daily-plan start holds the driver and later waits for the task row in its status UPDATE, the two transactions can deadlock (task -> driver versus driver -> plan -> vehicle -> task). The vehicle guard trigger can add another vehicle dependency to the same cycle. The static contract test now explicitly detects and documents the late task UPDATE; it does not claim this path is safe.
+### What is actually installed in Test
 
-Do not add more task-row locks or task updates after the driver lock. Before implementing assessment consumption or changing this sequence, redesign the full lock protocol across task assignment/status changes, daily-plan task attachment (currently plan -> task), driver stop-skip (driver -> plan), trip completion (task -> driver -> plan -> vehicle), daily load/mapping operations and trailer/vehicle triggers. A candidate order must be validated against every path, not selected from the task-start function alone.
+The live public.tasks trigger catalog contains:
+- guard_driver_task_update — driver field/status authorization guard.
+- reject_demo_vehicle_task_assignment — rejects demo vehicles.
+- set_updated_at.
+- zz_tasks_reject_open_shipment_vehicle — calls private.reject_task_vehicle_if_open_shipment().
 
-The plan row serializes plan membership and load/stop mapping changes, but it does not serialize independent task-assignment updates. Driver/vehicle locks prevent a competing assignment from completing validation while held, but because the assignment trigger obtains the task row first, that protection can itself participate in a deadlock when daily-plan start later updates task status. Deterministic two-session tests for assignment-vs-start and completion-vs-start are required before changing the RPC or claiming the lock graph is safe.
+The Test catalog does not contain a trigger named validate_task_assignment_before_write, and does not contain private.validate_task_assignment() or private.assert_driver_assignment_eligible(). The live zz_tasks_reject_open_shipment_vehicle trigger locks the assigned vehicle FOR UPDATE for task INSERT/UPDATE when the new task has a vehicle and status assigned or in_progress; it then rejects if any open shipment is assigned to that vehicle.
 
+The Test migration history also does not contain version 20261118194500 (guard_task_assignment_eligibility). It does contain later Test-alignment migrations, including 20261217091356 and 20261217091402, but the former defines shipment vehicle eligibility and the latter is an audited shipment-vehicle reassignment artifact; neither installs the missing task-assignment eligibility trigger. The repository migration file is not evidence that this trigger is installed in Test.
+
+### Actual Test lock graph
+
+- A direct task UPDATE obtains the task row lock before its row-level BEFORE triggers run.
+- For relevant assignment/status changes, zz_tasks_reject_open_shipment_vehicle then locks the assigned vehicle. Therefore the current Test write path is task -> vehicle, not task -> driver -> vehicle.
+- start_daily_work_plan_trip locks driver -> plan -> vehicle, then updates attached task statuses. Its task UPDATE obtains task row locks and fires the vehicle-locking task trigger.
+- attach_daily_work_plan_tasks locks plan -> task rows in caller-supplied array order.
+
+The three-transaction cycle remains possible:
+1. T1 daily-plan start holds driver and vehicle, and waits for the plan held by T3.
+2. T3 task attachment holds the plan and waits for a task row held by T2.
+3. T2 direct task edit holds the task row and waits for the vehicle held by T1.
+
+This is a source/catalog-derived wait-for cycle, not a reproduced runtime deadlock. The exact two-row edge is task -> vehicle versus vehicle -> task; the plan/task attachment path can form the three-transaction cycle.
+
+### Missing eligibility enforcement in Test
+
+The live Test tasks constraints enforce same-fleet foreign keys and a finite status/task-type set. The inspected constraints do not enforce a driver/vehicle pair check, active driver status, or a current licence expiry. The tasks_insert_managers and tasks_update_authorized RLS policies require a manager role and, when status is assigned, require both driver and vehicle IDs; they do not check driver active status or licence expiry.
+
+Thus the repository migration 20261118194500_guard_task_assignment_eligibility.sql describes a desired database guard, but the currently inspected Test database does not have that guard. Direct PostgREST task writes remain available to authenticated managers. Do not claim assignment eligibility is DB-enforced in Test until a correctly designed replacement is installed and read-back verified.
+
+### Implications
+
+- Do not apply the old 20261118194500 migration as a quick fix: its row trigger runs after the task row is locked and then takes driver -> vehicle locks, which adds another task-first inversion rather than solving the current global cycle.
+- Do not apply a trigger-only advisory lock; a row trigger cannot acquire the coordination lock before PostgreSQL has taken the task row lock.
+- Move task create/edit/reassign/status writes behind controlled RPCs that lock required parent resources before task rows; only then revoke direct authenticated INSERT/UPDATE.
+- Preserve manager authorization, same-fleet foreign keys, paired driver/vehicle assignment, active-driver and current-licence eligibility, demo/vehicle availability checks, task/plan membership, audit/idempotency behavior and trip uniqueness.
+- Keep the live Test ownership-blind open-shipment guard as a separate behavioral defect: it can reject a valid task promotion when the vehicle's open shipment belongs to the same task/active daily plan. Do not remove it or broadly exempt all shipments.
+
+No database schema, grants, RLS policies, triggers, functions or business rows were changed during this reinspection. No Production project was accessed or modified.
 
 ## Test-schema task/shipment guard source reconciliation — 29 December 2026
 
@@ -227,30 +261,29 @@ The multi-task attach RPC also iterates `p_task_ids` in caller-provided array or
 This is a confirmed source-level lock graph, not a reproduced live deadlock. Deterministic two-session reproduction remains required before changing the live Test schema.
 
 
-## Three-transaction daily-start deadlock cycle — explicit graph (29 December 2026)
 
-The Test-schema function definitions were re-read directly from the current database. They confirm a concrete cycle involving three independently valid writers, not merely a theoretical pairwise concern:
+## Three-transaction daily-start deadlock cycle — corrected live Test graph (29 December 2026)
 
-- **T1 — daily-plan start:** locks driver -> plan -> vehicle, then updates every attached task to `in_progress`. That UPDATE obtains task row locks and fires task status triggers.
-- **T2 — task assignment/edit:** PostgreSQL locks the task row before its BEFORE UPDATE trigger runs; `private.validate_task_assignment()` then locks driver -> vehicle.
-- **T3 — task attachment:** locks plan -> each task, iterating the caller-provided `p_task_ids` array without canonical sorting.
+The current Test catalog confirms the following wait-for cycle:
 
-A possible wait-for cycle is:
+- T1 — daily-plan start: locks driver -> plan -> vehicle, then updates attached tasks to in_progress. The UPDATE must lock each task row and fires the vehicle-locking task trigger.
+- T2 — direct task assignment/edit: the UPDATE locks the task row first; the live zz_tasks_reject_open_shipment_vehicle BEFORE trigger then tries to lock the assigned vehicle.
+- T3 — task attachment: locks plan -> each task, iterating caller-supplied p_task_ids without canonical sorting.
 
-1. T1 holds the driver and waits for the plan held by T3.
-2. T3 holds the plan and waits for a task row held by T2.
-3. T2 holds that task row and waits for the driver held by T1.
+A possible cycle is:
+1. T1 owns the driver and vehicle, and waits for the plan held by T3.
+2. T3 owns the plan and waits for a task row held by T2.
+3. T2 owns that task row and waits for the vehicle held by T1.
 
-This is the same underlying driver/task inversion already identified, with the plan/task attachment path acting as the intermediate edge. It means a fix limited to reordering the daily-start task UPDATE, or merely sorting task IDs in the attachment RPC, cannot independently close the full cycle.
+This is a source/catalog-derived possible cycle, not a reproduced runtime deadlock. Sorting task IDs may prevent opposite-order attach-vs-attach waits, but does not resolve task -> vehicle versus vehicle -> task or the plan/task bridge.
 
-The ordinary `start_trip_with_inspection` path has a different prefix: task -> driver -> vehicle. The daily-plan path is driver -> plan -> vehicle -> task UPDATE. The assignment trigger is entered after the task row is already locked and then takes driver -> vehicle. These cannot be unified safely by adding a late task lock to the daily-plan path.
+The ordinary start_trip_with_inspection path still locks task -> driver -> vehicle. Daily-plan start locks driver -> plan -> vehicle -> task UPDATE. The current Test task trigger adds task -> vehicle. The repository-only migration 20261118194500_guard_task_assignment_eligibility.sql would add task -> driver -> vehicle if applied, but is not installed in the current Test project and must not be treated as live state.
 
 ### Required remediation boundary
 
-A future fix must make task assignment and task status transitions enter through a controlled transaction boundary that acquires the shared parent locks before any task row lock, or otherwise prove an equivalent global protocol across every writer. It must also cover daily-plan membership changes, task attachment, driver stop-skip, plan activation, shipment reassignment/proof, and vehicle/trailer triggers. Direct client task assignment updates must not remain as an alternate path around the protocol.
+Move direct task writes to controlled RPCs that acquire the complete required parent-resource set before task rows, and align trip start/finish, task-linked shipment creation, plan membership/start/finish, shipment reassignment, stop-skip, load operations, proof writes, and trailer lifecycle to the agreed hierarchy. Then revoke direct authenticated task INSERT/UPDATE and verify the grants and RLS read-back.
 
-No database or application behavior was changed by this finding. The exact Test definitions were inspected read-only; no business rows were written. Do not apply a partial lock-order migration until deterministic two-session (and where needed three-session) tests reproduce and then eliminate this cycle, while proving that authorization, task assignment eligibility, plan membership, audit events and trip uniqueness remain intact.
-
+No database or application behavior was changed. Do not apply a partial lock migration until deterministic two-/three-session tests reproduce and eliminate the cycle and prove authorization, eligibility, plan membership, audit, idempotency and trip uniqueness.
 
 ## Client task-write boundary verification — 29 December 2026
 
