@@ -131,6 +131,14 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: postgres
         run: bash scripts/test-operational-lock-concurrency.sh
+      - name: Apply and exercise the daily-plan task attachment migration in an isolated PostgreSQL fixture
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-daily-plan-attachment-migration.sh
 
   clamav-live-integration:
     if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
