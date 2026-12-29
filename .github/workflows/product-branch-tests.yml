@@ -35,6 +35,7 @@ on:
       - security/clamav-worker-2026-12-28
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
+      - fix/delivery-proof-event-stop-binding-2026-12-28
   pull_request:
     branches:
       - release/review-candidate-2026-12
@@ -88,6 +89,40 @@ jobs:
         run: python -m unittest discover -s security-scanner -p 'test_*.py'
       - name: Build Next.js application without Supabase credentials
         run: npm run build
+
+  delivery-proof-replay-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Exercise same-stop replay and cross-stop rejection
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-delivery-proof-stop-replay-migration.sh
 
   clamav-live-integration:
     if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
