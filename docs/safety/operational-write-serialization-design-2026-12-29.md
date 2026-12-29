@@ -269,3 +269,16 @@ Additional Test function-body and ACL read-back:
 - The catalog inventory is a triage index, not a complete call graph: helper functions, trigger side effects, aliases and dynamic SQL can evade simple text matching. Each candidate still requires full-body and trigger review.
 
 No live functions, grants, triggers or data were changed by this audit.
+
+### Correction: daily shipment-stop attachment lock graph re-evaluation — 29 December 2026
+
+A subsequent complete lock-prefix comparison corrects the preceding candidate-inversion note. The different subordinate lock order by itself does NOT establish a deadlock between the current attachment RPC and finish_trip:
+- The 20261229240000 attachment migration first locks the plan's assigned driver, then its assigned vehicle, then the plan, and only then enters the physical-stop/shipment-stop loop.
+- finish_trip snapshots the same trip assignment and locks driver -> vehicle -> daily plan before locking tasks, shipments, shipment_stops, delivery evidence and physical daily stops.
+- The attachment RPC requires each shipment's assigned_driver_id and assigned_vehicle_id to equal the plan's locked driver and vehicle. Thus finish_trip and attachment share the same driver and vehicle parent locks, and also the same plan lock. They serialize before reaching the different child-row orders.
+- record_shipment_stop_result also snapshots and locks the shipment's driver -> vehicle before shipment -> shipment_stop. For a shipment eligible for attachment, those are the same plan driver/vehicle, so the common parent locks serialize the conflicting write before the shipment child locks.
+- detach_daily_work_stop_shipment_stop locks the same plan row as finish_trip before its assignment/stop/shipment child rows. It does not lock driver/vehicle, but it cannot hold the plan while finish_trip holds it; record_shipment_stop_result does not wait on the plan or physical daily stop, so the observed child order alone does not create a cycle with detach.
+
+Accordingly, the 20261229240000 migration's driver -> vehicle -> plan prefix is the material deadlock-prevention boundary. The existing fixture verifies that prefix and reproduces the legacy attachment-vs-stop-result deadlock before checking the fixed common-parent prefix. It is still a representative disposable PostgreSQL fixture, not execution of the full production finish_trip body; keep the full-RPC caveat, but do not describe a proven attachment-vs-finish_trip deadlock.
+
+The previous section titled "Shipment-stop attachment versus finish-trip lock inversion" should be read as superseded by this correction. No code or hosted database was changed during this re-evaluation.
