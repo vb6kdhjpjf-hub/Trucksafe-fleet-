@@ -28,7 +28,7 @@ function collectAppSourceFiles(directory) {
 }
 
 test("no application screen writes directly to the tasks table", () => {
-  const appRoot = new URL("../../app/", import.meta.url).pathname.replace(/\\/$/, "");
+  const appRoot = new URL("../../app/", import.meta.url).pathname;
   const files = collectAppSourceFiles(appRoot);
   const directWrite = /from\\(\\s*["']tasks["']\\s*\\)\\s*\\.\\s*(?:insert|update|upsert|delete)\\s*\\(/s;
   const violations = files.filter((file) => directWrite.test(readFileSync(file, "utf8")));
