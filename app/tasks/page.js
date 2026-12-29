@@ -285,52 +285,27 @@ export default function TasksPage() {
         assigned_driver_id: form.assigned_driver_id || null,
         assigned_vehicle_id: form.assigned_vehicle_id || null,
         status: form.assigned_driver_id && form.assigned_vehicle_id ? "assigned" : "pending",
-        created_by: requestingUserId
       };
-      if (editingTaskId) {
-        // Re-check immediately before writing. The database status predicate prevents
-        // an edit from overwriting a task after another operator has started its trip.
-        const [latestTask, linkedTrip] = await Promise.all([
-          supabase.from("tasks").select("id,status").eq("id", editingTaskId).eq("fleet_id", fleet.id).maybeSingle(),
-          supabase.from("trips").select("id").eq("task_id", editingTaskId).limit(1).maybeSingle()
-        ]);
-        if (!isCurrentAuthSession(generation, requestingUserId)) return;
-        if (latestTask.error || linkedTrip.error) {
-          setMessage("לא הצלחנו לאמת שהמשימה עדיין ניתנת לעריכה. לא נשמרו שינויים.");
-          return;
-        }
-        if (!latestTask.data || !["pending", "assigned"].includes(latestTask.data.status) || linkedTrip.data) {
-          setMessage("המשימה כבר החלה או השתנתה במקום אחר. לא נשמרו שינויים; רענן את הרשימה.");
-          await loadWorkspace(session.user, generation);
-          return;
-        }
-        const { data: updatedTask, error } = await supabase.from("tasks")
-          .update({
-            title: payload.title,
-            description: payload.description,
-            task_type: payload.task_type,
-            pickup_address: payload.pickup_address,
-            delivery_address: payload.delivery_address,
-            scheduled_at: payload.scheduled_at,
-            assigned_driver_id: payload.assigned_driver_id,
-            assigned_vehicle_id: payload.assigned_vehicle_id,
-            status: payload.status
-          })
-          .eq("id", editingTaskId).eq("fleet_id", fleet.id).in("status", ["pending", "assigned"])
-          .select("id").maybeSingle();
-        if (!isCurrentAuthSession(generation, requestingUserId)) return;
-        if (error) { setMessage("לא הצלחנו לעדכן את המשימה: " + error.message); return; }
-        if (!updatedTask) { setMessage("המשימה השתנתה או התחילה בינתיים. לא נשמרו שינויים; רענן את הרשימה."); return; }
-        setForm(emptyForm); setShowForm(false); setEditingTaskId(null);
-        await loadWorkspace(session.user, generation);
-        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("השינויים במשימה נשמרו בהצלחה.");
-      } else {
-        const { error } = await supabase.from("tasks").insert(payload);
-        if (!isCurrentAuthSession(generation, requestingUserId)) return;
-        if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
-        setForm(emptyForm); setShowForm(false);
-        await loadWorkspace(session.user, generation);
-        if (isCurrentAuthSession(generation, requestingUserId)) setMessage("המשימה נשמרה בהצלחה.");
+      const { data: savedTaskId, error } = await supabase.rpc("save_task", {
+        p_fleet_id: fleet.id,
+        p_task_id: editingTaskId || null,
+        p_title: payload.title,
+        p_task_type: payload.task_type,
+        p_description: payload.description,
+        p_pickup_address: payload.pickup_address,
+        p_delivery_address: payload.delivery_address,
+        p_scheduled_at: payload.scheduled_at,
+        p_assigned_driver_id: payload.assigned_driver_id,
+        p_assigned_vehicle_id: payload.assigned_vehicle_id,
+        p_status: payload.status
+      });
+      if (!isCurrentAuthSession(generation, requestingUserId)) return;
+      if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
+      if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
+      setForm(emptyForm); setShowForm(false); setEditingTaskId(null);
+      await loadWorkspace(session.user, generation);
+      if (isCurrentAuthSession(generation, requestingUserId)) {
+        setMessage(editingTaskId ? "השינויים במשימה נשמרו בהצלחה." : "המשימה נשמרה בהצלחה.");
       }
     } catch (error) {
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("שמירת המשימה נכשלה: " + (error?.message || "שגיאה לא ידועה"));
@@ -347,15 +322,19 @@ export default function TasksPage() {
     if (!["pending", "assigned", "cancelled"].includes(status)) { setMessage("סטטוס זה אינו ניתן לעדכון ידני."); return; }
     setBusy(true); setMessage("");
     try {
-      if (status === "cancelled") {
-        const { data: activeTrip, error: activeTripError } = await supabase
-          .from("trips").select("id").eq("task_id", task.id).in("status", ["planned", "active"]).limit(1).maybeSingle();
-        if (!isCurrentAuthSession(generation, requestingUserId)) return;
-        if (activeTripError) { setMessage("לא ניתן לאמת אם קיימת נסיעה פעילה. נסה שוב לפני ביטול המשימה."); return; }
-        if (activeTrip) { setMessage("לא ניתן לבטל משימה בזמן שהנסיעה שלה מתוכננת או פעילה. יש לבטל או לסיים את הנסיעה תחילה."); return; }
-      }
-      if (!isCurrentAuthSession(generation, requestingUserId)) return;
-      const { error } = await supabase.from("tasks").update({ status }).eq("id", task.id).eq("fleet_id", fleet.id);
+      const { error } = await supabase.rpc("save_task", {
+        p_fleet_id: fleet.id,
+        p_task_id: task.id,
+        p_title: task.title,
+        p_task_type: task.task_type,
+        p_description: task.description || null,
+        p_pickup_address: task.pickup_address || null,
+        p_delivery_address: task.delivery_address || null,
+        p_scheduled_at: task.scheduled_at || null,
+        p_assigned_driver_id: task.assigned_driver_id || null,
+        p_assigned_vehicle_id: task.assigned_vehicle_id || null,
+        p_status: status
+      });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא הצלחנו לעדכן סטטוס: " + error.message); return; }
       await loadWorkspace(session.user, generation);
