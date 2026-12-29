@@ -13,6 +13,7 @@ const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261
 const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229190000_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
 const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
+const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase/migrations/20261229240000_parent_first_shipment_stop_attachment.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -164,4 +165,14 @@ test("driver deactivation preflight includes pending tasks that still hold a dri
   assert.match(driverPage, /eq\("assigned_driver_id", driver\.id\)\.in\("status", \["pending", "assigned", "in_progress"\]\)/);
   assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
   assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+});
+
+test("daily-plan shipment-stop attachment locks shipment before shipment stop and revalidates its parent snapshot", () => {
+  assert.match(shipmentStopAttachmentLockMigration, /v_candidate_driver_id uuid/);
+  assert.match(shipmentStopAttachmentLockMigration, /v_candidate_vehicle_id uuid/);
+  assert.match(shipmentStopAttachmentLockMigration, /v_candidate_shipment_id uuid/);
+  assert.match(shipmentStopAttachmentLockMigration, /public\\.drivers d[\\s\\S]*?for update[\\s\\S]*?public\\.vehicles v[\\s\\S]*?for update[\\s\\S]*?select p\\.\\* into v_plan[\\s\\S]*?for update/);
+  assert.match(shipmentStopAttachmentLockMigration, /select s\\.\\* into v_shipment[\\s\\S]*?for update[\\s\\S]*?select st\\.\\* into v_shipment_stop[\\s\\S]*?for update/);
+  assert.match(shipmentStopAttachmentLockMigration, /shipment_id is distinct from v_candidate_shipment_id/);
+  assert.match(shipmentStopAttachmentLockMigration, /Expected shipment-stop attachment lock blocks were not found exactly once/);
 });
