@@ -17,4 +17,4 @@ Read-back verified:
 - The existing `(shipment_id,event_key)` unique index remains unchanged.
 - No delivery proof, delivery note, shipment or stop business rows were changed.
 
-A contract test was added to `test:cargo` to check the stop binding and fail-closed migration guard. The PR remains draft; its own CI and a real two-stop runtime replay test are still pending. No Production database changes or deployment were made.
+A contract test was added to `test:cargo` to check the stop binding and fail-closed migration guard. The PR remains draft. A PostgreSQL 17.11 isolated exact-signature fixture now applies the real migration and exercises same-stop replay plus cross-stop rejection through a minimal replay-branch stub. This validates the migration rewrite and expected stop mismatch behavior, but it is not a full end-to-end execution of the production delivery-document function with storage, shipment-stop and delivery-note dependencies. Full production-function integration remains outstanding. CI run #1988 passed the fixture, complete unit/safety suite, dependency audit and Next.js build. No Production database changes or deployment were made.
