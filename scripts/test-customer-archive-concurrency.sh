@@ -65,6 +65,7 @@ BEGIN;
 SELECT id FROM public.customers
  WHERE id='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
  FOR SHARE;
+\\! touch /tmp/customer-site-lock-held
 SELECT public.create_customer_site(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -74,7 +75,8 @@ SELECT pg_sleep(2);
 COMMIT;
 SQL
 site_pid=$!
-sleep 0.25
+for attempt in $(seq 1 50); do test -f /tmp/customer-site-lock-held && break; sleep 0.1; done
+test -f /tmp/customer-site-lock-held
 if psql -X -v ON_ERROR_STOP=1 > /tmp/customer-site-race-b.log 2>&1 <<'SQL'
 SELECT public.archive_customer(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -97,6 +99,7 @@ BEGIN;
 SELECT id FROM public.customers
  WHERE id='dddddddd-dddd-dddd-dddd-dddddddddddd'
  FOR UPDATE;
+\\! touch /tmp/customer-archive-lock-held
 SELECT public.archive_customer(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
  'dddddddd-dddd-dddd-dddd-dddddddddddd'
@@ -105,7 +108,8 @@ SELECT pg_sleep(2);
 COMMIT;
 SQL
 archive_pid=$!
-sleep 0.25
+for attempt in $(seq 1 50); do test -f /tmp/customer-archive-lock-held && break; sleep 0.1; done
+test -f /tmp/customer-archive-lock-held
 if psql -X -v ON_ERROR_STOP=1 > /tmp/customer-archive-race-b.log 2>&1 <<'SQL'
 SELECT public.create_customer_site(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
