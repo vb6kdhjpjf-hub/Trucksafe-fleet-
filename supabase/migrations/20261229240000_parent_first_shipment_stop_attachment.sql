@@ -5,6 +5,10 @@
 DO $migration$
 DECLARE
   v_definition text;
+  v_load_definition text;
+  v_driver_lock_pos integer;
+  v_vehicle_lock_pos integer;
+  v_plan_lock_pos integer;
   v_old_declaration text := '  v_seen uuid[] := array[]::uuid[];';
   v_new_declaration text := '  v_seen uuid[] := array[]::uuid[];' || E'\n' ||
     '  v_candidate_driver_id uuid;' || E'\n' ||
@@ -94,6 +98,20 @@ DECLARE
     where s.id=v_shipment_stop.shipment_id and s.fleet_id=p_fleet_id
     for update;$old$;
 BEGIN
+  -- This attachment RPC must not be installed until the daily-load manager
+  -- path also follows driver -> vehicle -> plan. Otherwise it could invert
+  -- that manager path's historical plan -> vehicle lock order.
+  SELECT pg_get_functiondef(
+    'public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)'::regprocedure
+  ) INTO v_load_definition;
+  v_driver_lock_pos := position('perform 1 from public.drivers d' IN lower(v_load_definition));
+  v_vehicle_lock_pos := position('perform 1 from public.vehicles v' IN lower(v_load_definition));
+  v_plan_lock_pos := position('select * into v_plan' IN lower(v_load_definition));
+  IF v_load_definition IS NULL OR v_driver_lock_pos=0
+     OR v_vehicle_lock_pos<=v_driver_lock_pos OR v_plan_lock_pos<=v_vehicle_lock_pos THEN
+    RAISE EXCEPTION 'Apply 20261229230000_daily_plan_parent_lock_order.sql before shipment-stop attachment lock hardening';
+  END IF;
+
   SELECT pg_get_functiondef(
     'public.attach_daily_work_stop_shipment_stops(uuid,uuid,jsonb)'::regprocedure
   ) INTO v_definition;
