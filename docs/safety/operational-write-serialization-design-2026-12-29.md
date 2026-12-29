@@ -282,3 +282,11 @@ A subsequent complete lock-prefix comparison corrects the preceding candidate-in
 Accordingly, the 20261229240000 migration's driver -> vehicle -> plan prefix is the material deadlock-prevention boundary. The existing fixture verifies that prefix and reproduces the legacy attachment-vs-stop-result deadlock before checking the fixed common-parent prefix. It is still a representative disposable PostgreSQL fixture, not execution of the full production finish_trip body; keep the full-RPC caveat, but do not describe a proven attachment-vs-finish_trip deadlock.
 
 The previous section titled "Shipment-stop attachment versus finish-trip lock inversion" should be read as superseded by this correction. No code or hosted database was changed during this re-evaluation.
+
+### Stacked migration-version compatibility — 29 December 2026
+
+The Test migration ledger shows version 20261229055052 (parent_first_daily_plan_reservations) is already applied. The stacked PR history also carried an identical copy under version 20261229180000, later renamed to 20261229055052 on the higher branch. Both copies were compared byte-for-byte before idempotency hardening. Without a safe repeat path, applying the later version after the earlier one could try to replace legacy fragments that no longer exist and fail.
+
+Both versioned copies in the active PR branches now use stable hardened-state markers before attempting replacements. The driver/vehicle and licence checks are only inserted when their unique hardened marker is absent; this avoids treating a legacy guard substring inside the hardened guard as an unpatched function and duplicating the licence validation. The top-of-stack PR adds a disposable PostgreSQL fixture that applies the migration twice and asserts exactly two licence-expiry predicates per guard, preserved SECURITY DEFINER, and empty search_path.
+
+The first fixture attempts exposed two test issues (the SQL helper dollar-quote delimiter and the expected count of two licence-expiry predicates per guard); both were corrected. The final run is pending/under verification; do not mark this item passed until CI confirms it. The hosted Test ledger was read only; no migrations were applied.
