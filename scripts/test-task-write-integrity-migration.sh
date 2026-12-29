@@ -18,9 +18,13 @@ DROP TABLE IF EXISTS public.shipments CASCADE;
 DROP SCHEMA IF EXISTS private CASCADE;
 DROP SCHEMA IF EXISTS auth CASCADE;
 
-CREATE ROLE anon;
-CREATE ROLE authenticated;
-CREATE ROLE service_role;
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
+END;
+$roles$;
 
 CREATE SCHEMA auth;
 CREATE SCHEMA private;
@@ -44,7 +48,7 @@ CREATE TABLE public.tasks(
   created_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE FUNCTION public.set_updated_at()
+CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger LANGUAGE plpgsql AS
   $$ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$;
 CREATE TRIGGER tasks_set_updated_at
