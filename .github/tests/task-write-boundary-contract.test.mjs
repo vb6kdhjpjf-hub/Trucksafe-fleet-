@@ -164,11 +164,12 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
 });
 
 test("task writes use optimistic revisions, stable request keys and append-only audit events", () => {
-  assert.match(taskPage, /p_expected_updated_at:\s*editingTaskId\s*\?\s*editingTaskUpdatedAt\s*:\s*null/);
-  assert.match(taskPage, /p_expected_updated_at:\s*task\.updated_at/);
+  assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
+  assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
   assert.match(taskPage, /p_request_id:\s*requestId/);
-  assert.match(taskPage, /created_at,updated_at/);
-  assert.match(taskWriteIntegrityMigration, /v_task\.updated_at IS DISTINCT FROM p_expected_updated_at/);
+  assert.match(taskPage, /created_at,updated_at,revision/);
+  assert.match(taskWriteIntegrityMigration, /v_task\.revision IS DISTINCT FROM p_expected_revision/);
+  assert.match(taskWriteIntegrityMigration, /NEW\.revision := OLD\.revision \+ 1/);
   assert.match(taskWriteIntegrityMigration, /ON CONFLICT \(fleet_id, actor_id, request_id\) DO NOTHING/);
   assert.match(taskWriteIntegrityMigration, /v_existing_payload IS DISTINCT FROM v_request_payload/);
   assert.match(taskWriteIntegrityMigration, /RETURN v_existing_task_id/);
