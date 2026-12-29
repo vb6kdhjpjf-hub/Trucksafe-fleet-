@@ -13,6 +13,7 @@ const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261
 const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229055101_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
 const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229055110_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
+const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase/migrations/20261229240000_parent_first_shipment_stop_attachment.sql", import.meta.url), "utf8");
 const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrations/20261229055140_parent_first_daily_plan_task_attachment.sql", import.meta.url), "utf8");
 const taskWriteIntegrityMigration = readFileSync(new URL("../../supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql", import.meta.url), "utf8");
@@ -237,3 +238,6 @@ test("shipment vehicle reassignment refuses task-linked, route-mapped or active-
   assert.match(shipmentReassignMigration, /tr\.status IN \('planned','active'\)/);
   assert.match(shipmentReassignMigration, /t\.status IN \('pending','assigned','in_progress'\)/);
 });
+
+
+
