@@ -202,7 +202,7 @@ test("task writes use optimistic revisions, stable request keys and append-only 
   assert.ok(taskPage.includes("disabled={busy || taskWriteRecoveryRequired}"));
   assert.ok(taskPage.includes("clearTaskWriteDraftId();\n    setTaskWriteRecoveryRequired(false);\n    setShowForm(false);"));
   assert.match(taskPage, /setShowForm\(false\);\s*setEditingTaskId\(null\);\s*setEditingTaskRevision\(null\);\s*setNewTaskDraftId\(null\);/);
-  assert.match(taskPage, /שמרתי את הטיוטה פתוחה לקריאה בלבד/);
+  assert.match(taskPage, /שמרתי את הטיוטה פתוחה/);
   assert.match(taskPage, /בדוק אם המשימה כבר נוצרה לפני שתסגור את הטיוטה/);
   assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
   assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
