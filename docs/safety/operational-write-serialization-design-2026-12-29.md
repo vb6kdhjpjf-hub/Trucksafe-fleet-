@@ -184,3 +184,19 @@ PR CI run #2148 (run ID `52579055518`) passed on code head `2a16d97bd9bedb96a551
 The initial CI attempt failed because the workflow's static secret-pattern guard treated the local fixture environment variable name `DATABASE_URL` as a credential. The fixture connection variable was renamed to `PGURL`; no secret or hosted database URL was introduced. The subsequent PR CI run passed.
 
 This validates only the minimal lock-protocol fixture. It does not execute the production RPC bodies. The current Test function definitions still require coordinated parent-first refactoring and actual-RPC concurrency fixtures. No hosted Test or Production schema/data changes were made.
+
+### Supabase Test security/performance advisor read-back — 29 December 2026
+
+Read-only Supabase advisors were run against the confirmed Test project. Findings were triaged rather than blindly auto-fixed:
+
+**Security**
+- 44 public SECURITY DEFINER functions are executable by `authenticated`; the advisor flags this as WARN. The targeted catalog read found all 44 deny `anon` EXECUTE and all 44 contain an `auth.uid()` check and a `private.has_fleet_role(...)` check. This is not a blanket authorization proof: each function's role list, fleet scoping, object ownership and mutation semantics still need review. Do not revoke all authenticated EXECUTE grants; these are intended RPC entry points.
+- Six RLS-enabled tables have no policies: three private internal tables (`create_request_idempotency`, `customer_write_idempotency`, `file_scan_jobs`) and three public-schema binding/staging tables (`enterprise_import_staging`, `shipment_customer_request_bindings`, `work_order_request_bindings`). Catalog read-back confirmed `anon` and `authenticated` have no SELECT/INSERT/UPDATE table privileges on these six tables. The three public tables are therefore not exposed through direct authenticated table access in the current Test grants; their intended RPC/service-role pathways still require review.
+- Supabase Auth advisor reports leaked-password protection is not enabled. This is an account-level Auth configuration item; no setting was changed. Enabling it requires dashboard-level configuration/permissions and should be included in the final security readiness checklist.
+
+**Performance**
+- Advisor reported 50 foreign keys without covering indexes and 47 unused indexes. These are informational and workload-dependent. No index was added or removed: unused-index telemetry may reflect the Test environment's limited workload, while adding indexes without checking write cost and query plans could harm ingestion throughput.
+- Prioritize FK coverage review for high-write/high-cardinality operational tables (daily plan tasks, shipments, trips, task assignments, delivery evidence, audit rows) and verify with EXPLAIN (ANALYZE, BUFFERS) on representative queries before proposing migrations.
+
+**Boundary**
+- All advisor and catalog calls were read-only. No Test or Production table, policy, grant, function, trigger, Auth setting, migration history or business row was modified.
