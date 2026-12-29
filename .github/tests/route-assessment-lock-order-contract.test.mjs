@@ -235,3 +235,44 @@ test("daily-plan trip start audit detects its task-row UPDATE after driver, plan
   assert.match(lockAudit, /Candidate remediation sequence — design only, not yet implemented/i);
   assert.match(lockAudit, /compare it exactly with the pre-locked candidate set/i);
 });
+
+test("task assignment and daily-plan start source expose the task-driver-vehicle lock inversion", () => {
+  const assignment = section(
+    taskAssignmentMigration,
+    "CREATE OR REPLACE FUNCTION private.validate_task_assignment",
+    "REVOKE ALL ON FUNCTION private.validate_task_assignment"
+  );
+  const start = section(
+    dailyRouteMigration,
+    "create or replace function public.start_daily_work_plan_trip",
+    "revoke all on function public.start_daily_work_plan_trip"
+  );
+  assertInOrder(assignment, [
+    "FROM public.drivers",
+    "FOR UPDATE;",
+    "FROM public.vehicles",
+    "FOR UPDATE;"
+  ]);
+  assertInOrder(start, [
+    "FROM public.drivers d",
+    "FOR UPDATE;",
+    "FROM public.daily_work_plans p",
+    "FOR UPDATE;",
+    "FROM public.vehicles v",
+    "FOR UPDATE;",
+    "UPDATE public.tasks t SET status='in_progress'"
+  ]);
+  assert.match(lockAudit, /assignment is task -> driver -> vehicle/i);
+  assert.match(lockAudit, /daily-plan start is driver -> plan -> vehicle -> task UPDATE/i);
+});
+
+test("multi-task attach lock order warning matches caller-ordered task iteration", () => {
+  const attach = section(
+    dailyRouteMigration,
+    "create or replace function public.attach_daily_work_plan_tasks",
+    "revoke all on function public.attach_daily_work_plan_tasks"
+  );
+  assert.match(attach, /foreach v_task_id in array p_task_ids/i);
+  assert.match(lockAudit, /caller-provided array order/i);
+  assert.match(lockAudit, /canonicalize task IDs/i);
+});
