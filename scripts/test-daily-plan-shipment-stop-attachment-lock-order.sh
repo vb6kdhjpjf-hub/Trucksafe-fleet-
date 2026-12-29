@@ -102,8 +102,8 @@ begin
        and (v_shipment.scheduled_at at time zone 'Asia/Jerusalem')::date is distinct from v_plan.work_date then
       raise exception 'Customer shipment scheduled date must match the daily run date';
     end if;
-    if lower(regexp_replace(btrim(v_shipment_stop.address),'\\s+',' ','g'))
-       is distinct from lower(regexp_replace(btrim(v_daily_stop.address),'\\s+',' ','g')) then
+    if lower(regexp_replace(btrim(v_shipment_stop.address),'\s+',' ','g'))
+       is distinct from lower(regexp_replace(btrim(v_daily_stop.address),'\s+',' ','g')) then
       raise exception 'Customer shipment stop address must match the selected physical run stop';
     end if;
     insert into public.daily_work_stop_shipment_stops(fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id,created_by)
