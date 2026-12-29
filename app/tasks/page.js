@@ -36,6 +36,7 @@ export default function TasksPage() {
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editingTaskUpdatedAt, setEditingTaskUpdatedAt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -50,6 +51,32 @@ export default function TasksPage() {
   const trackingGenerationRef = useRef(0);
   const authGenerationRef = useRef(0);
   const authUserIdRef = useRef(null);
+  const taskWriteRequestIdsRef = useRef(new Map());
+
+  function taskWriteRequestScope(taskId, action, revision = "new") {
+    return `trucksafe.task-write.${fleet?.id || "no-fleet"}.${authUserIdRef.current || "no-user"}.${taskId || "create"}.${action}.${revision || "new"}`;
+  }
+
+  function getTaskWriteRequestId(scope) {
+    const cached = taskWriteRequestIdsRef.current.get(scope);
+    if (cached) return cached;
+    let requestId = null;
+    try { requestId = typeof window !== "undefined" ? window.sessionStorage.getItem(scope) : null; } catch {}
+    if (!requestId) {
+      if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") {
+        throw new Error("המכשיר אינו תומך ביצירת מזהה שמירה מאובטח. יש לרענן או לעדכן את הדפדפן.");
+      }
+      requestId = crypto.randomUUID();
+      try { if (typeof window !== "undefined") window.sessionStorage.setItem(scope, requestId); } catch {}
+    }
+    taskWriteRequestIdsRef.current.set(scope, requestId);
+    return requestId;
+  }
+
+  function clearTaskWriteRequestId(scope) {
+    taskWriteRequestIdsRef.current.delete(scope);
+    try { if (typeof window !== "undefined") window.sessionStorage.removeItem(scope); } catch {}
+  }
 
   function isCurrentAuthSession(generation = authGenerationRef.current, userId = authUserIdRef.current) {
     return generation === authGenerationRef.current
@@ -124,7 +151,7 @@ export default function TasksPage() {
     const current = data.fleet;
     setFleet(current);
     const [t, d, v, tr, routeTaskResult, currentDriver] = await Promise.all([
-      supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
+      supabase.from("tasks").select("id,reference_code,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id,status,created_at,updated_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("drivers").select("id,full_name,status,license_expires_at").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("vehicles").select("id,registration_number,make,vehicle_type,status,is_demo").eq("fleet_id", current.id).order("created_at", { ascending: false }),
       supabase.from("trips").select("id,task_id,daily_work_plan_id,driver_id,vehicle_id,status,origin_address,destination_address,started_at,ended_at").eq("fleet_id", current.id).order("created_at", { ascending: false }).limit(50),
@@ -207,7 +234,7 @@ export default function TasksPage() {
     setBusy(true); setMessage("");
     try {
       const [latestTask, linkedTrip] = await Promise.all([
-        supabase.from("tasks").select("id,status").eq("id", task.id).eq("fleet_id", fleet.id).maybeSingle(),
+        supabase.from("tasks").select("id,status,updated_at,title,task_type,description,pickup_address,delivery_address,scheduled_at,assigned_driver_id,assigned_vehicle_id").eq("id", task.id).eq("fleet_id", fleet.id).maybeSingle(),
         supabase.from("trips").select("id,status").eq("task_id", task.id).limit(1).maybeSingle()
       ]);
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
@@ -221,16 +248,17 @@ export default function TasksPage() {
         return;
       }
       setForm({
-        title: task.title || "",
-        task_type: task.task_type || "general_transport",
-        description: task.description || "",
-        pickup_address: task.pickup_address || "",
-        delivery_address: task.delivery_address || "",
-        scheduled_at: task.scheduled_at ? new Date(new Date(task.scheduled_at).getTime() - new Date(task.scheduled_at).getTimezoneOffset() * 60000).toISOString().slice(0,16) : "",
-        assigned_driver_id: task.assigned_driver_id || "",
-        assigned_vehicle_id: task.assigned_vehicle_id || ""
+        title: latestTask.data.title || "",
+        task_type: latestTask.data.task_type || "general_transport",
+        description: latestTask.data.description || "",
+        pickup_address: latestTask.data.pickup_address || "",
+        delivery_address: latestTask.data.delivery_address || "",
+        scheduled_at: latestTask.data.scheduled_at ? new Date(new Date(latestTask.data.scheduled_at).getTime() - new Date(latestTask.data.scheduled_at).getTimezoneOffset() * 60000).toISOString().slice(0,16) : "",
+        assigned_driver_id: latestTask.data.assigned_driver_id || "",
+        assigned_vehicle_id: latestTask.data.assigned_vehicle_id || ""
       });
       setEditingTaskId(task.id);
+      setEditingTaskUpdatedAt(latestTask.data.updated_at);
       setShowForm(true);
       setMessage("עריכת המשימה פתוחה. השינויים יישמרו רק לאחר לחיצה על שמירת שינויים.");
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -242,8 +270,15 @@ export default function TasksPage() {
   }
 
   function closeTaskForm() {
+    const requestScope = taskWriteRequestScope(
+      editingTaskId,
+      editingTaskId ? "edit" : "create",
+      editingTaskUpdatedAt || "new"
+    );
+    clearTaskWriteRequestId(requestScope);
     setShowForm(false);
     setEditingTaskId(null);
+    setEditingTaskUpdatedAt(null);
     setForm(emptyForm);
   }
 
@@ -286,6 +321,12 @@ export default function TasksPage() {
         assigned_vehicle_id: form.assigned_vehicle_id || null,
         status: form.assigned_driver_id && form.assigned_vehicle_id ? "assigned" : "pending",
       };
+      const requestScope = taskWriteRequestScope(
+        editingTaskId,
+        editingTaskId ? "edit" : "create",
+        editingTaskUpdatedAt || "new"
+      );
+      const requestId = getTaskWriteRequestId(requestScope);
       const { data: savedTaskId, error } = await supabase.rpc("save_task", {
         p_fleet_id: fleet.id,
         p_task_id: editingTaskId || null,
@@ -297,12 +338,15 @@ export default function TasksPage() {
         p_scheduled_at: payload.scheduled_at,
         p_assigned_driver_id: payload.assigned_driver_id,
         p_assigned_vehicle_id: payload.assigned_vehicle_id,
-        p_status: payload.status
+        p_status: payload.status,
+        p_expected_updated_at: editingTaskId ? editingTaskUpdatedAt : null,
+        p_request_id: requestId
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
       if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
-      setForm(emptyForm); setShowForm(false); setEditingTaskId(null);
+      clearTaskWriteRequestId(requestScope);
+      setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskUpdatedAt(null);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) {
         setMessage(editingTaskId ? "השינויים במשימה נשמרו בהצלחה." : "המשימה נשמרה בהצלחה.");
@@ -320,9 +364,12 @@ export default function TasksPage() {
     if (!isCurrentAuthSession(generation, requestingUserId)) return;
     if (!fleet || !canManageTasks) { setMessage("אין לך הרשאה לעדכון סטטוס משימה."); return; }
     if (!["pending", "assigned", "cancelled"].includes(status)) { setMessage("סטטוס זה אינו ניתן לעדכון ידני."); return; }
+    if (!task.updated_at) { setMessage("לא ניתן לאמת את גרסת המשימה. רענן את הרשימה ונסה שוב."); return; }
     setBusy(true); setMessage("");
     try {
-      const { error } = await supabase.rpc("save_task", {
+      const requestScope = taskWriteRequestScope(task.id, `status-${status}`, task.updated_at);
+      const requestId = getTaskWriteRequestId(requestScope);
+      const { data: savedTaskId, error } = await supabase.rpc("save_task", {
         p_fleet_id: fleet.id,
         p_task_id: task.id,
         p_title: task.title,
@@ -333,10 +380,14 @@ export default function TasksPage() {
         p_scheduled_at: task.scheduled_at || null,
         p_assigned_driver_id: task.assigned_driver_id || null,
         p_assigned_vehicle_id: task.assigned_vehicle_id || null,
-        p_status: status
+        p_status: status,
+        p_expected_updated_at: task.updated_at,
+        p_request_id: requestId
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) { setMessage("לא הצלחנו לעדכן סטטוס: " + error.message); return; }
+      if (!savedTaskId) { setMessage("עדכון הסטטוס לא הושלם. רענן ונסה שוב."); return; }
+      clearTaskWriteRequestId(requestScope);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) setMessage("סטטוס המשימה עודכן.");
     } catch (error) {
