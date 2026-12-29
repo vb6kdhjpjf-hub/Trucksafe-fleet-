@@ -120,7 +120,7 @@ jobs:
           sudo apt-get install -y postgresql-client
       - name: Reproduce the current daily-load versus trip-finish lock cycle
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trucksafe_test
+          PGURL: postgresql://postgres:postgres@localhost:5432/trucksafe_test
         run: bash scripts/test-daily-load-finish-lock-cycle.sh
 
   clamav-live-integration:
