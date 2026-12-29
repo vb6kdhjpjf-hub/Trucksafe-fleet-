@@ -19,7 +19,10 @@ begin$old$;
   v_new := $new$  v_assigned_driver_id uuid;
   v_candidate_vehicle_id uuid;
 begin$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Activation declaration anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Activation declaration anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  select p.driver_id into v_assigned_driver_id from public.daily_work_plans p
@@ -28,7 +31,10 @@ begin$new$;
     into v_assigned_driver_id,v_candidate_vehicle_id
   from public.daily_work_plans p
   where p.id=p_plan_id and p.fleet_id=p_fleet_id;$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Activation assignment snapshot anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Activation assignment snapshot anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  if not found then raise exception 'Assigned driver is unavailable'; end if;
@@ -42,7 +48,10 @@ begin$new$;
   if not found then raise exception 'Assigned vehicle is unavailable'; end if;
 
   select p.* into v_plan from public.daily_work_plans p$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Activation vehicle lock insertion anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Activation vehicle lock insertion anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  if not found or v_plan.status <> 'planned'
@@ -58,7 +67,10 @@ begin$new$;
     raise exception 'Daily work plan is not available for activation or its assignment changed';
   end if;
   if v_vehicle.status not in ('available','assigned')$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Activation post-plan vehicle lock anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Activation post-plan vehicle lock anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
   EXECUTE v_def;
 END;
@@ -75,7 +87,10 @@ BEGIN
 
   v_old := $old$  -- Match daily-plan activation lock order: driver -> plan -> vehicle.$old$;
   v_new := $new$  -- Match the canonical parent lock order: driver -> vehicle -> plan.$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Trip-start lock comment anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Trip-start lock comment anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  if not found or v_driver.status<>'active' then
@@ -88,7 +103,10 @@ BEGIN
   where v.id=v_candidate_vehicle_id and v.fleet_id=p_fleet_id
   for update;
   if not found then raise exception 'הרכב אינו זמין או אינו שייך לצי'; end if;$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Trip-start vehicle lock insertion anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Trip-start vehicle lock insertion anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  select v.* into v_vehicle from public.vehicles v
@@ -98,7 +116,10 @@ BEGIN
   v_new := $new$  select v.* into v_vehicle from public.vehicles v
   where v.id=v_plan.vehicle_id and v.fleet_id=p_fleet_id;
   if not found or v_vehicle.status not in ('available','assigned') then$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Trip-start post-plan vehicle lock anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Trip-start post-plan vehicle lock anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
   EXECUTE v_def;
 END;
@@ -120,7 +141,10 @@ begin$old$;
   v_new := $new$  v_assigned_driver_id uuid;
   v_candidate_vehicle_id uuid;
 begin$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Load declaration anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Load declaration anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  select p.driver_id into v_assigned_driver_id
@@ -130,7 +154,10 @@ begin$new$;
     into v_assigned_driver_id,v_candidate_vehicle_id
   from public.daily_work_plans as p
   where p.id=p_plan_id and p.fleet_id=p_fleet_id;$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Load assignment snapshot anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Load assignment snapshot anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  if not v_is_manager then
@@ -154,7 +181,10 @@ begin$new$;
   if not found then raise exception 'Daily work plan vehicle not found in this fleet'; end if;
 
   select * into v_plan$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Load parent-lock insertion anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Load parent-lock insertion anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  if not found or v_plan.driver_id is distinct from v_assigned_driver_id then
@@ -166,7 +196,10 @@ begin$new$;
     raise exception 'Daily work plan assignment changed; retry the operation';
   end if;
   if not v_is_manager and not private.is_active_assigned_fleet_driver(p_fleet_id,v_plan.driver_id) then$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Load assignment revalidation anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Load assignment revalidation anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
 
   v_old := $old$  select * into v_vehicle from public.vehicles as v
@@ -174,7 +207,10 @@ begin$new$;
   for update;$old$;
   v_new := $new$  select * into v_vehicle from public.vehicles as v
   where v.id=v_plan.vehicle_id and v.fleet_id=p_fleet_id;$new$;
-  IF position(v_old IN v_def)=0 THEN RAISE EXCEPTION 'Load post-plan vehicle lock anchor missing'; END IF;
+  IF position(v_old IN v_def)=0
+     OR length(v_def) - length(replace(v_def,v_old,'')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Load post-plan vehicle lock anchor missing';
+  END IF;
   v_def := replace(v_def,v_old,v_new);
   EXECUTE v_def;
 END;
