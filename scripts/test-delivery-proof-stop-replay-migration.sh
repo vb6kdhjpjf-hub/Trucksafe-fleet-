@@ -113,6 +113,6 @@ END;
 $test$;
 
 SELECT (count(*)=1) FROM public.delivery_proofs;
+SQL
 psql -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*)=1 FROM public.delivery_proofs" | grep -qx t
 echo "Delivery-proof same-stop replay and cross-stop rejection fixture passed."
-SQL
