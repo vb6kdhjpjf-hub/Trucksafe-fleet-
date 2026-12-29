@@ -200,3 +200,25 @@ Read-only Supabase advisors were run against the confirmed Test project. Finding
 
 **Boundary**
 - All advisor and catalog calls were read-only. No Test or Production table, policy, grant, function, trigger, Auth setting, migration history or business row was modified.
+
+### Exact daily-operation lock sequence correction — 29 December 2026
+
+A second focused read of the complete current Test function bodies refined the earlier shorthand:
+- Manager path in record_daily_load_operation currently snapshots only driver_id, skips the driver lock, locks the plan, then locks the vehicle, then the physical stop: plan -> vehicle -> stop.
+- Driver path in the same RPC locks driver -> plan -> vehicle -> physical stop.
+- activate_daily_work_plan snapshots driver_id, locks driver -> plan -> vehicle. Its plan UPDATE fires the vehicle-locking BEFORE trigger while the plan row is already held; because activation has not pre-locked the vehicle, this is still plan -> vehicle from the trigger's perspective.
+- start_daily_work_plan_trip snapshots driver_id and vehicle_id, then locks driver -> plan -> vehicle. It needs vehicle before plan.
+- skip_daily_work_stop snapshots driver_id; manager path locks plan -> physical stop, while driver path locks driver -> plan -> physical stop. It currently does not lock the vehicle, so the driver/vehicle/plan/stop prefix is not shared with finish_trip.
+
+The candidate parent-first contract is therefore more precise:
+1. Read an unlocked candidate snapshot containing both driver_id and vehicle_id from the plan.
+2. Lock driver FOR UPDATE.
+3. Lock vehicle FOR UPDATE.
+4. Lock daily plan FOR UPDATE.
+5. Revalidate both driver_id and vehicle_id against the snapshot, along with fleet, plan status and role/assignment checks.
+6. Lock physical stops in deterministic (sequence_no, id) order.
+7. Perform writes; any plan UPDATE trigger that locks vehicle now finds the parent vehicle already held by this transaction.
+
+Manager and driver branches must both use the same parent prefix. The plan must never be locked before vehicle, including through BEFORE triggers. For skip, the additional vehicle lock is intentional coordination with finish-trip and plan lifecycle writers, not because skip mutates vehicle data.
+
+This is still a proposed protocol, not an applied fix. It must be reconciled with plan creation/reassignment, vehicle reassignment, task/shipment/trip triggers, and all other callers before writing a migration. Existing load measurement, event idempotency, expected-revision CAS, stop state, weight and axle validations must remain unchanged.
