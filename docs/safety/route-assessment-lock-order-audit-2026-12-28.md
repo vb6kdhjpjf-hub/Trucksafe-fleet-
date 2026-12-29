@@ -373,3 +373,16 @@ Required behavior to implement and test:
 4. Concurrent standalone start vs daily-plan start must produce exactly one valid outcome, no deadlock, no duplicate trip, and no bypass of weighing evidence.
 
 No function, trigger, grant, policy, or business row was changed. This is an additional blocker before route-clearance enforcement can be considered complete.
+
+## Task-write boundary: live Test privilege and trigger read-back — 29 December 2026
+
+A fresh read-only catalog check of the Test project `yxxrgblpqzhnnyojbwcr` confirms the task-write cutover is not present:
+
+- `authenticated` has table-level SELECT, INSERT, UPDATE and DELETE privileges on `public.tasks`. RLS currently provides manager/dispatcher INSERT and UPDATE policies, with status and assignment-pair conditions; the SELECT policy includes managers, safety managers and active assigned drivers.
+- No DELETE policy was returned by `pg_policies`. The DELETE table grant therefore does not by itself establish that authenticated users can delete rows under RLS; retain the distinction between SQL privilege and effective row policy.
+- The live task triggers are `guard_driver_task_update`, `reject_demo_vehicle_task_assignment`, `set_updated_at`, and `zz_tasks_reject_open_shipment_vehicle`. The last trigger locks the assigned vehicle from a BEFORE INSERT/UPDATE trigger, after PostgreSQL has already acquired the task row lock.
+- The repository migration `20261118194500_guard_task_assignment_eligibility.sql` is not represented in the live Test trigger catalog: `validate_task_assignment_before_write` is absent. Its assignment-pair CHECK constraints are also absent from the live Test constraint catalog. Do not treat the repository migration as installed Test behavior.
+- The current task UI still writes directly through PostgREST: task INSERT, task UPDATE/reassignment, and manual status UPDATE. Its prior reads are not atomic with the writes. The reviewed task, daily-work, shipment and driver pages show no other direct task INSERT/UPDATE path in those four screens; this is not a complete inventory of every API, Edge Function, SQL, or service-role caller.
+- No task-specific audit-event table exists in the live `public`/ `private` table inventory. A controlled mutation RPC design must define append-only audit coverage rather than silently losing change history.
+
+This evidence reinforces that direct task writes cannot simply be revoked as an isolated fix: first implement and verify authenticated create/edit/reassign/status RPCs, migrate every supported caller, preserve existing RLS read scope and role rules, add database-side assignment-pair and driver/vehicle eligibility enforcement, define task audit events, and test the complete lock hierarchy. Only then may direct authenticated INSERT/UPDATE be revoked. No Test schema, data, grants, policies, triggers, or functions were changed by this inspection.
