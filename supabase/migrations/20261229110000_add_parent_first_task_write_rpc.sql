@@ -320,6 +320,5 @@ REVOKE ALL ON FUNCTION public.save_task(uuid,uuid,text,text,text,text,text,times
 GRANT EXECUTE ON FUNCTION public.save_task(uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text)
   TO authenticated;
 
--- The browser must use save_task; keep reads available and remove direct writes.
-REVOKE INSERT, UPDATE, DELETE ON TABLE public.tasks FROM anon, authenticated;
-GRANT SELECT ON TABLE public.tasks TO authenticated;
+-- Direct table-write privileges are revoked only in the final cutover migration,
+-- after every task/driver/trip/shipment caller uses the parent-first protocol.
