@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${DATABASE_URL:?DATABASE_URL is required}"
+: "${PGURL:?PGURL is required}"
 
 schema="trucksafe_lock_cycle"
 tmp="$(mktemp -d)"
@@ -13,11 +13,11 @@ release="$tmp/release"
 
 cleanup() {
   rm -rf "$tmp"
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS trucksafe_lock_cycle CASCADE' >/dev/null 2>&1 || true
+  psql "$PGURL" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS trucksafe_lock_cycle CASCADE' >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+psql "$PGURL" -v ON_ERROR_STOP=1 <<'SQL'
 DROP SCHEMA IF EXISTS trucksafe_lock_cycle CASCADE;
 CREATE SCHEMA trucksafe_lock_cycle;
 CREATE TABLE trucksafe_lock_cycle.daily_work_plans (id integer PRIMARY KEY);
@@ -32,7 +32,7 @@ SQL
 # readiness, and waits outside PostgreSQL while retaining the transaction lock.
 # The shell releases both only after both first locks are confirmed.
 set +e
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 >"$load_log" 2>&1 <<SQL &
+psql "$PGURL" -v ON_ERROR_STOP=1 >"$load_log" 2>&1 <<SQL &
 SET deadlock_timeout = '250ms';
 SET lock_timeout = '5s';
 BEGIN;
@@ -44,7 +44,7 @@ COMMIT;
 SQL
 load_pid=$!
 
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 >"$finish_log" 2>&1 <<SQL &
+psql "$PGURL" -v ON_ERROR_STOP=1 >"$finish_log" 2>&1 <<SQL &
 SET deadlock_timeout = '250ms';
 SET lock_timeout = '5s';
 BEGIN;
@@ -86,7 +86,7 @@ echo "PASS: inverted plan -> vehicle and vehicle -> plan order reproducibly dead
 # Corrected protocol: both writers acquire driver -> vehicle -> plan.
 # The shared driver lock serializes them before either can take later resources.
 set +e
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 >"$load_log" 2>&1 <<'SQL' &
+psql "$PGURL" -v ON_ERROR_STOP=1 >"$load_log" 2>&1 <<'SQL' &
 SET deadlock_timeout = '250ms';
 SET lock_timeout = '5s';
 BEGIN;
@@ -97,7 +97,7 @@ COMMIT;
 SQL
 load_pid=$!
 
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 >"$finish_log" 2>&1 <<'SQL' &
+psql "$PGURL" -v ON_ERROR_STOP=1 >"$finish_log" 2>&1 <<'SQL' &
 SET deadlock_timeout = '250ms';
 SET lock_timeout = '5s';
 BEGIN;
