@@ -82,7 +82,11 @@ export async function POST(request) {
 
     const sourceLabel = safeSourceLabel(body.fileName);
     if (!sourceLabel.toLowerCase().endsWith(".csv")) return jsonError("csv_file_name_required");
+    const sourceIndexes = mappingEntries.map(([, source]) => source);
+    if (new Set(sourceIndexes).size !== sourceIndexes.length) return jsonError("duplicate_source_column_mapping");
     const canonicalMapping = Object.fromEntries(mappingEntries.sort(([a], [b]) => a.localeCompare(b)));
+    const requiredField = datasetKey === "drivers" ? "full_name" : "registration_number";
+    if (!Object.hasOwn(canonicalMapping, requiredField)) return jsonError("required_mapping_missing");
     const mappingFingerprint = sha256(JSON.stringify(canonicalMapping));
     const schemaFingerprint = sha256(JSON.stringify({
       schema: "trucksafe-enterprise-import-inline-csv",
