@@ -26,7 +26,7 @@ DECLARE
      AND p.id = rpt.plan_id
     WHERE rpt.fleet_id = p_fleet_id
       AND rpt.task_id = p_task_id
-      AND p.status IN ('planned', 'active')
+      AND p.status <> 'cancelled'
   ) THEN
     RAISE EXCEPTION 'המשימה משויכת לקו חלוקה. יש להתחיל את הנסיעה דרך קו החלוקה';
   END IF;$new$;
