@@ -13,8 +13,7 @@ test("task editing is available only to fleet managers before a trip starts", ()
   assert.match(page, /לא ניתן לערוך משימה שכבר נפתחה לה נסיעה/);
 });
 
-test("editing keeps a friendly trip preflight and delegates atomic revalidation to save_task", () => {
-  assert.match(page, /\.from\("trips"\)\.select\("id"\)\.eq\("task_id", editingTaskId\)/);
+test("editing delegates atomic trip and reservation revalidation to save_task", () => {
   assert.match(page, /rpc\("save_task"/);
   assert.match(page, /p_task_id:\s*editingTaskId\s*\|\|\s*null/);
   assert.doesNotMatch(page, /\.from\("tasks"\)\s*\.update\(/);
