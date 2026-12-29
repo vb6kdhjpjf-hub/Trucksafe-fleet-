@@ -191,14 +191,14 @@ This recovery closes the source-provenance gap, but not the behavioral or concur
 
 ### Refined task/plan lock graph — 29 December 2026
 
-A further source-to-catalog pass refined the deadlock mechanism. The assignment-side path is not merely a conceptual task-to-driver dependency:
+A further source-to-catalog pass refined the deadlock mechanism. The assignment-side path is verified from the defining migration:
 
 - An UPDATE of a task acquires the task row lock before its BEFORE trigger executes.
-- The live Test trigger `zz_tasks_reject_open_shipment_vehicle` then locks the assigned vehicle row with `FOR UPDATE`.
-- Updating `assigned_driver_id` also invokes the task-to-driver foreign-key check, which can wait on a conflicting lock held by the daily-plan start transaction.
-- `start_daily_work_plan_trip` currently locks driver -> plan -> vehicle, then updates all attached task rows to `in_progress`. The task UPDATE trigger then attempts the vehicle lock again within the transaction.
+- `private.validate_task_assignment()` then locks the assigned driver row `FOR UPDATE`, followed by the assigned vehicle row `FOR UPDATE`.
+- The additional live Test trigger `zz_tasks_reject_open_shipment_vehicle` also locks the assigned vehicle row, but the primary demonstrated cycle is the task-row/driver-row inversion.
+- `start_daily_work_plan_trip` currently locks driver -> plan -> vehicle, then updates all attached task rows to `in_progress`. Its status-only UPDATE invokes the `zz_tasks_reject_open_shipment_vehicle` trigger, but not the assignment trigger whose UPDATE OF columns are fleet/driver/vehicle.
 
-Therefore, an assignment UPDATE can hold a task row while waiting for a driver/vehicle lock, while daily-plan start holds the driver and vehicle and waits for that task row. The explicit vehicle lock in the task trigger makes the task -> vehicle versus vehicle -> task cycle independently material, even where a particular FK lock mode does not conflict.
+Therefore, an assignment UPDATE can hold a task row while waiting for the driver lock, while daily-plan start holds the driver lock and waits for that task row. The vehicle lock is a subsequent part of the assignment trigger's order and remains relevant to the wider graph, but it is not necessary to establish this primary two-row deadlock cycle.
 
 The multi-task route migration also defines `attach_daily_work_plan_tasks`, which locks the plan first and then task rows one at a time in caller-provided array order. It does not sort the input UUIDs before locking. This creates two additional design constraints:
 - Any start-path task locking must be compatible with plan -> task ordering, otherwise attach-vs-start can deadlock.
