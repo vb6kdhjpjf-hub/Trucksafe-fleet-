@@ -23,17 +23,18 @@ function collectAppSourceFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = join(directory, entry.name);
     if (entry.isDirectory()) return collectAppSourceFiles(fullPath);
-    return /\\.(?:js|jsx|ts|tsx)$/.test(entry.name) ? [fullPath] : [];
+    return /\.(?:js|jsx|ts|tsx)$/.test(entry.name) ? [fullPath] : [];
   });
 }
 
 test("no application screen writes directly to the tasks table", () => {
   const appRoot = new URL("../../app/", import.meta.url).pathname;
   const files = collectAppSourceFiles(appRoot);
-  const directWrite = /from\\(\\s*["']tasks["']\\s*\\)\\s*\\.\\s*(?:insert|update|upsert|delete)\\s*\\(/s;
+  const directWrite = /from\(\s*["']tasks["']\s*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/s;
   const violations = files.filter((file) => directWrite.test(readFileSync(file, "utf8")));
   assert.deepEqual(violations, [], "All task writes must use the controlled save_task RPC.");
 });
+
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
