@@ -22,6 +22,11 @@ test -f "$migration"
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
 DROP SCHEMA IF EXISTS public CASCADE;
 CREATE SCHEMA public;
+CREATE SCHEMA IF NOT EXISTS private;
+CREATE TABLE public.drivers(id uuid PRIMARY KEY,fleet_id uuid,user_id uuid,status text,license_expires_at date);
+CREATE TABLE public.vehicles(id uuid PRIMARY KEY,fleet_id uuid,status text,is_demo boolean);
+CREATE FUNCTION private.is_fleet_member(uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT true $;
+CREATE FUNCTION private.has_fleet_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT true $;
 
 CREATE FUNCTION public.create_daily_work_plan(
   p_fleet_id uuid,p_work_date date,p_driver_id uuid,p_vehicle_id uuid,
