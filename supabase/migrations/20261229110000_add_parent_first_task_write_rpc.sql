@@ -195,7 +195,7 @@ BEGIN
       FROM public.vehicles v
       WHERE v.fleet_id = p_fleet_id
         AND v.id = p_assigned_vehicle_id;
-      IF NOT FOUND OR v_vehicle.is_demo
+      IF NOT FOUND OR v_vehicle.is_demo IS DISTINCT FROM false
          OR v_vehicle.status NOT IN ('available','assigned') THEN
         RAISE EXCEPTION 'Assigned vehicle is not eligible in this fleet';
       END IF;
@@ -248,6 +248,17 @@ BEGIN
     v_task.assigned_driver_id IS DISTINCT FROM p_assigned_driver_id
     OR v_task.assigned_vehicle_id IS DISTINCT FROM p_assigned_vehicle_id;
 
+  IF (v_assignment_changed OR v_task.status IS DISTINCT FROM p_status)
+     AND EXISTS (
+       SELECT 1
+       FROM public.shipments s
+       WHERE s.fleet_id = p_fleet_id
+         AND s.task_id = p_task_id
+         AND s.status IN ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+     ) THEN
+    RAISE EXCEPTION 'Task assignment or status cannot change while linked shipments remain open';
+  END IF;
+
   IF p_status = 'assigned' AND p_assigned_driver_id IS NULL THEN
     RAISE EXCEPTION 'An assigned task requires both a driver and a vehicle';
   END IF;
@@ -270,7 +281,7 @@ BEGIN
       FROM public.vehicles v
       WHERE v.fleet_id = p_fleet_id
         AND v.id = p_assigned_vehicle_id;
-      IF NOT FOUND OR v_vehicle.is_demo
+      IF NOT FOUND OR v_vehicle.is_demo IS DISTINCT FROM false
          OR v_vehicle.status NOT IN ('available','assigned') THEN
         RAISE EXCEPTION 'Assigned vehicle is not eligible in this fleet';
       END IF;
