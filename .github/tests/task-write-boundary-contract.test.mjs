@@ -6,6 +6,12 @@ const migration = readFileSync(new URL("../../supabase/migrations/20261229110000
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
 const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
 const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229210000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
+const tripFinishMigration = readFileSync(new URL("../../supabase/migrations/20261229130000_parent_first_trip_finish.sql", import.meta.url), "utf8");
+const taskShipmentMigration = readFileSync(new URL("../../supabase/migrations/20261229140000_parent_first_task_shipment_creation.sql", import.meta.url), "utf8");
+const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20261229150000_parent_first_shipment_stop_result.sql", import.meta.url), "utf8");
+const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261229180000_parent_first_daily_plan_reservations.sql", import.meta.url), "utf8");
+const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229190000_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
+const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -68,4 +74,84 @@ test("task table privilege revocation remains deferred until every writer is par
   assert.doesNotMatch(migration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks/);
   assert.match(taskWriteCutoverMigration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks FROM PUBLIC, anon, authenticated/);
   assert.match(taskWriteCutoverMigration, /GRANT SELECT ON TABLE public\.tasks TO authenticated/);
+});
+
+
+test("trip finish acquires driver and vehicle parents before plan/task and shipment children", () => {
+  const lockBlock = tripFinishMigration.slice(
+    tripFinishMigration.indexOf("v_new_block text"),
+    tripFinishMigration.indexOf("BEGIN", tripFinishMigration.indexOf("v_new_block text"))
+  );
+  const driver = lockBlock.indexOf("from public.drivers");
+  const vehicle = lockBlock.indexOf("from public.vehicles");
+  const plan = lockBlock.indexOf("from public.daily_work_plans");
+  const task = lockBlock.indexOf("from public.tasks");
+  assert.ok(driver >= 0 && vehicle > driver && plan > vehicle && task > plan);
+});
+
+test("shipment creation locks driver then vehicle and task-linked creation locks task last", () => {
+  const driverBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_driver text"),
+    taskShipmentMigration.indexOf("END;", taskShipmentMigration.indexOf("v_new_driver text")) + 4
+  );
+  const vehicleBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_vehicle text"),
+    taskShipmentMigration.indexOf("END;", taskShipmentMigration.indexOf("v_new_vehicle text")) + 4
+  );
+  assert.match(driverBlock, /FOR UPDATE/);
+  assert.match(driverBlock, /license_expires_at/);
+  assert.match(vehicleBlock, /FOR UPDATE/);
+  assert.match(vehicleBlock, /is_demo is distinct from false/i);
+
+  const taskBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_retry text"),
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_retry text"))
+  );
+  assert.ok(taskBlock.indexOf("base customer/idempotency call has locked the shipment row") < taskBlock.indexOf("for update"));
+  assert.match(taskBlock, /p\.status<>'cancelled'/);
+  assert.match(taskBlock, /lost-response retries/);
+});
+
+test("shipment stop-result locks driver and vehicle before the shipment row", () => {
+  const lockBlock = shipmentStopMigration.slice(
+    shipmentStopMigration.indexOf("v_new_lock text"),
+    shipmentStopMigration.indexOf("BEGIN", shipmentStopMigration.indexOf("v_new_lock text"))
+  );
+  const driver = lockBlock.indexOf("public.drivers");
+  const vehicle = lockBlock.indexOf("public.vehicles");
+  const shipment = lockBlock.indexOf("select s.* into v_shipment");
+  assert.ok(driver >= 0 && vehicle > driver && shipment > vehicle);
+  assert.match(lockBlock, /for update;/i);
+  assert.match(lockBlock, /assignment changed concurrently/);
+});
+
+test("daily-plan creation and activation lock the driver before vehicle/plan and recheck licence", () => {
+  const createDriver = dailyPlanMigration.slice(
+    dailyPlanMigration.indexOf("v_new_driver text"),
+    dailyPlanMigration.indexOf("END;", dailyPlanMigration.indexOf("v_new_driver text")) + 4
+  );
+  const createVehicle = dailyPlanMigration.slice(
+    dailyPlanMigration.indexOf("v_new_vehicle text"),
+    dailyPlanMigration.indexOf("END;", dailyPlanMigration.indexOf("v_new_vehicle text")) + 4
+  );
+  assert.match(createDriver, /for update/i);
+  assert.match(createDriver, /license_expires_at/);
+  assert.match(createVehicle, /for update/i);
+  assert.match(createVehicle, /is_demo is distinct from false/i);
+  assert.match(dailyPlanMigration, /for update;\$new\$;/);
+  assert.match(dailyPlanMigration, /license_expires_at/);
+  assert.match(dailyPlanMigration, /record_daily_load_operation/);
+  assert.match(dailyPlanMigration, /skip_daily_work_stop/);
+});
+
+test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
+  assert.match(driverOffDutyMigration, /NEW\.status = 'off_duty'/);
+  assert.match(driverLicenceMigration, /NEW\.license_expires_at IS NULL/);
+  for (const source of [driverOffDutyMigration, driverLicenceMigration]) {
+    assert.match(source, /public\.trips/);
+    assert.match(source, /public\.tasks/);
+    assert.match(source, /public\.daily_work_plans/);
+    assert.match(source, /public\.shipments/);
+    assert.doesNotMatch(source, /FOR UPDATE|FOR SHARE/i);
+  }
 });
