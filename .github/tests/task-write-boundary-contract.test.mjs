@@ -14,6 +14,7 @@ const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/2
 const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
 const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase/migrations/20261229240000_parent_first_shipment_stop_attachment.sql", import.meta.url), "utf8");
+const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229220000_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -166,6 +167,31 @@ test("driver deactivation preflight includes pending tasks that still hold a dri
   assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
   assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
 });
+
+
+test("shipment vehicle reassignment locks driver and sorted old/new vehicles before shipment", () => {
+  const lockBlock = shipmentReassignMigration.slice(
+    shipmentReassignMigration.indexOf("v_new_lock text"),
+    shipmentReassignMigration.indexOf("$new$;", shipmentReassignMigration.indexOf("v_new_lock text"))
+  );
+  const driver = lockBlock.indexOf("FOR UPDATE");
+  const vehicleLoop = lockBlock.indexOf("ORDER BY resource_id");
+  const lockEnd = shipmentReassignMigration.indexOf("$new$;", shipmentReassignMigration.indexOf("v_new_lock text"));
+  const shipment = shipmentReassignMigration.indexOf("v_new_shipment_lock text");
+  assert.ok(driver >= 0 && vehicleLoop > driver && shipment > lockEnd);
+  assert.match(lockBlock, /FROM public\.vehicles/);
+  assert.match(lockBlock, /assert_shipment_vehicle_eligible/);
+  assert.match(lockBlock, /license_expires_at/);
+});
+
+test("shipment vehicle reassignment refuses task-linked, route-mapped or active-trip shipments", () => {
+  assert.match(shipmentReassignMigration, /Task-linked shipments must be reassigned together with their task/);
+  assert.match(shipmentReassignMigration, /daily_work_stop_shipment_stops/);
+  assert.match(shipmentReassignMigration, /p\.status IN \('planned','active'\)/);
+  assert.match(shipmentReassignMigration, /tr\.status IN \('planned','active'\)/);
+  assert.match(shipmentReassignMigration, /t\.status IN \('pending','assigned','in_progress'\)/);
+});
+
 
 test("daily-plan shipment-stop attachment locks shipment before shipment stop and revalidates its parent snapshot", () => {
   assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_driver_id uuid"));
