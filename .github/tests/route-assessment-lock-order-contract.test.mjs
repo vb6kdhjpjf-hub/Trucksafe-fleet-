@@ -322,3 +322,22 @@ test("audit captures the three-transaction daily-start, task-assignment and task
   assert.match(lockAudit, /T3 holds the plan and waits for a task row held by T2/i);
   assert.match(lockAudit, /T2 holds that task row and waits for the driver held by T1/i);
 });
+
+test("ordinary task trip start preserves task -> driver -> vehicle lock order", () => {
+  const start = section(
+    tripLifecycleMigration,
+    "CREATE OR REPLACE FUNCTION public.start_trip_with_inspection",
+    "CREATE OR REPLACE FUNCTION public.finish_trip"
+  );
+  assertInOrder(start, [
+    "FROM public.tasks",
+    "FOR UPDATE;",
+    "FROM public.drivers",
+    "FOR UPDATE;",
+    "FROM public.vehicles",
+    "FOR UPDATE;"
+  ]);
+  assert.match(start, /UPDATE public\.vehicles SET status = 'on_trip'/i);
+  assert.match(start, /INSERT INTO public\.trips/i);
+  assert.match(start, /UPDATE public\.tasks SET status = 'in_progress'/i);
+});
