@@ -197,14 +197,14 @@ test("task writes use optimistic revisions, stable request keys and append-only 
     taskPage.indexOf('if (error.message?.includes("already been used with different data"))'),
     taskPage.indexOf('if (error.message?.includes("already been used with different data"))') + 1500
   );
-  assert.match(taskPage, /const \\[taskWriteRecoveryRequired, setTaskWriteRecoveryRequired\\] = useState\\(false\\)/);
-  assert.match(conflictHandler, /setTaskWriteRecoveryRequired\\(true\\)/);
-  assert.doesNotMatch(conflictHandler, /clearTaskWriteRequestId|setForm\\(emptyForm\\)|setShowForm\\(false\\)/);
-  assert.match(taskPage, /disabled=\\{busy \\|\\| taskWriteRecoveryRequired\\}/);
-  assert.match(taskPage, /clearTaskWriteDraftId\\(\\);\\s*setTaskWriteRecoveryRequired\\(false\\);\\s*setShowForm\\(false\\)/);
+  assert.ok(taskPage.includes("const [taskWriteRecoveryRequired, setTaskWriteRecoveryRequired] = useState(false);"));
+  assert.ok(conflictHandler.includes("setTaskWriteRecoveryRequired(true);"));
+  assert.doesNotMatch(conflictHandler, /clearTaskWriteRequestId|setForm\(emptyForm\)|setShowForm\(false\)/);
+  assert.ok(taskPage.includes("disabled={busy || taskWriteRecoveryRequired}"));
+  assert.ok(taskPage.includes("clearTaskWriteDraftId();\n    setTaskWriteRecoveryRequired(false);\n    setShowForm(false);"));
   assert.match(taskPage, /setShowForm\(false\);\s*setEditingTaskId\(null\);\s*setEditingTaskRevision\(null\);\s*setNewTaskDraftId\(null\);/);
-  assert.match(taskPage, /בקשת עריכה קודמת כבר הושלמה/);
-  assert.match(taskPage, /בקשת יצירה קודמת כבר הושלמה/);
+  assert.match(taskPage, /שמרתי את הטיוטה פתוחה לקריאה בלבד/);
+  assert.match(taskPage, /בדוק אם המשימה כבר נוצרה לפני שתסגור את הטיוטה/);
   assert.match(taskPage, /p_expected_revision:\s*editingTaskId\s*\?\s*editingTaskRevision\s*:\s*null/);
   assert.match(taskPage, /p_expected_revision:\s*task\.revision/);
   assert.match(taskPage, /p_request_id:\s*requestId/);
