@@ -71,6 +71,8 @@ export default function ImportsPage() {
   const [role, setRole] = useState("");
   const [entityType, setEntityType] = useState("drivers");
   const [filename, setFilename] = useState("");
+  const [sourceText, setSourceText] = useState("");
+  const [stageResult, setStageResult] = useState(null);
   const [parsed, setParsed] = useState(null);
   const [mapping, setMapping] = useState({});
   const [validation, setValidation] = useState(null);
@@ -90,7 +92,7 @@ export default function ImportsPage() {
     }
     const clearPrivateState = () => {
       authGenerationRef.current += 1;
-      setFleet(null); setRole(""); setFilename(""); setParsed(null); setMapping({});
+      setFleet(null); setRole(""); setFilename(""); setSourceText(""); setStageResult(null); setParsed(null); setMapping({});
       setValidation(null); setExistingIdentityValues([]); setIdentityPreflight({ status: "idle", message: "" });
       setMessage(""); setBusy(false);
     };
@@ -135,6 +137,8 @@ export default function ImportsPage() {
 
   function clearPreview() {
     setFilename("");
+    setSourceText("");
+    setStageResult(null);
     setParsed(null);
     setMapping({});
     setValidation(null);
@@ -173,6 +177,7 @@ export default function ImportsPage() {
       }
       const initial = Object.fromEntries(Object.entries(suggested.fields).map(([field, source]) => [field, source.sourceIndex]));
       setFilename(file.name);
+      setSourceText(text);
       setParsed(result);
       setMapping(initial);
       setMessage("");
@@ -266,6 +271,110 @@ export default function ImportsPage() {
     return [...counts.entries()].filter(([, count]) => count > 1).map(([source]) => parsed?.headers?.[source] ?? String(source));
   }, [mapping, parsed]);
 
+  async function stageImport() {
+    if (role !== "owner") {
+      setMessage("רק בעל הצי יכול לשמור טיוטת ייבוא בשרת.");
+      return;
+    }
+    if (!sourceText || !displayPreview || !fleet?.id ||
+        !["ready", "skipped"].includes(identityPreflight.status) ||
+        missingRequired.length || duplicateSourceMappings.length) {
+      setMessage("יש להשלים את התאמת העמודות ובדיקת המזהים לפני שמירת הטיוטה.");
+      return;
+    }
+    if (displayPreview.rows.length < 1 || displayPreview.rows.length > 5000) {
+      setMessage("שמירת טיוטה נתמכת כרגע בקובצי CSV עם עד 5,000 שורות.");
+      return;
+    }
+
+    const authGeneration = authGenerationRef.current;
+    setBusy(true);
+    setMessage("");
+    setStageResult(null);
+    let createdJob = null;
+
+    const postStage = async (payload, accessToken) => {
+      const response = await fetch("/api/enterprise-import", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        const error = new Error(result.error || "import_request_failed");
+        error.payload = result;
+        throw error;
+      }
+      return result;
+    };
+
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (authGeneration !== authGenerationRef.current) return;
+      if (sessionError || !session?.access_token) throw new Error("AUTH_REQUIRED");
+
+      const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourceText));
+      if (authGeneration !== authGenerationRef.current) return;
+      const sourceChecksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+
+      createdJob = await postStage({
+        action: "create",
+        fleetId: fleet.id,
+        datasetKey: entityType,
+        fileName: filename,
+        sourceChecksum,
+        expectedRows: displayPreview.rows.length,
+        mapping
+      }, session.access_token);
+      if (authGeneration !== authGenerationRef.current) return;
+
+      const stagingRows = displayPreview.rows.map(row => ({
+        source_record_id: String(row.rowNumber),
+        normalized_record: row.errors.length
+          ? { ...row.data, _source_row_error: row.errors.map(error => error.code).join(",") }
+          : row.data
+      }));
+
+      let revision = Number(createdJob.revision);
+      for (let offset = 0; offset < stagingRows.length; offset += 250) {
+        const chunk = stagingRows.slice(offset, offset + 250);
+        const staged = await postStage({
+          action: "stage",
+          fleetId: fleet.id,
+          jobId: createdJob.jobId,
+          datasetId: createdJob.datasetId,
+          expectedRevision: revision,
+          chunkId: window.crypto.randomUUID(),
+          rows: chunk
+        }, session.access_token);
+        if (authGeneration !== authGenerationRef.current) return;
+        revision = Number(staged.revision);
+      }
+
+      const finalized = await postStage({
+        action: "finalize",
+        fleetId: fleet.id,
+        jobId: createdJob.jobId,
+        datasetId: createdJob.datasetId,
+        expectedRevision: revision
+      }, session.access_token);
+      if (authGeneration !== authGenerationRef.current) return;
+
+      setStageResult({ ...finalized, total: stagingRows.length });
+      setMessage("טיוטת הייבוא נשמרה באזור מאובטח. לא בוצע שינוי בנתוני הנהגים או הרכבים בצי.");
+    } catch (error) {
+      if (authGeneration !== authGenerationRef.current) return;
+      const partialJobId = error?.payload?.jobId || createdJob?.jobId;
+      if (partialJobId) setStageResult({ jobId: partialJobId, partial: true });
+      setMessage("שמירת טיוטת הייבוא לא הושלמה. אם נוצרה טיוטה חלקית, היא לא משנה נתוני צי; יש לשמור את מזהה הייבוא לצורך המשך טיפול.");
+    } finally {
+      if (authGeneration === authGenerationRef.current) setBusy(false);
+    }
+  }
+
   function exportRejected() {
     if (!displayPreview || !["ready", "skipped"].includes(identityPreflight.status)) return;
     const rows = [["שורת מקור", "סוג נתונים", "שדות", "שגיאות", "אזהרות"]];
@@ -313,7 +422,7 @@ export default function ImportsPage() {
           </label>
         </div>
         {!canManage && <p className="status-late">ייבוא נתונים זמין לבעל הצי ולמנהל הצי בלבד.</p>}
-        <p style={{ color: "#718096", fontSize: 13 }}>הקובץ נקרא בזיכרון הדפדפן בלבד. בשלב זה הוא אינו מועלה לשרת, אינו נשמר ואינו משנה נתונים בצי.</p>
+        <p style={{ color: "#718096", fontSize: 13 }}>הקובץ נקרא בדפדפן. בעת שמירת טיוטה נשלחות לשרת רק שורות מנורמלות במנות קטנות; קובץ המקור עצמו אינו נשמר. בשלב זה לא נוצרים או מתעדכנים נהגים ורכבים.</p>
       </section>
 
       {parsed && <>
@@ -334,7 +443,7 @@ export default function ImportsPage() {
         </section>
 
         <section className="fleet-panel">
-          <div className="fleet-panel-head"><div><h3>3. תוצאות בדיקת הקובץ</h3><p>הבדיקה אינה שומרת נתונים. יש לאשר ולבדוק את כל האזהרות לפני קליטה עתידית.</p></div><ShieldCheck size={24}/></div>
+          <div className="fleet-panel-head"><div><h3>3. תוצאות בדיקת הקובץ</h3><p>בדיקת המבנה והערכים היא לקריאה בלבד. בעל הצי יכול לשמור טיוטת ייבוא לבדיקה, ללא שינוי ברשומות הצי.</p></div><ShieldCheck size={24}/></div>
           {identityPreflight.status === "loading" && <p role="status">{identityPreflight.message}</p>}
           {identityPreflight.status === "error" && <p className="status-late" role="alert">לא ניתן להשלים בדיקת כפילויות מול הצי הקיים. התוצאות אינן מלאות ולכן אין להסתמך עליהן: {identityPreflight.message}</p>}
           {identityPreflight.status === "ready" && <p style={{ color: "#718096", fontSize: 13 }} role="status">{identityPreflight.message} הבדיקה לקריאה בלבד.</p>}
@@ -348,6 +457,7 @@ export default function ImportsPage() {
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "18px 0" }}>
               <button className="secondary-btn" onClick={exportRejected} disabled={!["ready", "skipped"].includes(identityPreflight.status) || !displayPreview?.rows.some(row => row.errors.length || row.warnings.length)}><Download size={15}/> הורדת דוח בדיקה</button>
+              {role === "owner" && <button className="primary-btn" onClick={stageImport} disabled={busy || Boolean(stageResult?.jobId) || missingRequired.length > 0 || duplicateSourceMappings.length > 0 || !["ready", "skipped"].includes(identityPreflight.status) || displayPreview.rows.length > 5000}><Upload size={15}/> {busy ? "שומר טיוטת ייבוא…" : "שמירת טיוטת ייבוא בשרת"}</button>}
             </div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 650 }}>
@@ -362,15 +472,28 @@ export default function ImportsPage() {
             {displayPreview.rows.length > 50 && <p style={{ color: "#718096" }}>מוצגות 50 השורות הראשונות בלבד. דוח הבדיקה כולל את כל השורות שדורשות טיפול.</p>}
           </>}
         </section>
+        {stageResult && <section className="fleet-panel" role="status">
+          <div className="fleet-panel-head"><div><h3>{stageResult.partial ? "טיוטת ייבוא חלקית" : "טיוטת ייבוא נשמרה"}</h3><p>מזהה ייבוא: {stageResult.jobId}</p></div><ShieldCheck size={22}/></div>
+          {stageResult.partial ? <p className="status-late">הקליטה לא הושלמה. לא בוצע שינוי בנתוני הצי.</p> : <>
+            <div className="vehicle-list" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 12 }}>
+              <div className="fleet-stat"><b>{stageResult.total}</b><span>סה״כ שורות</span></div>
+              <div className="fleet-stat"><b>{stageResult.accepted_count}</b><span>עברו בדיקה</span></div>
+              <div className="fleet-stat"><b>{stageResult.review_required_count}</b><span>דורשות בדיקה</span></div>
+              <div className="fleet-stat"><b>{stageResult.rejected_count}</b><span>נדחו</span></div>
+            </div>
+            <p style={{ marginTop: 12 }}>מצב הטיוטה: {stageResult.state === "ready" ? "מוכנה לבדיקת אישור" : "נדרשת בדיקה נוספת"}. עדיין לא נוצרו או עודכנו נהגים ורכבים.</p>
+          </>}
+        </section>}
       </>}
 
       <section className="fleet-panel" style={{ borderRight: "4px solid #3867e8" }}>
-        <div className="fleet-panel-head"><div><h3>הגנת נתונים ובטיחות</h3><p>קליטה אמיתית תתווסף רק לאחר השלמת מנגנון שרת מאובטח.</p></div><AlertTriangle size={23}/></div>
+        <div className="fleet-panel-head"><div><h3>הגנת נתונים ובטיחות</h3><p>נשמרת טיוטה מנורמלת בלבד; יישום ברשומות הצי יתווסף רק לאחר בדיקה, אישור ופעולת commit טרנזקציונית.</p></div><AlertTriangle size={23}/></div>
         <ul style={{ lineHeight: 2, paddingRight: 22 }}>
           <li>לא מיובאים מזהי משתמשים, מזהי ציים או הרשאות.</li>
           <li>נתוני גובה, רוחב, משקל וסרנים אינם מאומתים אוטומטית מול רישיון הרכב.</li>
           <li>כפילויות וערכים לא ברורים מסומנים לבדיקה ידנית.</li>
-          <li>אין אפשרות לבצע קליטה או עדכון נתונים במסך זה.</li>
+          <li>שמירת הטיוטה אינה יוצרת או מעדכנת נהגים ורכבים; היישום ידרוש אישור מפורש.</li>
+          <li>קובץ המקור אינו נשמר כקובץ. נתוני רכבים יידרשו לאימות מסמכי רישוי ופרופיל בטיחות לפני הפעלה.</li>
         </ul>
       </section>
     </main>
