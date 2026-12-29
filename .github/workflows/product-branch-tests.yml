@@ -139,6 +139,14 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: postgres
         run: bash scripts/test-daily-plan-attachment-migration.sh
+      - name: Apply and exercise task write revision/idempotency/audit migrations in PostgreSQL fixture
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-task-write-integrity-migration.sh
 
   clamav-live-integration:
     if: startsWith(github.ref, 'refs/heads/security/clamav-') || startsWith(github.base_ref, 'security/clamav-')
