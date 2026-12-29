@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import test from "node:test";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
@@ -17,6 +17,25 @@ const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase
 const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 const dailyPlanTaskAttachMigration = readFileSync(new URL("../../supabase/migrations/20261229055140_parent_first_daily_plan_task_attachment.sql", import.meta.url), "utf8");
 const taskWriteIntegrityMigration = readFileSync(new URL("../../supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql", import.meta.url), "utf8");
+
+function collectAppSourceFiles(directory) {
+  return readdirSync(directory).flatMap((entry) => {
+    const path = new URL(`../../app/${entry}`, import.meta.url);
+    const fullPath = path.pathname;
+    if (statSync(fullPath).isDirectory()) {
+      return collectAppSourceFiles(fullPath.replace(/\\/$/, ""));
+    }
+    return /\\.(?:js|jsx|ts|tsx)$/.test(entry) ? [fullPath] : [];
+  });
+}
+
+test("no application screen writes directly to the tasks table", () => {
+  const appRoot = new URL("../../app/", import.meta.url).pathname.replace(/\\/$/, "");
+  const files = collectAppSourceFiles(appRoot);
+  const directWrite = /from\\(\\s*["']tasks["']\\s*\\)\\s*\\.\\s*(?:insert|update|upsert|delete)\\s*\\(/s;
+  const violations = files.filter((file) => directWrite.test(readFileSync(file, "utf8")));
+  assert.deepEqual(violations, [], "All task writes must use the controlled save_task RPC.");
+});
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
