@@ -333,3 +333,38 @@ Recommended fix, pending a dedicated migration and concurrency tests:
 4. Add deterministic two-session tests for both interleavings: site creation wins and archival is rejected; archival wins and site creation is rejected. Also test retry behavior and cross-fleet IDs.
 
 No function or database change was made in this review. This is a targeted integrity issue to address before enterprise production readiness, and should be implemented on a dedicated feature branch rather than bundled into the scanner PR.
+### Customer-site/archive race remediation status
+
+The targeted remediation is now implemented in draft PR #92 on branch `fix/customer-site-archive-serialization-2026-12-28` and applied to the hosted Test project:
+
+- `create_customer_site` now takes `FOR SHARE` on the same-fleet active customer row before inserting a site.
+- `archive_customer` now takes `FOR UPDATE` on the same-fleet active customer row before checking for active sites and changing the customer status.
+- The existing idempotent site-creation wrapper continues to delegate to the locked function, so both direct internal and idempotent creation paths use the same serialization point.
+- The Test migration is recorded as version `20261228105316` and the repository migration filename was aligned to that exact version.
+- Read-back verified SECURITY DEFINER, empty search_path, and preserved grants: `archive_customer` remains authenticated-executable and anon-inaccessible; `create_customer_site` remains unavailable for direct authenticated execution, as before.
+- A static lock-order contract test was added to `test:commercial`. A deterministic two-session concurrency integration test and PR #92 CI run remain pending; do not claim the race is fully end-to-end verified yet.
+
+No Production schema or data was changed. PR #92 remains a draft and has not been merged.
+### Customer lifecycle adjacent-path review
+
+After applying the serialization migration, the related Test RPCs were re-read:
+
+- `create_customer_site_idempotent` remains the authenticated entry point and calls `public.create_customer_site(...)` after actor, fleet-role and idempotency-payload checks. The underlying creation function is not directly executable by authenticated or anon; its existing restricted grant was preserved. The shared parent-row lock therefore also protects the idempotent API path.
+- `update_customer` updates only an active customer row. PostgreSQL's UPDATE row lock serializes it with `archive_customer`; it does not provide a path to reactivate an archived customer.
+- `update_customer_site` updates only already-active site rows and does not change `is_active`, so it cannot reactivate an archived site or create a new active site.
+- `archive_customer_site` only transitions an active site to inactive. If it races with customer archival, the customer archive either sees the site as active and safely rejects, or sees the committed inactive state and may proceed. No parent-row lock was added to this path.
+- Security Advisor still reports the same baseline categories: six RLS-enabled/no-policy informational findings, 43 authenticated-executable SECURITY DEFINER warnings, and one leaked-password-protection warning. These findings do not show a new advisor category from this migration. The three customer RPC definitions retain empty search_path and anon denial; direct create_customer_site authenticated execution remains denied.
+
+The new lock contract test intentionally checks the two critical lock-order guarantees only. It does not claim a deterministic two-session runtime test. That concurrency integration remains a validation gap before the PR is considered fully verified.
+### Follow-up: all customer-active write paths and retry preservation
+
+A second pass over the Test SECURITY DEFINER definitions found three additional operations that accepted an active-customer ID without locking the parent customer row: `create_work_order`, `create_price_list` for customer-specific lists, and `link_shipment_customer`. The customer-based shipment creation path already uses `FOR SHARE`; `assign_customer_price_list` already uses `FOR UPDATE`.
+
+Two additional Test migrations were applied and included in PR #92:
+
+- `20261228110039_serialize_customer_references_against_archive`: `create_work_order` and customer-specific `create_price_list` now take `FOR SHARE` on the same-fleet active customer before creating their resources. `link_shipment_customer` now locks the active customer `FOR SHARE` before locking the shipment `FOR UPDATE`, matching the customer-before-shipment order used by `create_shipment_for_customer` and avoiding an inverse lock-order cycle.
+- `20261228110123_preserve_work_order_replay_after_customer_archive`: refined the work-order lock position. An already committed, exact idempotent retry returns its original work-order ID **before** requiring the customer to remain active; a new work order must still lock and validate the active customer before inserting. This preserves retry safety after a later customer archive.
+
+Read-back verified all three functions remain SECURITY DEFINER with empty search_path, anon execution denied and authenticated execution preserved. The final `create_work_order` definition has the idempotent replay branch before its customer `FOR SHARE` lock, and the lock before inserting a new work order. No customer, work-order, price-list or shipment rows were changed by these migrations.
+
+The contract test now covers customer-site/archive lock order, customer price-list locking, work-order lock placement after idempotent replay, shipment/customer lock order, and authorization/audit/security-definer invariants. It is included in `test:commercial`. PR #92 is still draft; its own CI has not run yet, and the deterministic two-session concurrency integration test remains outstanding. CI #1716 is a separate successful run for the scanner branch, not evidence for PR #92.
