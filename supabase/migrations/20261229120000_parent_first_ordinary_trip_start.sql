@@ -69,7 +69,7 @@ BEGIN
   IF v_definition IS NULL
      OR position(v_old_declaration IN v_definition) = 0
      OR length(v_definition) - length(replace(v_definition,v_old_declaration,'')) <> length(v_old_declaration)
-     OR position(v_candidate_driver_id IN v_definition) > 0
+     OR position('v_candidate_driver_id' IN v_definition) > 0
      OR position(v_old_lock IN v_definition) = 0
      OR length(v_definition) - length(replace(v_definition,v_old_lock,'')) <> length(v_old_lock) THEN
     RAISE EXCEPTION 'Expected ordinary trip-start lock block was not found exactly once; refusing to patch';
