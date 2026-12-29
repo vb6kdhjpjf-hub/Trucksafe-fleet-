@@ -156,3 +156,16 @@ The exact Test function and trigger read-back found a second writer with the sam
 The corrected protocol must include activation, not only load recording: take an unlocked snapshot of plan driver/vehicle IDs, lock driver then vehicle, lock plan, revalidate snapshot and status, then perform activation. Because the trigger executes during the plan UPDATE, it will find the vehicle already held by the same transaction. Do not change this trigger in isolation; review other trigger paths and preserve the activation checks for open shipments, attached tasks, trips, driver licence, and vehicle eligibility.
 
 The same Test read-back shows `start_daily_work_plan_trip` currently locks driver -> plan -> vehicle, so it also needs reordering to driver -> vehicle -> plan. `skip_daily_work_stop` takes driver only for non-manager callers, then plan -> physical stop; manager and driver paths must use a consistent parent lock sequence. These are source-level ordering findings. Only the load/finish pair is currently covered by the protocol fixture; separate actual-RPC tests are still required for activation, start, skip, attach and detach.
+
+### Trigger inventory — exact current Test catalog
+
+The inspected public tables have these non-internal trigger groups:
+- `daily_work_plans`: completion guard and `z_daily_work_plans_reject_other_work_active`; the latter takes a vehicle `FOR UPDATE` during plan INSERT/UPDATE, after the target plan row is already locked by the statement.
+- `shipments`: vehicle eligibility, active-daily-plan consistency, and other-workflow vehicle guard. The latter two take the assigned vehicle `FOR UPDATE` from shipment BEFORE triggers; a shipment row update is already in progress. Shipment writers therefore need parent vehicle locking before shipment row mutation.
+- `tasks`: driver authorization, demo-vehicle guard, updated-at, and `zz_tasks_reject_open_shipment_vehicle`; the last trigger takes a vehicle `FOR UPDATE` from a task BEFORE trigger. Task writers must take parent vehicle locks before task row mutation. The ownership-blind shipment predicate remains a separate correctness issue.
+- `trips`: compliance-document enforcement (locks vehicle and assigned trailers when starting an active trip), demo vehicle guard, trailer status synchronization, driver/vehicle deferred consistency checks, delivery-evidence completion guard, and open-shipment vehicle guard. Trip creation/update callers must hold parent vehicle and trailer locks before trip row mutation where those trigger paths apply.
+- No non-internal triggers were returned for `daily_work_stops`, `daily_work_stop_shipment_stops`, or `shipment_stops` in this exact query.
+
+This confirms why a complete protocol must include trigger-induced locks, not just explicit `FOR UPDATE` statements in RPC bodies. In particular, plan activation's plan-row-first trigger is a parent/child inversion against finish-trip's vehicle-first order. Shipment/task/trip BEFORE triggers also make direct child-first writes unsafe unless callers pre-lock parent resources or direct writes are removed.
+
+The trigger inventory is scoped to the listed tables and the inspected Test project. It is not a complete repository-wide inventory of every function, Edge Function, scheduled job, import, or service-role writer.
