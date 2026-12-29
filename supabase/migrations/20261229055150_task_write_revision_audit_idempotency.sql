@@ -1,6 +1,28 @@
 -- Add optimistic concurrency, append-only task audit events and retry-safe
 -- request identity to the controlled task write boundary.
 
+-- updated_at is a display/audit timestamp; use a monotonic row revision for CAS.
+ALTER TABLE public.tasks
+  ADD COLUMN revision bigint NOT NULL DEFAULT 1;
+
+CREATE OR REPLACE FUNCTION private.bump_task_revision()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  NEW.revision := OLD.revision + 1;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.bump_task_revision() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER tasks_bump_revision
+BEFORE UPDATE ON public.tasks
+FOR EACH ROW EXECUTE FUNCTION private.bump_task_revision();
+
 CREATE TABLE private.task_write_requests (
   fleet_id uuid NOT NULL,
   actor_id uuid NOT NULL,
@@ -60,7 +82,7 @@ CREATE OR REPLACE FUNCTION public.save_task(
   p_assigned_driver_id uuid,
   p_assigned_vehicle_id uuid,
   p_status text,
-  p_expected_updated_at timestamptz,
+  p_expected_revision bigint,
   p_request_id uuid
 )
 RETURNS uuid
@@ -102,8 +124,8 @@ BEGIN
     RAISE EXCEPTION 'A task write request identifier is required'
       USING ERRCODE = '22023';
   END IF;
-  IF (p_task_id IS NULL AND p_expected_updated_at IS NOT NULL)
-     OR (p_task_id IS NOT NULL AND p_expected_updated_at IS NULL) THEN
+  IF (p_task_id IS NULL AND p_expected_revision IS NOT NULL)
+     OR (p_task_id IS NOT NULL AND p_expected_revision IS NULL) THEN
     RAISE EXCEPTION 'Task revision is required for edits and must be absent for creation'
       USING ERRCODE = '22023';
   END IF;
@@ -141,7 +163,7 @@ BEGIN
     'assigned_driver_id', p_assigned_driver_id,
     'assigned_vehicle_id', p_assigned_vehicle_id,
     'status', p_status,
-    'expected_updated_at', p_expected_updated_at
+    'expected_revision', p_expected_revision
   );
 
   -- Reserve the actor/fleet request key before touching operational parents.
@@ -230,7 +252,7 @@ BEGIN
     v_operation := 'created';
     v_before_state := NULL;
   ELSE
-    IF v_task.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    IF v_task.revision IS DISTINCT FROM p_expected_revision THEN
       RAISE EXCEPTION 'Task changed since it was loaded; refresh and reapply your changes'
         USING ERRCODE = '40001';
     END IF;
@@ -246,7 +268,8 @@ BEGIN
       'assigned_driver_id',v_task.assigned_driver_id,
       'assigned_vehicle_id',v_task.assigned_vehicle_id,
       'status',v_task.status,
-      'updated_at',v_task.updated_at
+      'updated_at',v_task.updated_at,
+      'revision',v_task.revision
     );
 
     IF v_task.status NOT IN ('pending','assigned') THEN
@@ -379,7 +402,8 @@ BEGIN
     'assigned_driver_id',v_task.assigned_driver_id,
     'assigned_vehicle_id',v_task.assigned_vehicle_id,
     'status',v_task.status,
-    'updated_at',v_task.updated_at
+    'updated_at',v_task.updated_at,
+    'revision',v_task.revision
   );
 
   INSERT INTO private.task_audit_events(
@@ -408,8 +432,8 @@ DROP FUNCTION public.save_task(
 );
 
 REVOKE ALL ON FUNCTION public.save_task(
-  uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,timestamptz,uuid
+  uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,bigint,uuid
 ) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.save_task(
-  uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,timestamptz,uuid
+  uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,bigint,uuid
 ) TO authenticated;
