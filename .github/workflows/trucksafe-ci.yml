@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - release/review-candidate-2026-12
+      - feat/route-clearance-load-revision-binding-2026-12-28
   push:
     branches:
       - feature/fuel-ledger-isolated
