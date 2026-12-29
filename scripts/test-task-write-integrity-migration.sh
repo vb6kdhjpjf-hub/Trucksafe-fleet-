@@ -69,8 +69,8 @@ DO $test$
 DECLARE
   v_task_id uuid;
   v_result uuid;
-  v_old_revision timestamptz;
-  v_new_revision timestamptz;
+  v_old_revision bigint;
+  v_new_revision bigint;
   v_count integer;
   v_title text;
 BEGIN
@@ -81,7 +81,7 @@ BEGIN
     'assigned',NULL,'44444444-4444-4444-4444-444444444444'
   );
 
-  SELECT updated_at INTO v_old_revision FROM public.tasks WHERE id=v_task_id;
+  SELECT revision INTO v_old_revision FROM public.tasks WHERE id=v_task_id;
 
   -- Same create request and same payload must replay the original task.
   v_result := public.save_task(
@@ -104,9 +104,9 @@ BEGIN
     '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
     'assigned',v_old_revision,'55555555-5555-5555-5555-555555555555'
   );
-  SELECT updated_at,title INTO v_new_revision,v_title FROM public.tasks WHERE id=v_task_id;
+  SELECT revision,title INTO v_new_revision,v_title FROM public.tasks WHERE id=v_task_id;
   IF v_result IS DISTINCT FROM v_task_id OR v_title<>'Revised task'
-     OR v_new_revision IS NOT DISTINCT FROM v_old_revision THEN
+     OR v_new_revision <= v_old_revision THEN
     RAISE EXCEPTION 'Revision-checked task edit did not update the expected row';
   END IF;
 
