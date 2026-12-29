@@ -175,8 +175,10 @@ test("shipment vehicle reassignment locks driver and sorted old/new vehicles bef
   );
   const driver = lockBlock.indexOf("FOR UPDATE");
   const vehicleLoop = lockBlock.indexOf("ORDER BY resource_id");
+  const lockEnd = shipmentReassignMigration.indexOf("$new$;", shipmentReassignMigration.indexOf("v_new_lock text"));
   const shipment = shipmentReassignMigration.indexOf("v_new_shipment_lock text");
-  assert.ok(driver >= 0 && vehicleLoop > driver && shipment > 0);
+  assert.ok(driver >= 0 && vehicleLoop > driver && shipment > lockEnd);
+  assert.match(lockBlock, /FROM public\.vehicles/);
   assert.match(lockBlock, /assert_shipment_vehicle_eligible/);
   assert.match(lockBlock, /license_expires_at/);
 });
