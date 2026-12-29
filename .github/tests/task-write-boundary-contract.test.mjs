@@ -5,6 +5,15 @@ import test from "node:test";
 const migration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
 const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
+const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229210000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
+const tripFinishMigration = readFileSync(new URL("../../supabase/migrations/20261229130000_parent_first_trip_finish.sql", import.meta.url), "utf8");
+const taskShipmentMigration = readFileSync(new URL("../../supabase/migrations/20261229140000_parent_first_task_shipment_creation.sql", import.meta.url), "utf8");
+const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20261229150000_parent_first_shipment_stop_result.sql", import.meta.url), "utf8");
+const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261229180000_parent_first_daily_plan_reservations.sql", import.meta.url), "utf8");
+const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229190000_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
+const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
+const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
+const shipmentStopAttachmentLockMigration = readFileSync(new URL("../../supabase/migrations/20261229240000_parent_first_shipment_stop_attachment.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -23,7 +32,7 @@ test("task assignment parent locks are sorted and acquired before the task row",
   const taskLock = helper.indexOf("FROM public.tasks t", helper.indexOf("-- Only after parent locks"));
   assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
   assert.match(helper, /ORDER BY resource_id/);
-  assert.match(helper, /FOR UPDATE/);
+  assert.match(helper, /FOR UPDATE/i);
   assert.match(helper, /assignment changed concurrently/);
 });
 
@@ -55,10 +64,9 @@ test("ordinary trip start locks driver and vehicle parents before the task row",
   );
   const driverLock = newLock.indexOf("FROM public.drivers");
   const vehicleLock = newLock.indexOf("FROM public.vehicles");
-  // The first tasks read is a non-locking assignment snapshot. Assert the later task-row lock after parent locks.
-  const taskLock = newLock.lastIndexOf("FROM public.tasks");
+  const taskLock = newLock.indexOf("SELECT * INTO v_task");
   assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
-  assert.match(newLock, /FOR UPDATE/);
+  assert.match(newLock, /FOR UPDATE/i);
   assert.match(ordinaryTripStartMigration, /position\('v_candidate_driver_id' IN v_definition\) > 0/);
 });
 
@@ -66,4 +74,119 @@ test("task table privilege revocation remains deferred until every writer is par
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.save_task/);
   assert.match(migration, /Direct table-write privileges are revoked only in the final cutover migration/);
   assert.doesNotMatch(migration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks/);
+  assert.match(taskWriteCutoverMigration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks FROM PUBLIC, anon, authenticated/);
+  assert.match(taskWriteCutoverMigration, /GRANT SELECT ON TABLE public\.tasks TO authenticated/);
+});
+
+
+test("trip finish acquires driver and vehicle parents before plan/task and shipment children", () => {
+  const lockBlock = tripFinishMigration.slice(
+    tripFinishMigration.indexOf("v_new_block text"),
+    tripFinishMigration.indexOf("BEGIN", tripFinishMigration.indexOf("v_new_block text"))
+  );
+  const driver = lockBlock.indexOf("from public.drivers");
+  const vehicle = lockBlock.indexOf("from public.vehicles");
+  const plan = lockBlock.indexOf("from public.daily_work_plans");
+  const task = lockBlock.indexOf("from public.tasks");
+  assert.ok(driver >= 0 && vehicle > driver && plan > vehicle && task > plan);
+});
+
+test("shipment creation locks driver then vehicle and task-linked creation locks task last", () => {
+  const driverBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_driver text"),
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_driver text")) + 6
+  );
+  const vehicleBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_vehicle text"),
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_vehicle text")) + 6
+  );
+  assert.match(driverBlock, /FOR UPDATE/i);
+  assert.match(driverBlock, /license_expires_at/);
+  assert.match(vehicleBlock, /FOR UPDATE/i);
+  assert.match(vehicleBlock, /is_demo is distinct from false/i);
+
+  const taskBlock = taskShipmentMigration.slice(
+    taskShipmentMigration.indexOf("v_new_retry text"),
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_retry text"))
+  );
+  assert.ok(taskBlock.indexOf("base customer/idempotency call has locked the shipment row") < taskBlock.indexOf("for update"));
+  assert.match(taskBlock, /p\.status<>'cancelled'/);
+  assert.match(taskBlock, /lost-response retries/);
+});
+
+test("shipment stop-result locks driver and vehicle before the shipment row", () => {
+  const lockBlock = shipmentStopMigration.slice(
+    shipmentStopMigration.indexOf("v_new_lock text"),
+    shipmentStopMigration.indexOf("BEGIN", shipmentStopMigration.indexOf("v_new_lock text"))
+  );
+  const driver = lockBlock.indexOf("public.drivers");
+  const vehicle = lockBlock.indexOf("public.vehicles");
+  const shipment = lockBlock.indexOf("select s.* into v_shipment");
+  assert.ok(driver >= 0 && vehicle > driver && shipment > vehicle);
+  assert.match(lockBlock, /for update;/i);
+  assert.match(lockBlock, /assignment changed concurrently/);
+});
+
+test("daily-plan creation and activation lock the driver before vehicle/plan and recheck licence", () => {
+  const createDriver = dailyPlanMigration.slice(
+    dailyPlanMigration.indexOf("v_new_driver text"),
+    dailyPlanMigration.indexOf("$new$;", dailyPlanMigration.indexOf("v_new_driver text")) + 6
+  );
+  const createVehicle = dailyPlanMigration.slice(
+    dailyPlanMigration.indexOf("v_new_vehicle text"),
+    dailyPlanMigration.indexOf("$new$;", dailyPlanMigration.indexOf("v_new_vehicle text")) + 6
+  );
+  assert.match(createDriver, /for update/i);
+  assert.match(createDriver, /license_expires_at/);
+  assert.match(createVehicle, /for update/i);
+  assert.match(createVehicle, /is_demo is distinct from false/i);
+  assert.match(dailyPlanMigration, /for update;\$new\$;/);
+  assert.match(dailyPlanMigration, /license_expires_at/);
+  assert.match(dailyPlanMigration, /record_daily_load_operation/);
+  assert.match(dailyPlanMigration, /skip_daily_work_stop/);
+});
+
+test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
+  assert.match(driverOffDutyMigration, /NEW\.status IS DISTINCT FROM 'active'/);
+  assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+  assert.match(driverLicenceMigration, /NEW\.license_expires_at IS NULL/);
+  assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+  for (const source of [driverOffDutyMigration, driverLicenceMigration]) {
+    assert.match(source, /public\.trips/);
+    assert.match(source, /public\.tasks/);
+    assert.match(source, /public\.daily_work_plans/);
+    assert.match(source, /public\.shipments/);
+    assert.doesNotMatch(source, /FOR UPDATE|FOR SHARE/i);
+  }
+});
+
+
+test("driver deactivation preflight includes pending tasks that still hold a driver assignment", () => {
+  assert.match(driverPage, /eq\("assigned_driver_id", driver\.id\)\.in\("status", \["pending", "assigned", "in_progress"\]\)/);
+  assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+  assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+});
+
+test("daily-plan shipment-stop attachment locks shipment before shipment stop and revalidates its parent snapshot", () => {
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_driver_id uuid"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_vehicle_id uuid"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_shipment_id uuid"));
+  const driverLock = shipmentStopAttachmentLockMigration.indexOf("public.drivers d");
+  const driverUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", driverLock);
+  const vehicleLock = shipmentStopAttachmentLockMigration.indexOf("public.vehicles v", driverUpdate);
+  const vehicleUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", vehicleLock);
+  const planLock = shipmentStopAttachmentLockMigration.indexOf("select p.* into v_plan", vehicleUpdate);
+  const planUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", planLock);
+  const shipmentLock = shipmentStopAttachmentLockMigration.indexOf("select s.* into v_shipment");
+  const shipmentUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", shipmentLock);
+  const stopLock = shipmentStopAttachmentLockMigration.indexOf("select st.* into v_shipment_stop", shipmentUpdate);
+  const stopUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", stopLock);
+  assert.ok(driverLock >= 0 && driverUpdate > driverLock && vehicleLock > driverUpdate
+    && vehicleUpdate > vehicleLock && planLock > vehicleUpdate && planUpdate > planLock);
+  assert.ok(shipmentLock > planUpdate && shipmentUpdate > shipmentLock
+    && stopLock > shipmentUpdate && stopUpdate > stopLock);
+  assert.ok(shipmentStopAttachmentLockMigration.includes("shipment_id is distinct from v_candidate_shipment_id"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("Expected shipment-stop attachment lock blocks were not found exactly once"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("Apply 20261229230000_daily_plan_parent_lock_order.sql before shipment-stop attachment lock hardening"));
 });

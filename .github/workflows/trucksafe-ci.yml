@@ -5,6 +5,15 @@ on:
     branches:
       - release/review-candidate-2026-12
       - feat/route-clearance-load-revision-binding-2026-12-28
+      - fix/parent-first-operational-writes-2026-12-29
+      - work/parent-first-trip-shipment-locks-2026-12-29
+
+      - work/parent-first-shipment-reassign-2026-12-29
+      - work/operational-lock-concurrency-tests-2026-12-29
+      - chore/align-test-migration-versions-2026-12-29
+      - feat/task-write-cas-audit-idempotency-2026-12-29
+      - fix/daily-plan-parent-lock-order-2026-12-29
+
   push:
     branches:
       - feature/fuel-ledger-isolated
@@ -18,6 +27,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  daily-plan-shipment-stop-attachment-lock-order:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Verify shipment-stop attachment lock order and migration
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          bash scripts/test-daily-plan-parent-lock-order.sh
+          bash scripts/test-daily-plan-migration-application.sh
+          bash scripts/test-daily-plan-shipment-stop-attachment-lock-order.sh
+
   test-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
