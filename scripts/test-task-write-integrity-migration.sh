@@ -61,6 +61,7 @@ CREATE TABLE public.shipments(fleet_id uuid NOT NULL, task_id uuid NOT NULL, sta
 SQL
 
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055119_revoke_direct_task_table_writes.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql
 
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -179,6 +180,24 @@ BEGIN
      OR has_table_privilege('authenticated','private.task_audit_events','SELECT')
      OR has_table_privilege('authenticated','private.task_write_requests','INSERT') THEN
     RAISE EXCEPTION 'Authenticated clients must not access private task write tables directly';
+  END IF;
+
+  IF has_table_privilege('authenticated','public.tasks','INSERT')
+     OR has_table_privilege('authenticated','public.tasks','UPDATE')
+     OR has_table_privilege('authenticated','public.tasks','DELETE')
+     OR NOT has_table_privilege('authenticated','public.tasks','SELECT') THEN
+    RAISE EXCEPTION 'Task direct-write privileges are not safely revoked or read access was lost';
+  END IF;
+  IF to_regprocedure('public.save_task(uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Legacy task write RPC signature remains installed';
+  END IF;
+  IF NOT has_function_privilege('authenticated',
+       'public.save_task(uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,bigint,uuid)','EXECUTE')
+     OR has_function_privilege('anon',
+       'public.save_task(uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,bigint,uuid)','EXECUTE')
+     OR has_function_privilege('service_role',
+       'public.save_task(uuid,uuid,text,text,text,text,text,timestamptz,uuid,uuid,text,bigint,uuid)','EXECUTE') THEN
+    RAISE EXCEPTION 'Task write RPC execute grants are not least-privilege';
   END IF;
 END;
 $test$;
