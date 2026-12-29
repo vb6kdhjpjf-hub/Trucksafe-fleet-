@@ -131,3 +131,7 @@ A fresh read-only catalog query retrieved the exact current definitions of `reco
 - Driver stop-skip currently locks the plan before the stop (and only locks driver for non-manager callers); plan activation and daily-plan trip start use driver -> plan -> vehicle. These paths must be included in the same lock graph.
 - The manager load path also writes plan load revision, load event and physical stop state; any correction must preserve optimistic revision, duplicate event rejection, gross/axle validation, evidence source/reference/time validation, and transactional stop completion.
 - No Test or Production database objects or business rows were changed by this read-only inspection.
+
+### Security grant read-back
+
+The same read-only Test catalog query confirmed that the inspected `record_daily_load_operation`, `finish_trip`, `activate_daily_work_plan`, `start_daily_work_plan_trip`, and `skip_daily_work_stop` functions are owned by `postgres`, are `SECURITY DEFINER`, have an empty `search_path`, grant EXECUTE to `authenticated` and `service_role`, and deny EXECUTE to `anon`. This is a positive grant boundary but does not eliminate the need to inspect each function's internal actor/role checks and all trigger paths. No grants were changed.
