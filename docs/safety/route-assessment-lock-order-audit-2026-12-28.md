@@ -130,3 +130,30 @@ This creates a concrete lock-order inversion with the task-assignment trigger in
 Do not add more task-row locks or task updates after the driver lock. Before implementing assessment consumption or changing this sequence, redesign the full lock protocol across task assignment/status changes, daily-plan task attachment (currently plan -> task), driver stop-skip (driver -> plan), trip completion (task -> driver -> plan -> vehicle), daily load/mapping operations and trailer/vehicle triggers. A candidate order must be validated against every path, not selected from the task-start function alone.
 
 The plan row serializes plan membership and load/stop mapping changes, but it does not serialize independent task-assignment updates. Driver/vehicle locks prevent a competing assignment from completing validation while held, but because the assignment trigger obtains the task row first, that protection can itself participate in a deadlock when daily-plan start later updates task status. Deterministic two-session tests for assignment-vs-start and completion-vs-start are required before changing the RPC or claiming the lock graph is safe.
+
+
+## Test-schema task/shipment guard source reconciliation — 29 December 2026
+
+A follow-up read-only inspection confirmed the exact live Test binding:
+
+- Trigger: `public.tasks.zz_tasks_reject_open_shipment_vehicle`, BEFORE INSERT OR UPDATE OF `fleet_id`, `assigned_vehicle_id`, `status`.
+- Function: `private.reject_task_vehicle_if_open_shipment()`, SECURITY DEFINER, empty search_path.
+- It locks the assigned vehicle and rejects if **any** open shipment is assigned to that vehicle. It does not inspect `shipments.task_id`, `daily_work_plan_tasks`, plan status, driver identity, or shipment-stop mapping.
+- The current Test schema has the `daily_work_plan_tasks` association table. The current daily-plan start function updates all tasks attached to the active plan from `assigned` to `in_progress`, so this trigger can reject each legitimate task promotion even after the plan's own validation has established its shipments and physical stops.
+
+The owning definition still cannot be located in the repository. Repository-wide GitHub code searches for the exact function and trigger names returned no source, and the checked branch trees contain no matching migration. The Test migration history contains a test-alignment entry named `test_enforce_shipment_vehicle_eligibility_test_alignment`, but the repository does not contain a corresponding authoritative migration file that defines this task trigger. The tracked `20261130150000_enforce_shipment_vehicle_eligibility.sql` migration defines a shipment-vehicle eligibility trigger, not this task-status guard. The tracked `20261217140000_allow_multi_customer_shipments_on_daily_run.sql` changes shipment/trip reservation guards but does not define the task trigger.
+
+### Narrow remediation design to validate (not implemented)
+
+The guard's business rule should be expressed in terms of work ownership, not a blanket vehicle-wide open-shipment prohibition:
+
+1. For a standalone task transition, an open shipment can be exempted only when `shipment.task_id = NEW.id` and its fleet, assigned driver and assigned vehicle exactly match the task's fleet/driver/vehicle.
+2. For a task attached to an active daily plan, an open shipment can be exempted only when its task is attached through `daily_work_plan_tasks` to that exact active plan, and the plan's fleet/driver/vehicle exactly match the task and shipment.
+3. For the daily-plan case, every pending delivery stop for every exempted shipment must be mapped to a physical stop on that exact plan. A missing, duplicate, cross-plan or inconsistent mapping must fail closed.
+4. All unrelated open shipments remain blockers, including same-vehicle shipments assigned to another driver, another task/plan, or no task.
+5. Do not make this change until the task/driver/vehicle lock cycle is resolved. The trigger currently takes a vehicle lock after PostgreSQL has already locked the task row. The daily-plan start path takes driver -> plan -> vehicle and later updates task rows; simply adding the ownership exemption does not remove the task -> driver versus driver -> ... -> task deadlock possibility.
+6. Recover or reconstruct the authoritative Test trigger migration into version control first, then add rollback-only SQL tests for standalone same-task allowance, active-plan multi-task allowance, unrelated-shipment rejection, wrong-driver/vehicle/fleet rejection, incomplete stop mapping rejection, and deterministic two-session assignment-vs-start races.
+
+### Evidence and non-actions
+
+The Test database currently contains three shipment rows, four task rows, and zero daily work plans. These counts are only the current Test snapshot; no attempt was made to manufacture operational records or reproduce the conflict. The trigger/function/schema inspection was read-only. No task, shipment, plan, trigger, migration history, or Edge Function was changed. No Production access or write was performed.
