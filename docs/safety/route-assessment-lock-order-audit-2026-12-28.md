@@ -217,7 +217,7 @@ The exact assignment-side ordering is now verified directly in `20261118194500_g
 3. It then locks the assigned vehicle row `FOR UPDATE`.
 4. The additional live Test trigger `private.reject_task_vehicle_if_open_shipment()` also locks the assigned vehicle row.
 
-This confirms the primary inversion without relying on an inferred foreign-key lock: assignment is task -> driver -> vehicle, while daily-plan start is driver -> plan -> vehicle -> task UPDATE. Either the driver lock or vehicle lock can be the waiting edge, depending on which transaction reaches it first.
+This confirms the primary inversion without relying on an inferred foreign-key lock: assignment is task -> driver -> vehicle, while daily-plan start is driver -> plan -> vehicle -> task UPDATE. The demonstrated two-row cycle is assignment holding task and waiting for driver while daily-plan start holds driver and waits for task. The later vehicle lock remains part of the broader lock graph and must be included in concurrency tests, but is not needed to prove this primary cycle.
 
 The multi-task attach RPC also iterates `p_task_ids` in caller-provided array order after locking the plan. It does not sort the UUIDs. Concurrent overlapping attach requests with different array orders can therefore lock the same task set in opposite orders. A fix should canonicalize task IDs before taking any task row locks, while retaining the plan-first boundary.
 
