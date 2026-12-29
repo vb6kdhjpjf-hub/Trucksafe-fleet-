@@ -10,6 +10,14 @@ export PGDATABASE="${PGDATABASE:-postgres}"
 psql -X -v ON_ERROR_STOP=1 <<'SQL'
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS private;
+DO $ BEGIN
+  CREATE ROLE anon;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $;
+DO $ BEGIN
+  CREATE ROLE authenticated;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid $$;
 CREATE OR REPLACE FUNCTION private.has_fleet_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE TABLE public.customers (
