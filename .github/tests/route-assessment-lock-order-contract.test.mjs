@@ -234,13 +234,13 @@ test("daily-plan trip start audit detects its task-row UPDATE after driver, plan
     "for update;",
     "update public.tasks t set status='in_progress'"
   ]);
-  assert.match(lockAudit, /concrete lock-order inversion/i);
+  assert.match(lockAudit, /task -> vehicle versus vehicle -> task/i);
   assert.match(lockAudit, /PostgreSQL acquires a row lock for each task updated/i);
   assert.match(lockAudit, /Candidate remediation sequence — withdrawn pending global lock-order redesign/i);
   assert.match(lockAudit, /Do not implement the earlier pre-lock proposal/i);
 });
 
-test("task assignment and daily-plan start source expose the task-driver-vehicle lock inversion", () => {
+test("repository-only driver/licence assignment guard is not mistaken for the live Test trigger", () => {
   const assignment = section(
     taskAssignmentMigration,
     "CREATE OR REPLACE FUNCTION private.validate_task_assignment",
@@ -266,7 +266,8 @@ test("task assignment and daily-plan start source expose the task-driver-vehicle
     "FOR UPDATE;",
     "UPDATE public.tasks t SET status='in_progress'"
   ]);
-  assert.match(lockAudit, /assignment is task -> driver -> vehicle/i);
+  assert.match(lockAudit, /repository migration 20261118194500_guard_task_assignment_eligibility.sql is not installed in Test/i);
+  assert.match(lockAudit, /current Test write path is task -> vehicle/i);
   assert.match(lockAudit, /daily-plan start is driver -> plan -> vehicle -> task UPDATE/i);
 });
 
@@ -277,28 +278,17 @@ test("multi-task attach lock order warning matches caller-ordered task iteration
     "revoke all on function public.attach_daily_work_plan_tasks"
   );
   assert.match(attach, /foreach v_task_id in array p_task_ids/i);
-  assert.match(lockAudit, /caller-provided array order/i);
+  assert.match(lockAudit, /caller-(?:provided|supplied) array order/i);
   assert.match(lockAudit, /canonicalize task IDs/i);
 });
 
 
-test("audit captures the three-transaction daily-start, task-assignment and task-attachment cycle", () => {
+test("multi-plan task attachment has an independent opposite-order lock hazard", () => {
   const attach = section(
     dailyRouteMigration,
     "create or replace function public.attach_daily_work_plan_tasks",
     "revoke all on function public.attach_daily_work_plan_tasks"
   );
-  const assignment = section(
-    taskAssignmentMigration,
-    "CREATE OR REPLACE FUNCTION private.validate_task_assignment",
-    "REVOKE ALL ON FUNCTION private.validate_task_assignment"
-  );
-  const start = section(
-    dailyRouteMigration,
-    "create or replace function public.start_daily_work_plan_trip",
-    "revoke all on function public.start_daily_work_plan_trip"
-  );
-
   assertInOrder(attach, [
     "from public.daily_work_plans p",
     "for update;",
@@ -306,25 +296,8 @@ test("audit captures the three-transaction daily-start, task-assignment and task
     "from public.tasks t",
     "for update;"
   ]);
-  assertInOrder(assignment, [
-    "FROM public.drivers",
-    "FOR UPDATE;",
-    "FROM public.vehicles",
-    "FOR UPDATE;"
-  ]);
-  assertInOrder(start, [
-    "FROM public.drivers d",
-    "FOR UPDATE;",
-    "FROM public.daily_work_plans p",
-    "FOR UPDATE;",
-    "FROM public.vehicles v",
-    "FOR UPDATE;",
-    "UPDATE public.tasks t SET status='in_progress'"
-  ]);
-  assert.match(lockAudit, /three-transaction daily-start deadlock cycle/i);
-  assert.match(lockAudit, /T1 holds the driver and waits for the plan held by T3/i);
-  assert.match(lockAudit, /T3 holds the plan and waits for a task row held by T2/i);
-  assert.match(lockAudit, /T2 holds that task row and waits for the driver held by T1/i);
+  assert.match(lockAudit, /different plans with overlapping task sets supplied in opposite orders/i);
+  assert.match(lockAudit, /attach-vs-attach/i);
 });
 
 test("ordinary task trip start preserves task -> driver -> vehicle lock order", () => {
@@ -348,13 +321,13 @@ test("ordinary task trip start preserves task -> driver -> vehicle lock order", 
 
 
 test("standalone task start is blocked for tasks reserved by planned or active daily plans", () => {
-  assert.match(standaloneTaskPlanGuardMigration, /start_trip_with_inspection\\(uuid,uuid,uuid,uuid,text,text,jsonb\\)/);
-  assert.match(standaloneTaskPlanGuardMigration, /public\\.daily_work_plan_tasks/);
-  assert.match(standaloneTaskPlanGuardMigration, /p\\.status IN \\('planned', 'active'\\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /start_trip_with_inspection\(uuid,uuid,uuid,uuid,text,text,jsonb\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /public\.daily_work_plan_tasks/);
+  assert.match(standaloneTaskPlanGuardMigration, /p\.status IN \\('planned', 'active'\\)/);
   assert.match(standaloneTaskPlanGuardMigration, /יש להתחיל את הנסיעה דרך קו החלוקה/);
-  assert.match(standaloneTaskPlanGuardMigration, /position\\(v_old_match IN v_definition\\) = 0/);
-  assert.match(standaloneTaskPlanGuardMigration, /length\\(v_definition\\) - length\\(replace\\(v_definition, v_old_match, ''\\)\\) <> length\\(v_old_match\\)/);
-  assert.match(standaloneTaskPlanGuardMigration, /position\\('daily_work_plan_tasks' IN lower\\(v_definition\\)\\) > 0/);
+  assert.match(standaloneTaskPlanGuardMigration, /position\(v_old_match IN v_definition\) = 0/);
+  assert.match(standaloneTaskPlanGuardMigration, /length\(v_definition\) - length\(replace\(v_definition, v_old_match, ''\)\) <> length\(v_old_match\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /position\('daily_work_plan_tasks' IN lower\(v_definition\)\) > 0/);
   const guardBody = standaloneTaskPlanGuardMigration.slice(
     standaloneTaskPlanGuardMigration.indexOf("IF EXISTS ("),
     standaloneTaskPlanGuardMigration.indexOf("END IF;", standaloneTaskPlanGuardMigration.indexOf("IF EXISTS ("))
