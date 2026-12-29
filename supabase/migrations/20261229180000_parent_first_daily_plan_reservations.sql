@@ -37,16 +37,25 @@ BEGIN
     'public.create_daily_work_plan(uuid,date,uuid,uuid,bigint,bigint,bigint,bigint,bigint,timestamptz,text,text,jsonb)'::regprocedure
   ) INTO v_definition;
 
-  IF v_definition IS NULL
-     OR position(v_old_driver IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_driver,''))<>length(v_old_driver)
-     OR position(v_old_vehicle IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_vehicle,''))<>length(v_old_vehicle) THEN
-    RAISE EXCEPTION 'Expected daily-plan creation driver/vehicle checks were not found exactly once; refusing to patch';
+  IF v_definition IS NULL THEN
+    RAISE EXCEPTION 'create_daily_work_plan not found';
   END IF;
-
-  v_definition := replace(v_definition,v_old_driver,v_new_driver);
-  v_definition := replace(v_definition,v_old_vehicle,v_new_vehicle);
+  IF position(v_old_driver IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_driver,''))<>length(v_old_driver) THEN
+      RAISE EXCEPTION 'Daily-plan driver lock anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_driver,v_new_driver);
+  ELSIF position(v_new_driver IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-plan driver lock is neither old nor already hardened';
+  END IF;
+  IF position(v_old_vehicle IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_vehicle,''))<>length(v_old_vehicle) THEN
+      RAISE EXCEPTION 'Daily-plan vehicle lock anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_vehicle,v_new_vehicle);
+  ELSIF position(v_new_vehicle IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-plan vehicle lock is neither old nor already hardened';
+  END IF;
   EXECUTE v_definition;
 END;
 $create_plan$;
@@ -75,17 +84,25 @@ BEGIN
     'public.activate_daily_work_plan(uuid,uuid)'::regprocedure
   ) INTO v_definition;
 
-  IF v_definition IS NULL
-     OR position(v_old_lock IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock)
-     OR position(v_old_guard IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_guard,''))<>length(v_old_guard)
-     OR position('license_expires_at' IN lower(v_definition))>0 THEN
-    RAISE EXCEPTION 'Expected daily-plan activation driver checks were not found exactly once; refusing to patch';
+  IF v_definition IS NULL THEN
+    RAISE EXCEPTION 'activate_daily_work_plan not found';
   END IF;
-
-  v_definition := replace(v_definition,v_old_lock,v_new_lock);
-  v_definition := replace(v_definition,v_old_guard,v_new_guard);
+  IF position(v_old_lock IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock) THEN
+      RAISE EXCEPTION 'Daily-plan activation driver lock anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_lock,v_new_lock);
+  ELSIF position(v_new_lock IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-plan activation driver lock is neither old nor already hardened';
+  END IF;
+  IF position(v_old_guard IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_guard,''))<>length(v_old_guard) THEN
+      RAISE EXCEPTION 'Daily-plan activation licence guard anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_guard,v_new_guard);
+  ELSIF position(v_new_guard IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-plan activation licence guard is neither old nor already hardened';
+  END IF;
   EXECUTE v_definition;
 END;
 $activate_plan$;
@@ -106,13 +123,17 @@ BEGIN
     'public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)'::regprocedure
   ) INTO v_definition;
 
-  IF v_definition IS NULL
-     OR position(v_old_lock IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock) THEN
-    RAISE EXCEPTION 'Expected daily-load driver lock was not found exactly once; refusing to patch';
+  IF v_definition IS NULL THEN
+    RAISE EXCEPTION 'record_daily_load_operation not found';
   END IF;
-
-  v_definition := replace(v_definition,v_old_lock,v_new_lock);
+  IF position(v_old_lock IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock) THEN
+      RAISE EXCEPTION 'Daily-load driver lock anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_lock,v_new_lock);
+  ELSIF position(v_new_lock IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-load driver lock is neither old nor already hardened';
+  END IF;
   EXECUTE v_definition;
 END;
 $load_operation$;
@@ -133,13 +154,17 @@ BEGIN
     'public.skip_daily_work_stop(uuid,uuid,uuid,text)'::regprocedure
   ) INTO v_definition;
 
-  IF v_definition IS NULL
-     OR position(v_old_lock IN v_definition)=0
-     OR length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock) THEN
-    RAISE EXCEPTION 'Expected daily-stop driver lock was not found exactly once; refusing to patch';
+  IF v_definition IS NULL THEN
+    RAISE EXCEPTION 'skip_daily_work_stop not found';
   END IF;
-
-  v_definition := replace(v_definition,v_old_lock,v_new_lock);
+  IF position(v_old_lock IN v_definition)>0 THEN
+    IF length(v_definition)-length(replace(v_definition,v_old_lock,''))<>length(v_old_lock) THEN
+      RAISE EXCEPTION 'Daily-stop driver lock anchor is ambiguous';
+    END IF;
+    v_definition := replace(v_definition,v_old_lock,v_new_lock);
+  ELSIF position(v_new_lock IN v_definition)=0 THEN
+    RAISE EXCEPTION 'Daily-stop driver lock is neither old nor already hardened';
+  END IF;
   EXECUTE v_definition;
 END;
 $skip_stop$;
