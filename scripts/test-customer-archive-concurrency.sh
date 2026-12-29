@@ -65,7 +65,7 @@ BEGIN;
 SELECT id FROM public.customers
  WHERE id='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
  FOR SHARE;
-\\! touch /tmp/customer-site-lock-held
+\! touch /tmp/customer-site-lock-held
 SELECT public.create_customer_site(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -99,7 +99,7 @@ BEGIN;
 SELECT id FROM public.customers
  WHERE id='dddddddd-dddd-dddd-dddd-dddddddddddd'
  FOR UPDATE;
-\\! touch /tmp/customer-archive-lock-held
+\! touch /tmp/customer-archive-lock-held
 SELECT public.archive_customer(
  'cccccccc-cccc-cccc-cccc-cccccccccccc',
  'dddddddd-dddd-dddd-dddd-dddddddddddd'
