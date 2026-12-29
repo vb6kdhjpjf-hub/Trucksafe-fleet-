@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT:-5432}"
+export PGUSER="${PGUSER:-postgres}"
+export PGPASSWORD="${PGPASSWORD:-postgres}"
+export PGDATABASE="${PGDATABASE:-postgres}"
+
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+DROP TABLE IF EXISTS public.tasks CASCADE;
+DROP TABLE IF EXISTS public.drivers CASCADE;
+DROP TABLE IF EXISTS public.vehicles CASCADE;
+DROP TABLE IF EXISTS public.trips CASCADE;
+DROP TABLE IF EXISTS public.daily_work_plan_tasks CASCADE;
+DROP TABLE IF EXISTS public.daily_work_plans CASCADE;
+DROP TABLE IF EXISTS public.shipments CASCADE;
+DROP SCHEMA IF EXISTS private CASCADE;
+DROP SCHEMA IF EXISTS auth CASCADE;
+
+CREATE ROLE anon;
+CREATE ROLE authenticated;
+CREATE ROLE service_role;
+
+CREATE SCHEMA auth;
+CREATE SCHEMA private;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT '11111111-1111-1111-1111-111111111111'::uuid $$;
+CREATE FUNCTION private.has_fleet_role(uuid,text[]) RETURNS boolean
+  LANGUAGE sql STABLE AS $$ SELECT true $$;
+
+CREATE TABLE public.drivers(
+  id uuid PRIMARY KEY, fleet_id uuid NOT NULL, status text NOT NULL,
+  license_expires_at date
+);
+CREATE TABLE public.vehicles(
+  id uuid PRIMARY KEY, fleet_id uuid NOT NULL, status text NOT NULL, is_demo boolean NOT NULL DEFAULT false
+);
+CREATE TABLE public.tasks(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  fleet_id uuid NOT NULL, title text NOT NULL, task_type text NOT NULL,
+  description text, pickup_address text, delivery_address text, scheduled_at timestamptz,
+  assigned_driver_id uuid, assigned_vehicle_id uuid, status text NOT NULL DEFAULT 'pending',
+  created_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE FUNCTION public.set_updated_at()
+RETURNS trigger LANGUAGE plpgsql AS
+  $$ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$;
+CREATE TRIGGER tasks_set_updated_at
+BEFORE UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE public.trips(fleet_id uuid NOT NULL, task_id uuid NOT NULL);
+CREATE TABLE public.daily_work_plan_tasks(fleet_id uuid NOT NULL, plan_id uuid NOT NULL, task_id uuid NOT NULL);
+CREATE TABLE public.daily_work_plans(id uuid PRIMARY KEY, fleet_id uuid NOT NULL, status text NOT NULL);
+CREATE TABLE public.shipments(fleet_id uuid NOT NULL, task_id uuid NOT NULL, status text NOT NULL);
+SQL
+
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql
+
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO public.drivers VALUES
+ ('22222222-2222-2222-2222-222222222222','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','active','2099-12-31');
+INSERT INTO public.vehicles VALUES
+ ('33333333-3333-3333-3333-333333333333','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','available',false);
+
+DO $test$
+DECLARE
+  v_task_id uuid;
+  v_result uuid;
+  v_old_revision timestamptz;
+  v_new_revision timestamptz;
+  v_count integer;
+  v_title text;
+BEGIN
+  v_task_id := public.save_task(
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',NULL,'Initial task','cargo_delivery',
+    NULL,NULL,NULL,NULL,
+    '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+    'assigned',NULL,'44444444-4444-4444-4444-444444444444'
+  );
+
+  SELECT updated_at INTO v_old_revision FROM public.tasks WHERE id=v_task_id;
+
+  -- Same create request and same payload must replay the original task.
+  v_result := public.save_task(
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',NULL,'Initial task','cargo_delivery',
+    NULL,NULL,NULL,NULL,
+    '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+    'assigned',NULL,'44444444-4444-4444-4444-444444444444'
+  );
+  IF v_result IS DISTINCT FROM v_task_id THEN
+    RAISE EXCEPTION 'Idempotent create replay returned a different task';
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.tasks;
+  IF v_count<>1 THEN RAISE EXCEPTION 'Idempotent create produced % tasks',v_count; END IF;
+
+  -- Edit with the exact loaded updated_at revision.
+  v_result := public.save_task(
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',v_task_id,'Revised task','cargo_delivery',
+    NULL,NULL,NULL,NULL,
+    '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+    'assigned',v_old_revision,'55555555-5555-5555-5555-555555555555'
+  );
+  SELECT updated_at,title INTO v_new_revision,v_title FROM public.tasks WHERE id=v_task_id;
+  IF v_result IS DISTINCT FROM v_task_id OR v_title<>'Revised task'
+     OR v_new_revision IS NOT DISTINCT FROM v_old_revision THEN
+    RAISE EXCEPTION 'Revision-checked task edit did not update the expected row';
+  END IF;
+
+  -- Replaying the same edit request returns the task without a second audit event.
+  v_result := public.save_task(
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',v_task_id,'Revised task','cargo_delivery',
+    NULL,NULL,NULL,NULL,
+    '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+    'assigned',v_old_revision,'55555555-5555-5555-5555-555555555555'
+  );
+  IF v_result IS DISTINCT FROM v_task_id THEN
+    RAISE EXCEPTION 'Idempotent edit replay returned a different task';
+  END IF;
+
+  -- A stale revision must fail with serialization-style conflict.
+  BEGIN
+    PERFORM public.save_task(
+      'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',v_task_id,'Stale overwrite','cargo_delivery',
+      NULL,NULL,NULL,NULL,
+      '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+      'assigned',v_old_revision,'66666666-6666-6666-6666-666666666666'
+    );
+    RAISE EXCEPTION 'Expected stale revision conflict was not raised';
+  EXCEPTION WHEN SQLSTATE '40001' THEN
+    NULL;
+  END;
+
+  -- Reusing a committed request ID with different payload must be rejected.
+  BEGIN
+    PERFORM public.save_task(
+      'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',NULL,'Different task','cargo_delivery',
+      NULL,NULL,NULL,NULL,
+      '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+      'assigned',NULL,'44444444-4444-4444-4444-444444444444'
+    );
+    RAISE EXCEPTION 'Expected idempotency payload mismatch was not raised';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+
+  SELECT count(*) INTO v_count FROM private.task_audit_events;
+  IF v_count<>2 THEN
+    RAISE EXCEPTION 'Expected exactly two task audit events, found %',v_count;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.task_audit_events
+    WHERE task_id=v_task_id AND operation='updated'
+      AND before_state->>'title'='Initial task'
+      AND after_state->>'title'='Revised task'
+  ) THEN
+    RAISE EXCEPTION 'Task audit before/after snapshots were not recorded';
+  END IF;
+
+  BEGIN
+    UPDATE private.task_audit_events SET operation='created' WHERE task_id=v_task_id;
+    RAISE EXCEPTION 'Expected append-only audit trigger to reject update';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='private.task_write_requests'::regclass)
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='private.task_audit_events'::regclass) THEN
+    RAISE EXCEPTION 'Private task write tables must have RLS enabled';
+  END IF;
+  IF has_table_privilege('authenticated','private.task_write_requests','SELECT')
+     OR has_table_privilege('authenticated','private.task_audit_events','SELECT')
+     OR has_table_privilege('authenticated','private.task_write_requests','INSERT') THEN
+    RAISE EXCEPTION 'Authenticated clients must not access private task write tables directly';
+  END IF;
+END;
+$test$;
+SQL
+
+echo "Task write revision, idempotency and append-only audit migration fixture passed."
