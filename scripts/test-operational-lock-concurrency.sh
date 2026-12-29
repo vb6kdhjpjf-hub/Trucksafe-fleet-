@@ -55,6 +55,9 @@ SQL
 
 run_pair() {
   local name="$1" left_sql="$2" right_sql="$3"
+  psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO lock_protocol_test.rounds(round_name,start_at) VALUES ('$name',clock_timestamp()+interval '3 seconds');" >/dev/null
+  left_sql="${left_sql//__ROUND__/$name}"
+  right_sql="${right_sql//__ROUND__/$name}"
   printf '%s\n' "$left_sql" > "$tmp_dir/$name-left.sql"
   printf '%s\n' "$right_sql" > "$tmp_dir/$name-right.sql"
   psql -X -v ON_ERROR_STOP=1 -f "$tmp_dir/$name-left.sql" >"$tmp_dir/$name-left.log" 2>&1 &
@@ -73,6 +76,10 @@ run_pair() {
 
 run_expected_deadlock() {
   local name="$1" a_sql="$2" b_sql="$3" c_sql="$4"
+  psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO lock_protocol_test.rounds(round_name,start_at) VALUES ('$name',clock_timestamp()+interval '3 seconds');" >/dev/null
+  a_sql="${a_sql//__ROUND__/$name}"
+  b_sql="${b_sql//__ROUND__/$name}"
+  c_sql="${c_sql//__ROUND__/$name}"
   printf '%s\n' "$a_sql" > "$tmp_dir/$name-a.sql"
   printf '%s\n' "$b_sql" > "$tmp_dir/$name-b.sql"
   printf '%s\n' "$c_sql" > "$tmp_dir/$name-c.sql"
