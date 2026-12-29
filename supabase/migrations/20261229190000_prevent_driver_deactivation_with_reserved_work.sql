@@ -9,7 +9,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF NEW.status = 'off_duty'
+  IF NEW.status IS DISTINCT FROM 'active'
      AND OLD.status IS DISTINCT FROM NEW.status THEN
     IF EXISTS (
       SELECT 1 FROM public.trips tr
