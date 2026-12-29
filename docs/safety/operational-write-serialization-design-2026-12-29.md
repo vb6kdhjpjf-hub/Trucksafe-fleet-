@@ -290,3 +290,17 @@ The Test migration ledger shows version 20261229055052 (parent_first_daily_plan_
 Both versioned copies in the active PR branches now use stable hardened-state markers before attempting replacements. The driver/vehicle and licence checks are only inserted when their unique hardened marker is absent; this avoids treating a legacy guard substring inside the hardened guard as an unpatched function and duplicating the licence validation. The top-of-stack PR adds a disposable PostgreSQL fixture that applies the migration twice and asserts exactly two licence-expiry predicates per guard, preserved SECURITY DEFINER, and empty search_path.
 
 The first fixture attempts exposed two test issues (the SQL helper dollar-quote delimiter and the expected count of two licence-expiry predicates per guard); both were corrected. The final run is pending/under verification; do not mark this item passed until CI confirms it. The hosted Test ledger was read only; no migrations were applied.
+
+### Compliance-document revocation while a trip is active — 29 December 2026
+
+A separate safety-lifecycle review of the current Test compliance document triggers found an unresolved policy gap:
+- Authenticated owner/fleet_manager/safety_manager users have direct UPDATE privilege on fleet_compliance_documents under the fleet_documents_update_reviewers RLS policy.
+- guard_fleet_compliance_document_immutable_metadata prevents changing document identity/file metadata, but it does not prevent changing verification_status from verified to rejected/expired or setting archived_at.
+- audit_fleet_compliance_document records rejected/archived events. sync_verified_compliance_document_expiry only synchronizes parent expiry fields when a document transitions TO verified; it does not handle revocation/archive.
+- enforce_trip_compliance_documents validates verified, unarchived documents when a trip becomes active, but there is no trigger on fleet_compliance_documents that checks for an active trip before a verified document is revoked or archived. An already-active trip therefore does not automatically stop when its underlying document is rejected/archived.
+
+This is not a demonstrated deadlock; it is an operational compliance lifecycle gap. A safe implementation needs an explicit policy:
+1. Fail closed: reject revocation/archive while an active trip uses the driver/vehicle/trailer, requiring trip closure first; or
+2. Emergency revocation: atomically place the active trip into a defined safety-stop/cancel state, update vehicle/trailer state, and create an auditable safety event.
+
+No new behavior was implemented because the second option needs a supported trip-stop lifecycle and the first may be too restrictive for emergency safety reviewers. Before implementation, confirm which policy TruckSafe should enforce. Current Test was read only; no compliance documents, triggers, grants, functions or data were modified.
