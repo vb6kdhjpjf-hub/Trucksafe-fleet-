@@ -4,6 +4,7 @@ import test from "node:test";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
+const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -44,10 +45,21 @@ test("task edits fail closed for plan reservations, trips and linked shipment ch
   assert.match(migration, /Task assignment or status cannot change while linked shipments remain/);
 });
 
-test("direct authenticated task table writes are revoked only after the RPC boundary exists", () => {
-  assert.match(migration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks FROM anon, authenticated/);
-  assert.match(migration, /GRANT SELECT ON TABLE public\.tasks TO authenticated/);
-  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.save_task/);
-  assert.match(migration, /TO authenticated/);
-  assert.match(migration, /REVOKE ALL ON FUNCTION public\.save_task[^;]+FROM PUBLIC, anon, service_role/);
+test("ordinary trip start locks driver and vehicle parents before the task row", () => {
+  const newLock = ordinaryTripStartMigration.slice(
+    ordinaryTripStartMigration.indexOf("v_new_lock text"),
+    ordinaryTripStartMigration.indexOf("BEGIN", ordinaryTripStartMigration.indexOf("v_new_lock text"))
+  );
+  const driverLock = newLock.indexOf("FROM public.drivers");
+  const vehicleLock = newLock.indexOf("FROM public.vehicles");
+  const taskLock = newLock.indexOf("FROM public.tasks");
+  assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
+  assert.match(newLock, /FOR UPDATE/);
+  assert.match(ordinaryTripStartMigration, /position\('v_candidate_driver_id' IN v_definition\) > 0/);
+});
+
+test("task table privilege revocation remains deferred until every writer is parent-first", () => {
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.save_task/);
+  assert.match(migration, /Direct table-write privileges are revoked only in the final cutover migration/);
+  assert.doesNotMatch(migration, /REVOKE INSERT, UPDATE, DELETE ON TABLE public\.tasks/);
 });
