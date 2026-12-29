@@ -33,7 +33,7 @@ begin$new$;
 
   v_old := $old$  if not found then raise exception 'Assigned driver is unavailable'; end if;
 
-  select p.* into v_plan from public.daily_work_plans p$new$;
+  select p.* into v_plan from public.daily_work_plans p$old$;
   v_new := $new$  if not found then raise exception 'Assigned driver is unavailable'; end if;
 
   select v.* into v_vehicle from public.vehicles v
@@ -141,7 +141,7 @@ begin$new$;
     if not found then raise exception 'Only the active assigned driver or an authorized fleet manager may record this stop'; end if;
   end if;
 
-  select * into v_plan$new$;
+  select * into v_plan$old$;
   v_new := $new$  perform 1 from public.drivers d
   where d.id=v_assigned_driver_id and d.fleet_id=p_fleet_id
     and (v_is_manager or (d.user_id=v_actor and d.status='active'))
