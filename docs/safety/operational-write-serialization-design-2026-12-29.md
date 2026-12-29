@@ -12,7 +12,7 @@ The immediate objective is to replace raceable browser preflight + direct PostgR
 - Current repository callers in `app/drivers/page.js` still perform driver create/edit/status writes directly. The driver deactivation preflight reads reservations separately from the status update.
 - The current Test catalog and repository migration history are not identical. In particular, the repository's historical task-assignment eligibility migration is not installed in the inspected Test schema. Do not infer live Test behavior from a repository migration filename.
 - The Test task trigger `zz_tasks_reject_open_shipment_vehicle` locks the assigned vehicle after PostgreSQL has already locked the task row. Its current predicate is ownership-blind and may reject a legitimate task promotion when the open shipment belongs to that same task/active plan. This is a separate correctness defect from deadlock prevention.
-- The read-only lock audit records `record_daily_load_operation` as acquiring the plan's driver row `FOR SHARE` before the daily-plan row and vehicle. The audit does **not** establish the earlier claim that the manager path skips the driver lock. Do not use that claim as a basis for a migration.
+- Fresh exact read-back of the live Test function bodies confirms that `record_daily_load_operation` skips the driver-row lock for fleet managers, then locks the daily plan `FOR UPDATE` and then the vehicle `FOR UPDATE`. `finish_trip` locks the driver, then vehicle, then daily plan. This creates a concrete possible wait-for cycle for a manager load operation racing with trip finish: load holds plan and waits for vehicle; finish holds vehicle and waits for plan. This is a source-level lock cycle; deterministic two-session PostgreSQL reproduction is still required before claiming an observed deadlock.
 - Existing static lock-order assertions are not multi-session database race tests. A successful unit/build run is not evidence that the cross-table wait-for graph is deadlock-free.
 - No full canonical order has yet been proven. The design below is a protocol to validate, not a claim that current writers already comply.
 
@@ -115,3 +115,19 @@ For each race, assert: no deadlock; one valid winner or a documented serializati
 ## Explicit non-actions
 
 This design does not approve a route provider or certify Israeli road-restriction coverage. It does not enable route clearance, remove any safety guard, apply a Supabase migration, change business data, deploy an Edge Function, merge a PR, deploy Production, or provision paid infrastructure.
+
+## Fresh live Test lock-cycle finding — 29 December 2026
+
+A fresh read-only catalog query retrieved the exact current definitions of `record_daily_load_operation`, `finish_trip`, `activate_daily_work_plan`, `start_daily_work_plan_trip`, and `skip_daily_work_stop`.
+
+### Confirmed lock sequence
+
+- Manager path in `record_daily_load_operation`: read candidate driver assignment without locking the driver; lock `daily_work_plans` row `FOR UPDATE`; then lock `vehicles` row `FOR UPDATE`; later lock the physical stop.
+- `finish_trip`: lock driver `FOR UPDATE`; then vehicle `FOR UPDATE`; then daily plan `FOR UPDATE` (if present); then task/shipment/stop evidence and trip.
+- Therefore, when a manager load operation and trip finish target the same active plan and vehicle, the possible cycle is:
+  - load operation holds plan and waits for vehicle;
+  - finish operation holds vehicle and waits for plan.
+- This is a proven inconsistent lock-order cycle in the current function source, not yet a reproduced runtime deadlock. The next required artifact is a deterministic two-session PostgreSQL test that runs the actual function bodies or a faithful database fixture with the actual lock paths and a controlled barrier. Do not report the race as fixed until that test passes after a coherent change.
+- Driver stop-skip currently locks the plan before the stop (and only locks driver for non-manager callers); plan activation and daily-plan trip start use driver -> plan -> vehicle. These paths must be included in the same lock graph.
+- The manager load path also writes plan load revision, load event and physical stop state; any correction must preserve optimistic revision, duplicate event rejection, gross/axle validation, evidence source/reference/time validation, and transactional stop completion.
+- No Test or Production database objects or business rows were changed by this read-only inspection.
