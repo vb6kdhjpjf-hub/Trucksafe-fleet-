@@ -368,13 +368,19 @@ export default function TasksPage() {
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) {
-        if (!editingTaskId && error.message?.includes("already been used with different data")) {
+        if (error.message?.includes("already been used with different data")) {
           clearTaskWriteRequestId(requestScope);
-          clearTaskWriteDraftId();
+          if (!editingTaskId) clearTaskWriteDraftId();
+          setForm(emptyForm);
+          setShowForm(false);
+          setEditingTaskId(null);
+          setEditingTaskRevision(null);
           setNewTaskDraftId(null);
           await loadWorkspace(session.user, generation);
           if (isCurrentAuthSession(generation, requestingUserId)) {
-            setMessage("בקשת שמירה קודמת כבר נשמרה עם פרטים אחרים. רעננתי את רשימת המשימות; בדוק אם המשימה כבר נוצרה לפני פתיחת משימה חדשה.");
+            setMessage(editingTaskId
+              ? "בקשת עריכה קודמת כבר הושלמה. רעננתי את המשימה כדי למנוע דריסת נתונים; פתח אותה מחדש אם נדרשים שינויים נוספים."
+              : "בקשת יצירה קודמת כבר הושלמה. רעננתי את רשימת המשימות; בדוק את המשימה שנוצרה לפני יצירת משימה נוספת.");
           }
           return;
         }
