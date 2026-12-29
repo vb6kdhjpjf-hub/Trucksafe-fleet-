@@ -304,3 +304,15 @@ This is not a demonstrated deadlock; it is an operational compliance lifecycle g
 2. Emergency revocation: atomically place the active trip into a defined safety-stop/cancel state, update vehicle/trailer state, and create an auditable safety event.
 
 No new behavior was implemented because the second option needs a supported trip-stop lifecycle and the first may be too restrictive for emergency safety reviewers. Before implementation, confirm which policy TruckSafe should enforce. Current Test was read only; no compliance documents, triggers, grants, functions or data were modified.
+
+### Trailer writer and trip-compliance trigger re-check — 29 December 2026
+
+The private.save_trailer RPC in Test follows the required parent-first protocol:
+- It snapshots old assigned_vehicle_id without locking the trailer.
+- It locks the distinct old/new vehicle parent rows in UUID order.
+- It then locks/revalidates the trailer row and performs insert/update.
+- The AFTER trailer assignment trigger sync_vehicle_trailer_count updates the vehicle row only after the parent lock is already held by save_trailer. The in-use trailer restrictions remain enforced.
+
+Trip activation's enforce_trip_compliance_documents trigger locks the vehicle first and assigned trailers in trailer-ID order before checking their compliance records. sync_trailer_trip_status then updates those same trailer rows in the AFTER trip trigger, after the trip-start path has already acquired the parent/child locks. This is consistent with the vehicle -> trailers order used by the trailer RPC and PR #94.
+
+No new trailer lock inversion was found in these exact Test definitions. The separate active-trip compliance document revocation/archive policy gap above remains unresolved and is not addressed by this lock-order result.
