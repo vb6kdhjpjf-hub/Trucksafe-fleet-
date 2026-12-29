@@ -54,13 +54,15 @@ RETURNS trigger LANGUAGE plpgsql AS
 CREATE TRIGGER tasks_set_updated_at
 BEFORE UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-CREATE TABLE public.trips(fleet_id uuid NOT NULL, task_id uuid NOT NULL);
+CREATE TABLE public.trips(fleet_id uuid NOT NULL, task_id uuid NOT NULL, driver_id uuid, status text);
 CREATE TABLE public.daily_work_plan_tasks(fleet_id uuid NOT NULL, plan_id uuid NOT NULL, task_id uuid NOT NULL);
-CREATE TABLE public.daily_work_plans(id uuid PRIMARY KEY, fleet_id uuid NOT NULL, status text NOT NULL);
-CREATE TABLE public.shipments(fleet_id uuid NOT NULL, task_id uuid NOT NULL, status text NOT NULL);
+CREATE TABLE public.daily_work_plans(id uuid PRIMARY KEY, fleet_id uuid NOT NULL, driver_id uuid, status text NOT NULL);
+CREATE TABLE public.shipments(fleet_id uuid NOT NULL, task_id uuid NOT NULL, assigned_driver_id uuid, status text NOT NULL);
 SQL
 
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055101_prevent_driver_deactivation_with_reserved_work.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055110_prevent_driver_licence_expiry_with_reserved_work.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055119_revoke_direct_task_table_writes.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229055150_task_write_revision_audit_idempotency.sql
 
@@ -87,6 +89,22 @@ BEGIN
   );
 
   SELECT revision INTO v_old_revision FROM public.tasks WHERE id=v_task_id;
+
+  -- A reserved task must block driver deactivation and licence expiry changes.
+  BEGIN
+    UPDATE public.drivers SET status='off_duty'
+    WHERE id='22222222-2222-2222-2222-222222222222';
+    RAISE EXCEPTION 'Expected driver deactivation guard to reject reserved task';
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    NULL;
+  END;
+  BEGIN
+    UPDATE public.drivers SET license_expires_at='2000-01-01'
+    WHERE id='22222222-2222-2222-2222-222222222222';
+    RAISE EXCEPTION 'Expected driver licence guard to reject expiry with reserved task';
+  EXCEPTION WHEN SQLSTATE '23514' THEN
+    NULL;
+  END;
 
   -- Same create request and same payload must replay the original task.
   v_result := public.save_task(
