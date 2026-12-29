@@ -468,3 +468,26 @@ A direct function-definition scan found:
 - No live task-assignment trigger checks active driver status or licence expiry; task assignment can therefore persist an expired/inactive driver reference even though later trip start rejects it.
 
 This is a consistency/UX gap as well as a security boundary issue. The final parent-first reservation RPC/trigger design must reject inactive or expired drivers at assignment and plan activation, while keeping the final trip-start checks as a second fail-closed gate. The current code-only standalone-plan membership guard does not address licence eligibility.
+
+
+## Direct driver-status and task-cancellation write boundary — fresh Test verification (29 December 2026)
+
+A further read-only Test catalog check confirms the live driver state guard is narrower than the UI's deactivation preflight:
+
+- `authenticated` has table-level SELECT, INSERT, UPDATE and DELETE grants on both `public.drivers` and `public.tasks`. Effective row access remains subject to RLS.
+- Driver INSERT/UPDATE/DELETE RLS policies are limited to owner/fleet_manager. Driver SELECT additionally permits dispatchers/safety managers and the assigned driver.
+- Task INSERT/UPDATE policies permit owner/fleet_manager/dispatcher, with status and assignment-pair constraints. Task UPDATE's WITH CHECK rejects a row only when an active trip exists for that task; it does not atomically reject a planned trip, a daily-plan reservation, or all linked shipment reservation states.
+- Live `drivers_active_trip_state_consistency` is a DEFERRABLE INITIALLY DEFERRED constraint trigger after driver status updates. Its function checks only active trips and active daily work plans. It does not check planned trips, assigned/in-progress tasks, planned plans, or open shipments.
+- The driver page separately pre-reads planned/active trips, assigned/in-progress tasks, planned/active daily plans, and open shipments, then directly updates `drivers.status`. These checks and the UPDATE are separate requests and can race.
+- The task page separately pre-reads task status and linked trips before direct UPDATE; cancellation separately checks planned/active trips before a direct status update. These checks are not atomic with the write.
+- The current Test `guard_driver_task_update` trigger is a driver self-service guard; it does not implement manager-side active/licence reservation validation. The current open-shipment vehicle trigger locks the vehicle after the task row has already been locked.
+
+The correct next implementation unit is not an isolated driver trigger. Driver deactivation, task create/edit/reassign/cancel, shipment assignment/status transitions, daily-plan activation/attachment, and trip start/finish must share one parent-first reservation protocol. In particular:
+1. Acquire affected driver and vehicle parent locks in a globally agreed order before task, plan, shipment, stop, or trip child-row locks.
+2. Validate driver active status and licence expiry inside the same transaction for every new reservation and plan activation; keep trip-start checks as a second fail-closed gate.
+3. Reject driver deactivation transactionally while any planned/active trip, assigned/in-progress task, planned/active daily plan, or open shipment remains.
+4. Make cancellation and reassignment compare the expected task revision and validate trip/plan/shipment membership atomically; append an audit event in the same transaction.
+5. Migrate every browser caller to the controlled RPC boundary before revoking direct authenticated INSERT/UPDATE; preserve manager role scope and driver self-service status transitions.
+6. Add deterministic concurrent-session tests for deactivation vs each reservation path, cancellation vs trip/plan activation, and assignment changes vs trip start/finish.
+
+No database functions, triggers, grants, RLS policies, migration history, or business rows were changed by this inspection. This is documentation of the confirmed Test state, not a claim that the write-boundary fix has been implemented.
