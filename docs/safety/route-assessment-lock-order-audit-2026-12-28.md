@@ -157,3 +157,16 @@ The guard's business rule should be expressed in terms of work ownership, not a 
 ### Evidence and non-actions
 
 The Test database currently contains three shipment rows, four task rows, and zero daily work plans. These counts are only the current Test snapshot; no attempt was made to manufacture operational records or reproduce the conflict. The trigger/function/schema inspection was read-only. No task, shipment, plan, trigger, migration history, or Edge Function was changed. No Production access or write was performed.
+
+### Trigger execution-surface verification — 29 December 2026
+
+A second read-only catalog check verified the trigger's execution boundary:
+
+- The trigger is enabled in ordinary mode (tgenabled = 'O').
+- The trigger function is owned by postgres.
+- Its explicit function ACL contains only the owner privilege; direct EXECUTE checks returned false for anon, authenticated, and service_role.
+- These ACL findings do not disable the trigger: the function is still invoked by PostgreSQL as the installed trigger. They only confirm that the function is not exposed as a directly callable RPC to those roles.
+
+This is a useful security property to preserve when the authoritative migration is recovered. Any reconstructed migration must retain the private schema, empty search path, owner-only direct execution, and the trigger's intended firing scope. The function's business predicate and lock order still require correction and concurrency testing; the current ACL does not resolve either issue.
+
+The repository tree was checked again on main, release/review-candidate-2026-12, the route-clearance base branch, the scanner integration branch, and the trailer-lock branch. None contains a migration defining this trigger or the exact Test history version. No source was synthesized and no database state was changed.
