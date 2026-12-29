@@ -26,6 +26,7 @@ DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
 END;
 $roles$;
 
@@ -69,6 +70,7 @@ end;
 $function$;
 REVOKE ALL ON FUNCTION public.activate_daily_work_plan(uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.activate_daily_work_plan(uuid,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.activate_daily_work_plan(uuid,uuid) TO service_role;
 
 CREATE FUNCTION public.start_daily_work_plan_trip(p_fleet_id uuid, p_plan_id uuid, p_checklist jsonb) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
@@ -104,6 +106,7 @@ end;
 $function$;
 REVOKE ALL ON FUNCTION public.start_daily_work_plan_trip(uuid,uuid,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.start_daily_work_plan_trip(uuid,uuid,jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.start_daily_work_plan_trip(uuid,uuid,jsonb) TO service_role;
 
 CREATE FUNCTION public.record_daily_load_operation(
   p_fleet_id uuid, p_plan_id uuid, p_stop_id uuid, p_event_key uuid,
@@ -154,6 +157,7 @@ end;
 $function$;
 REVOKE ALL ON FUNCTION public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer) TO service_role;
 SQL
 
 # Apply the exact migration under test to the disposable PostgreSQL service.
@@ -179,6 +183,7 @@ BEGIN
       RAISE EXCEPTION 'Empty search_path lost for %',sig;
     END IF;
     IF NOT has_function_privilege('authenticated',sig,'EXECUTE') THEN RAISE EXCEPTION 'authenticated EXECUTE lost for %',sig; END IF;
+    IF NOT has_function_privilege('service_role',sig,'EXECUTE') THEN RAISE EXCEPTION 'service_role EXECUTE lost for %',sig; END IF;
     IF has_function_privilege('anon',sig,'EXECUTE') THEN RAISE EXCEPTION 'anon can execute %',sig; END IF;
   END LOOP;
 
@@ -209,4 +214,4 @@ END;
 $assert$;
 SQL
 
-echo "Daily-plan migration fixture passed: actual migration applied to disposable PostgreSQL; all three lock orders, SECURITY DEFINER, empty search_path, and authenticated-only EXECUTE verified."
+echo "Daily-plan migration fixture passed: actual migration applied to disposable PostgreSQL; all three lock orders, SECURITY DEFINER, empty search_path, and authenticated/service_role EXECUTE and anon denial verified."
