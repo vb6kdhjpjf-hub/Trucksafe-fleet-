@@ -375,7 +375,7 @@ test("repository migration source preserves its shipment-evidence-before-task fi
 test("audit explicitly separates repository migration contracts from current live Test lock order", () => {
   assert.match(lockAudit, /Corrected operational lock sequence — fresh Test function-definition read/i);
   assert.match(lockAudit, /`finish_trip`:.*locks driver -> vehicle -> daily plan/i);
-  assert.match(lockAudit, /`create_shipment_for_customer`\(\.\.\., p_task_id\): reads task assignment without a lock, invokes the base customer\/idempotency shipment-creation path first/i);
+  assert.match(lockAudit, /`create_shipment_for_customer\(\.\.\., p_task_id\)`: reads task assignment without a lock, invokes the base customer\/idempotency shipment-creation path first/i);
   assert.match(lockAudit, /earlier description of task-linked shipment creation as task-first is reversed/i);
   assert.match(lockAudit, /activate_daily_work_plan.*licence expiry/i);
 });
