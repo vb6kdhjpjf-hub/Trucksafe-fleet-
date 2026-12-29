@@ -146,7 +146,9 @@ test("daily-plan creation and activation lock the driver before vehicle/plan and
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
   assert.match(driverOffDutyMigration, /NEW\.status IS DISTINCT FROM 'active'/);
+  assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
   assert.match(driverLicenceMigration, /NEW\.license_expires_at IS NULL/);
+  assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
   for (const source of [driverOffDutyMigration, driverLicenceMigration]) {
     assert.match(source, /public\.trips/);
     assert.match(source, /public\.tasks/);
