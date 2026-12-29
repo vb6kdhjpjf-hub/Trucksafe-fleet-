@@ -154,12 +154,12 @@ test("daily-plan task attachment locks driver and vehicle before plan and sorts 
   );
   const driver = planBlock.indexOf("public.drivers");
   const vehicle = planBlock.indexOf("public.vehicles");
-  const plan = planBlock.indexOf("public.daily_work_plans");
+  const plan = planBlock.lastIndexOf("from public.daily_work_plans");
   assert.ok(driver >= 0 && vehicle > driver && plan > vehicle);
   assert.match(planBlock, /FOR UPDATE/i);
   assert.match(planBlock, /assignment changed concurrently/);
   assert.match(dailyPlanTaskAttachMigration, /order by input\.task_id/i);
-  assert.match(dailyPlanTaskAttachMigration, /foreach v_task_id in array p_task_ids/i);
+  assert.match(dailyPlanTaskAttachMigration, /v_new_loop text[\\s\\S]*order by input\\.task_id/i);
 });
 
 test("driver off-duty and licence-expiry guards inspect reserved work without child-row locks", () => {
