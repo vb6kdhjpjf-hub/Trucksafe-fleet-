@@ -349,3 +349,27 @@ The function-definition inventory was expanded to include shipment creation and 
 This read-only function inventory found the following database function writers among the operational tables: `activate_daily_work_plan`, `attach_daily_work_plan_tasks`, `create_daily_work_plan`, `create_shipment`, both `create_shipment_for_customer` overloads, `finish_trip`, `link_shipment_customer`, `reassign_shipment_vehicle`, `record_daily_load_operation`, `record_shipment_stop_result`, `start_daily_work_plan_trip`, `start_trip_with_inspection`, plus trailer and compliance trigger helpers. It does not include direct PostgREST writes or every trigger side effect, so it is not a complete inventory by itself.
 
 No SQL function, trigger, grant, RLS policy, or business row was changed. These findings add a required participant to the design and further confirm that no partial lock migration is safe.
+
+
+## Ordinary task-start bypass of active daily-plan controls — Test schema read-only (29 December 2026)
+
+The current Test definition of public.start_trip_with_inspection was checked against public.start_daily_work_plan_trip:
+
+- start_daily_work_plan_trip requires the daily plan to be active, verifies current weighing evidence (timestamp, source, reference), validates gross/axle limits against the reviewed vehicle profile, checks shipment/task/physical-stop mappings, and then creates a trip with daily_work_plan_id.
+- start_trip_with_inspection locks only the task, driver and vehicle. It does not reference daily_work_plan_tasks or daily_work_plan_id, and it does not check whether the task belongs to a planned/active daily plan.
+- The ordinary task-start RPC does not require the daily-plan weighing evidence or ordered physical-stop mapping checks.
+
+Therefore, during the interval after plan activation and before the daily-plan trip has promoted its tasks, a manager/driver can potentially start an attached task through the ordinary RPC instead of the daily-plan path. That ordinary path may bypass the daily-plan-specific weighing and route-stop preconditions. This is a source-level gap; no business rows were created and no runtime start was attempted.
+
+This also creates a separate lock inversion:
+- Ordinary start_trip_with_inspection locks task -> driver -> vehicle.
+- Daily-plan start locks driver -> plan -> vehicle -> task UPDATE.
+If ordinary start holds the task while waiting for the driver, and daily-plan start holds the driver while later waiting for the same task, the transactions can deadlock. The ordinary start RPC must be included in the same controlled parent-before-task protocol; a simple extra membership SELECT without serialization would leave a race.
+
+Required behavior to implement and test:
+1. A task attached to an active/planned daily plan cannot start through the standalone task RPC; it must start through the plan RPC that validates the complete route/load/stop evidence.
+2. The membership/status check must be atomic with trip creation and task state transition, under the canonical lock protocol.
+3. Both trip-start RPCs must eventually require and consume the same server-authoritative route assessment contract, with plan ID/load revision/ordered stops bound where applicable. No route provider approval is implied by this audit.
+4. Concurrent standalone start vs daily-plan start must produce exactly one valid outcome, no deadlock, no duplicate trip, and no bypass of weighing evidence.
+
+No function, trigger, grant, policy, or business row was changed. This is an additional blocker before route-clearance enforcement can be considered complete.
