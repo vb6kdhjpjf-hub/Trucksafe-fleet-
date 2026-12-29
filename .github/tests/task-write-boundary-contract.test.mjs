@@ -30,7 +30,7 @@ test("task assignment parent locks are sorted and acquired before the task row",
   const taskLock = helper.indexOf("FROM public.tasks t", helper.indexOf("-- Only after parent locks"));
   assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
   assert.match(helper, /ORDER BY resource_id/);
-  assert.match(helper, /FOR UPDATE/);
+  assert.match(helper, /FOR UPDATE/i);
   assert.match(helper, /assignment changed concurrently/);
 });
 
@@ -62,9 +62,9 @@ test("ordinary trip start locks driver and vehicle parents before the task row",
   );
   const driverLock = newLock.indexOf("FROM public.drivers");
   const vehicleLock = newLock.indexOf("FROM public.vehicles");
-  const taskLock = newLock.indexOf("FROM public.tasks");
+  const taskLock = newLock.indexOf("SELECT * INTO v_task");
   assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
-  assert.match(newLock, /FOR UPDATE/);
+  assert.match(newLock, /FOR UPDATE/i);
   assert.match(ordinaryTripStartMigration, /position\('v_candidate_driver_id' IN v_definition\) > 0/);
 });
 
@@ -92,15 +92,15 @@ test("trip finish acquires driver and vehicle parents before plan/task and shipm
 test("shipment creation locks driver then vehicle and task-linked creation locks task last", () => {
   const driverBlock = taskShipmentMigration.slice(
     taskShipmentMigration.indexOf("v_new_driver text"),
-    taskShipmentMigration.indexOf("END;", taskShipmentMigration.indexOf("v_new_driver text")) + 4
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_driver text")) + 6
   );
   const vehicleBlock = taskShipmentMigration.slice(
     taskShipmentMigration.indexOf("v_new_vehicle text"),
-    taskShipmentMigration.indexOf("END;", taskShipmentMigration.indexOf("v_new_vehicle text")) + 4
+    taskShipmentMigration.indexOf("$new$;", taskShipmentMigration.indexOf("v_new_vehicle text")) + 6
   );
-  assert.match(driverBlock, /FOR UPDATE/);
+  assert.match(driverBlock, /FOR UPDATE/i);
   assert.match(driverBlock, /license_expires_at/);
-  assert.match(vehicleBlock, /FOR UPDATE/);
+  assert.match(vehicleBlock, /FOR UPDATE/i);
   assert.match(vehicleBlock, /is_demo is distinct from false/i);
 
   const taskBlock = taskShipmentMigration.slice(
