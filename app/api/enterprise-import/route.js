@@ -1,9 +1,7 @@
+import { createClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import { readJsonBodyLimited } from "../../../lib/request-body-limits.mjs";
-import {
-  authenticateEnterpriseImportRequest,
-  authorizeEnterpriseImportFleetOwner
-} from "../../../lib/enterprise-import-auth.mjs";
+import { resolveFleetApiAccess } from "../../../lib/fleet-api-access.mjs";
 
 export const runtime = "nodejs";
 
@@ -21,7 +19,7 @@ const SCHEMA_FIELDS = {
   ]
 };
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
 function jsonError(error, status = 400, extra = {}) {
   return Response.json({ ok: false, error, ...extra }, { status, headers: NO_STORE_HEADERS });
@@ -45,25 +43,35 @@ function isPlainObject(value) {
 }
 
 export async function POST(request) {
-  const contentType = request.headers.get("content-type") || "";
-  if (!contentType.toLowerCase().includes("application/json")) {
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
     return jsonError("content_type_must_be_json", 415);
   }
 
-  const auth = await authenticateEnterpriseImportRequest(request);
-  if (!auth.ok) return jsonError(auth.error, auth.status);
+  const authorization = request.headers.get("authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token || token.length > 8192) return jsonError("AUTH_REQUIRED", 401);
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !publishableKey) return jsonError("DATABASE_NOT_CONFIGURED", 503);
+
+  const db = createClient(supabaseUrl, publishableKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
+  const gate = await resolveFleetApiAccess(db, token, { allowedRoles: ["owner"] });
+  if (gate.status === 401) return jsonError("AUTH_INVALID", 401);
+  if (gate.status !== 200) return jsonError("FLEET_OWNER_REQUIRED", 403);
+  const { membership } = gate.data;
 
   const bodyResult = await readJsonBodyLimited(request, MAX_REQUEST_BYTES);
-  if (!bodyResult.ok) return jsonError(bodyResult.error, bodyResult.status);
+  if (!bodyResult.ok) return jsonError(bodyResult.reason || bodyResult.error, bodyResult.status);
 
   const body = bodyResult.value;
   if (!isPlainObject(body)) return jsonError("invalid_request");
+  if (body.fleetId && body.fleetId !== membership.fleet_id) return jsonError("FLEET_SCOPE_MISMATCH", 403);
 
-  const fleetId = typeof body.fleetId === "string" ? body.fleetId : "";
-  if (!UUID_RE.test(fleetId)) return jsonError("invalid_fleet_id");
-
-  const authorization = await authorizeEnterpriseImportFleetOwner(auth.supabase, auth.userId, fleetId);
-  if (!authorization.ok) return jsonError(authorization.error, authorization.status);
+  const fleetId = membership.fleet_id;
 
   if (body.action === "create") {
     const datasetKey = body.datasetKey;
@@ -82,13 +90,12 @@ export async function POST(request) {
       !SCHEMA_FIELDS[datasetKey].includes(field) || !Number.isSafeInteger(source) || source < 0 || source >= 100
     )) return jsonError("invalid_mapping");
 
-    const sourceLabel = safeSourceLabel(body.fileName);
-    if (!sourceLabel.toLowerCase().endsWith(".csv")) return jsonError("csv_file_name_required");
     const sourceIndexes = mappingEntries.map(([, source]) => source);
     if (new Set(sourceIndexes).size !== sourceIndexes.length) return jsonError("duplicate_source_column_mapping");
     const canonicalMapping = Object.fromEntries(mappingEntries.sort(([a], [b]) => a.localeCompare(b)));
     const requiredField = datasetKey === "drivers" ? "full_name" : "registration_number";
     if (!Object.hasOwn(canonicalMapping, requiredField)) return jsonError("required_mapping_missing");
+
     const mappingFingerprint = sha256(JSON.stringify(canonicalMapping));
     const schemaFingerprint = sha256(JSON.stringify({
       schema: "trucksafe-enterprise-import-inline-csv",
@@ -97,7 +104,10 @@ export async function POST(request) {
       fields: SCHEMA_FIELDS[datasetKey]
     }));
 
-    const { data, error } = await auth.supabase.rpc("create_enterprise_import_inline_csv_job", {
+    const sourceLabel = safeSourceLabel(body.fileName);
+    if (!sourceLabel.toLowerCase().endsWith(".csv")) return jsonError("csv_file_name_required");
+
+    const { data, error } = await db.rpc("create_enterprise_import_inline_csv_job", {
       p_fleet_id: fleetId,
       p_source_label: sourceLabel,
       p_source_checksum: body.sourceChecksum,
@@ -108,10 +118,11 @@ export async function POST(request) {
       p_request_id: randomUUID()
     });
 
-    if (error || !data?.job_id || !data?.dataset_id) {
-      return jsonError("import_job_creation_failed", 500);
-    }
-    return Response.json({ ok: true, jobId: data.job_id, datasetId: data.dataset_id, revision: data.revision, state: data.state }, { headers: NO_STORE_HEADERS });
+    if (error || !data?.job_id || !data?.dataset_id) return jsonError("import_job_creation_failed", 500);
+    return Response.json({
+      ok: true, jobId: data.job_id, datasetId: data.dataset_id,
+      revision: data.revision, state: data.state
+    }, { headers: NO_STORE_HEADERS });
   }
 
   if (body.action === "stage") {
@@ -131,7 +142,7 @@ export async function POST(request) {
       if (Object.keys(row.normalized_record).length > 24) return jsonError("too_many_record_fields");
     }
 
-    const { data, error } = await auth.supabase.rpc("stage_enterprise_import_inline_csv_chunk", {
+    const { data, error } = await db.rpc("stage_enterprise_import_inline_csv_chunk", {
       p_fleet_id: fleetId,
       p_job_id: body.jobId,
       p_dataset_id: body.datasetId,
@@ -153,7 +164,7 @@ export async function POST(request) {
       return jsonError("invalid_import_revision");
     }
 
-    const { data, error } = await auth.supabase.rpc("finalize_enterprise_import_inline_csv_job", {
+    const { data, error } = await db.rpc("finalize_enterprise_import_inline_csv_job", {
       p_fleet_id: fleetId,
       p_job_id: body.jobId,
       p_dataset_id: body.datasetId,
@@ -162,7 +173,9 @@ export async function POST(request) {
     if (error || !data?.state) {
       return jsonError("import_finalization_failed", 409, { jobId: body.jobId, businessRowsChanged: false });
     }
-    return Response.json({ ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId, businessRowsChanged: false }, { headers: NO_STORE_HEADERS });
+    return Response.json({
+      ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId, businessRowsChanged: false
+    }, { headers: NO_STORE_HEADERS });
   }
 
   return jsonError("unsupported_action");
