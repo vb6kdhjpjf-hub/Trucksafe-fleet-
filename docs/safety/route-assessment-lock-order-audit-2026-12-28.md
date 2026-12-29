@@ -207,3 +207,18 @@ The multi-task route migration also defines `attach_daily_work_plan_tasks`, whic
 A safe redesign cannot simply move all task locks ahead of the plan lock. It must preserve plan -> task ordering for plan membership operations, establish deterministic UUID ordering for every multi-task path, and ensure the start path acquires task locks before driver/vehicle locks that task assignment can wait on. The exact ordering must be validated against FK checks, task reassignment, shipment creation/reassignment, stop-skip, load measurement, trailer/compliance gates and trip completion using deterministic two-session tests.
 
 The current source does not provide that proof. No lock-order migration or live Test change was made.
+
+### Assignment-trigger lock sequence confirmed from its defining migration
+
+The exact assignment-side ordering is now verified directly in `20261118194500_guard_task_assignment_eligibility.sql`:
+
+1. PostgreSQL has already acquired the task row lock for the UPDATE before the row-level BEFORE trigger runs.
+2. `private.validate_task_assignment()` locks the assigned driver row `FOR UPDATE`.
+3. It then locks the assigned vehicle row `FOR UPDATE`.
+4. The additional live Test trigger `private.reject_task_vehicle_if_open_shipment()` also locks the assigned vehicle row.
+
+This confirms the primary inversion without relying on an inferred foreign-key lock: assignment is task -> driver -> vehicle, while daily-plan start is driver -> plan -> vehicle -> task UPDATE. Either the driver lock or vehicle lock can be the waiting edge, depending on which transaction reaches it first.
+
+The multi-task attach RPC also iterates `p_task_ids` in caller-provided array order after locking the plan. It does not sort the UUIDs. Concurrent overlapping attach requests with different array orders can therefore lock the same task set in opposite orders. A fix should canonicalize task IDs before taking any task row locks, while retaining the plan-first boundary.
+
+This is a confirmed source-level lock graph, not a reproduced live deadlock. Deterministic two-session reproduction remains required before changing the live Test schema.
