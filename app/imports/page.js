@@ -431,7 +431,7 @@ export default function ImportsPage() {
           <div className="form-grid">
             {Object.entries(fields).map(([field, label]) => (
               <label key={field}>{label}
-                <select value={mapping[field] ?? ""} onChange={event => { setMapping(current => ({ ...current, [field]: event.target.value === "" ? "" : Number(event.target.value) })); setMessage(""); }}>
+                <select value={mapping[field] ?? ""} onChange={event => { setMapping(current => ({ ...current, [field]: event.target.value === "" ? "" : Number(event.target.value) })); setStageResult(null); setMessage(""); }}>
                   <option value="">לא לייבא</option>
                   {parsed.headers.map((header, index) => <option key={index} value={index}>{header}</option>)}
                 </select>
