@@ -39,12 +39,14 @@ on:
       - work/operational-lock-concurrency-tests-2026-12-29
       - chore/align-test-migration-versions-2026-12-29
       - feat/task-write-cas-audit-idempotency-2026-12-29
+      - fix/task-write-recovery-preserve-draft-2026-12-29
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
       - feat/route-clearance-load-revision-binding-2026-12-28
   pull_request:
     branches:
+      - feat/task-write-cas-audit-idempotency-2026-12-29
       - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
