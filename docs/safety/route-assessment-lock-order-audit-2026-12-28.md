@@ -276,3 +276,47 @@ A new trigger that waits on a fleet/operation advisory lock cannot safely retrof
 6. Add deterministic multi-session tests for direct API bypass denial, task create/edit/status authorization, reassignment-vs-start, attachment-vs-start, finish-vs-edit, and retry/error behavior before applying a Test migration.
 
 No client code, grants, RLS policies, triggers, or database functions were changed during this read-only verification. The Test database was inspected only. The task write cutover and global lock redesign remain unimplemented; route assessment must remain ungated and fail closed until this is resolved.
+
+
+## Candidate resource-scoped lock hierarchy — design only, not approved (29 December 2026)
+
+A further Test-schema read confirmed two useful existing patterns and one structural limitation:
+
+- `public.reassign_shipment_vehicle` locks the replacement vehicle before locking the shipment row. Its vehicle eligibility trigger re-locks the same vehicle in the same transaction; this is safe re-entrant locking and preserves parent-before-child ordering for that path.
+- Deferred trip/vehicle consistency triggers call `private.assert_driver_trip_status` and `private.assert_vehicle_trip_status`, which lock the driver or vehicle row at constraint-check time. Any redesigned trip path must account for these deferred locks and ensure it already owns the same parent row.
+- `daily_work_plan_tasks_unique_task` is unique only on `(fleet_id, plan_id, task_id)`; it does not enforce one open plan per task by itself. The RPC's cross-plan check plus task-row lock is currently responsible for rejecting a second open-plan attachment. Keep that check after the task lock and preserve its current semantics.
+
+### Preferred direction for enterprise scale
+
+A fleet-wide advisory mutex would be simpler to reason about, but it would serialize unrelated operations across every truck in a large fleet. It is therefore not the preferred default for TruckSafe's 200+ vehicle target.
+
+A candidate resource-scoped hierarchy to validate is:
+
+1. Driver parent rows, sorted by UUID.
+2. Vehicle parent rows, sorted by UUID (and assigned trailers in sorted UUID order where the operation touches trailer lifecycle).
+3. Daily-plan parent rows, sorted by UUID.
+4. Task rows, sorted by UUID.
+5. Shipment rows, sorted by UUID.
+6. Shipment-stop rows, sorted by shipment ID then sequence/UUID.
+7. Daily physical-stop and mapping rows in a documented stable order.
+8. Trip rows, only after all parent/operational rows needed by the operation are locked and the original trip identifiers are revalidated.
+
+This is a candidate hierarchy, not a migration instruction. Each operation may lock a subset, but must not acquire a later class and then subsequently request an earlier class. For any multi-resource task reassignment, the RPC must first read the old assignment without locking, lock the union of old/new driver IDs in sorted order, then the union of old/new vehicle IDs in sorted order, then lock the task and revalidate the assignment snapshot. If the snapshot changed while waiting, abort with a retryable conflict rather than taking newly discovered parent locks out of order.
+
+### Required path conversions before adoption
+
+- Ordinary trip start: replace task -> driver -> vehicle with driver -> vehicle -> task; read candidate IDs first, lock parents, then lock/revalidate the task.
+- Daily-plan activation/start: use driver -> vehicle -> plan -> tasks; the activation and start paths must agree, and attached task IDs must be locked in sorted UUID order.
+- Task create/edit/reassign/status: route through authenticated RPCs that acquire parent locks before task row locks. Remove the direct authenticated PostgREST INSERT/UPDATE path only after all callers have moved and read-back proves the replacement grants/RPCs.
+- Daily load/stop skip: preserve the driver-before-plan relationship; add/retain the vehicle parent lock only where required by the chosen hierarchy, then lock plan and subordinate stop rows.
+- Daily task attachment: resolve plan's driver/vehicle, lock those parents, then plan, then task rows sorted by UUID; revalidate plan status and assignments.
+- Trip finish: read trip identifiers without locking, then lock driver -> vehicle -> plan -> task -> shipments/stops in the agreed order; lock and revalidate the trip row last. This requires a carefully tested rewrite because the current implementation is task -> driver -> plan -> vehicle.
+- Shipment vehicle reassignment: preserve vehicle-before-shipment; if driver assignment participates in validation, lock driver before vehicle and revalidate shipment assignment before updating. Existing RPC already locks the candidate vehicle before shipment.
+- Delivery proof: shipment -> shipment-stop is a child-only path and may remain a subset only if it never requests driver, vehicle, plan or task locks later in the same transaction.
+- Trailer lifecycle: preserve vehicle -> trailer; trip triggers that change trailer status must be proven compatible with the parent lock already held by the trip path.
+
+### Rejection criteria
+
+Do not adopt this hierarchy unless source inventory proves every direct SQL, PostgREST, RPC, trigger, deferred constraint, Edge Function, scheduled job and service-role path either follows the same hierarchy or is a child-only path that never waits for a parent. Add deterministic two-/three-session tests for every race listed above, including opposite UUID order and stale pre-read/revalidation. Test must also prove no duplicate plan membership, no lost assignment, no duplicate trip, no missing delivery evidence, no privilege escalation, and preserved audit/idempotency behavior.
+
+No code, grants, RLS, triggers, migrations, or business rows were changed for this design note. The proposed hierarchy is not yet implemented or approved.
