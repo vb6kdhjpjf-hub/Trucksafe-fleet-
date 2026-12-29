@@ -456,3 +456,15 @@ Required replacement:
 5. Add deterministic races for driver deactivation vs task assignment, shipment creation, shipment stop-result/partial delivery, trip start and plan activation.
 
 No driver/task/shipment function, trigger, grant, policy, or business row was changed. This is a Test-only schema finding; no Production project was accessed or modified.
+
+
+### Driver licence expiry coverage in the current Test RPCs
+
+A direct function-definition scan found:
+- start_trip_with_inspection checks license_expires_at before trip start.
+- start_daily_work_plan_trip checks license_expires_at before daily-plan trip start.
+- activate_daily_work_plan does not check license_expires_at before changing the plan to active.
+- create_shipment and both create_shipment_for_customer overloads do not check license_expires_at when reserving a driver for shipment work.
+- No live task-assignment trigger checks active driver status or licence expiry; task assignment can therefore persist an expired/inactive driver reference even though later trip start rejects it.
+
+This is a consistency/UX gap as well as a security boundary issue. The final parent-first reservation RPC/trigger design must reject inactive or expired drivers at assignment and plan activation, while keeping the final trip-start checks as a second fail-closed gate. The current code-only standalone-plan membership guard does not address licence eligibility.
