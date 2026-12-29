@@ -405,3 +405,25 @@ A fail-closed migration has been added to this branch:
 Validation: product-branch push run #1865 passed the complete unit/safety CI job. The live ClamAV integration job was skipped because the private scanner worker is not provisioned.
 
 This migration has **not** been applied to Supabase Test. The current Test daily-plan start still conflicts with the ownership-blind task open-shipment trigger, and the broader task/vehicle lock inversion is unresolved. Applying only the standalone-start guard would remove an unsafe bypass without restoring a working daily-plan start path; wait until the task/vehicle trigger and controlled write protocol are corrected together. No Test or Production database function, schema, grant, policy or business row was changed.
+
+## Direct task mutation boundary — exact UI write inventory (29 December 2026)
+
+A focused source read of `app/tasks/page.js` confirms three authenticated-browser write paths remain:
+
+1. **Create:** direct `tasks.insert(payload)`. The payload includes fleet ID, title, task type, description, pickup/delivery addresses, scheduled time, assigned driver, assigned vehicle, derived pending/assigned status, and a client-supplied `created_by`.
+2. **Edit/reassign:** direct `tasks.update(...)` of title/type/description/addresses/schedule/driver/vehicle/status, with a client-side pre-read of task status and linked trip, followed by a status-filtered UPDATE. The pre-read is not atomic with the UPDATE. The task BEFORE trigger can acquire a vehicle lock after PostgreSQL has locked the task row.
+3. **Manual status/cancel:** direct `tasks.update({status})`. Cancellation first checks for planned/active trips in a separate query, then writes status in a separate request; that check is therefore raceable and must move into the same database transaction as the status change.
+
+The UI's local validation of driver activity, licence expiry, vehicle availability, and same-fleet membership is useful feedback only; it cannot be the authorization or integrity boundary. Database-side mutation must re-resolve the authenticated actor and fleet role, derive `created_by` from `auth.uid()`, validate driver/vehicle pair completeness and same-fleet ownership, check active driver/licence and vehicle eligibility using the eventual canonical lock protocol, reject edits after trip creation/start, and enforce cancellation eligibility atomically.
+
+### Required controlled-write contract before revoking direct writes
+
+- Provide authenticated create, edit/reassign, and status-transition operations (separate RPCs or one strictly typed operation RPC). No browser-supplied actor ID, role, or trusted fleet identity.
+- Every operation must validate allowed status transitions and all referenced rows inside one transaction, with a stable, reviewed lock order shared with plan start/finish, task-linked shipment creation, vehicle/trailer lifecycle, and shipment writers. Do not invent a task-first or driver-first prefix before the global wait-for graph is resolved.
+- Use an expected task revision (or equivalent compare-and-swap token) for edits so stale forms cannot overwrite newer operator changes. The database must return an explicit conflict when the revision/status changed.
+- Append an immutable task audit event in the same transaction for create, edit, reassignment, cancellation, and other allowed transitions. Record actor, fleet, task, operation, before/after values or canonical safe diff, request/idempotency key, and timestamp; do not store credentials or unnecessary personal data.
+- Make cancellation's no-planned/no-active-trip rule transactional. Reconcile task membership in planned/active/completed daily plans before permitting cancellation or reassignment; do not silently detach or strand a task.
+- Preserve existing role-scoped SELECT access. After all callers (web UI, API routes, Edge Functions, service-role jobs and any integrations) are inventoried and migrated, revoke direct authenticated INSERT/UPDATE and prove the RPC grants/policies cannot be bypassed.
+- Add deterministic database concurrency tests for edit/reassign vs ordinary start, edit/reassign vs daily-plan start, cancellation vs plan activation/start, task-linked shipment creation vs start/finish, and concurrent attachment of overlapping task IDs in different input orders. Assert both no deadlock and correct final membership/assignment/trip/audit state.
+
+No task mutation RPC, grant change, policy change, or migration was made as part of this contract documentation. The global lock-order blocker remains open; canonical sorting of one input array alone is not a sufficient remediation.
