@@ -73,7 +73,7 @@ test("API authenticates the caller, enforces fleet-owner access and bounded chun
   assert.match(route, /resolveFleetApiAccess\(db, token, \{ allowedRoles: \["owner"\] \}\)/);
   assert.match(route, /membership\.fleet_id/);
   assert.match(route, /MAX_REQUEST_BYTES = 4 \* 1024 \* 1024/);
-  assert.match(route, /Cache-Control": "no-store"/);
+  assert.match(route, /Cache-Control": "no-store(?:, max-age=0)?"/);
   assert.match(route, /CHUNK_SIZE = 250/);
   assert.match(route, /sourceLabel\.toLowerCase\(\)\.endsWith\("\.csv"\)/);
   assert.match(route, /new Set\(sourceIndexes\)/);
