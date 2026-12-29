@@ -235,7 +235,7 @@ test("daily-plan trip start audit detects its task-row UPDATE after driver, plan
     "update public.tasks t set status='in_progress'"
   ]);
   assert.match(lockAudit, /task -> vehicle versus vehicle -> task/i);
-  assert.match(lockAudit, /PostgreSQL acquires a row lock for each task updated/i);
+  assert.match(lockAudit, /The UPDATE must lock each task row/i);
   assert.match(lockAudit, /Candidate remediation sequence — withdrawn pending global lock-order redesign/i);
   assert.match(lockAudit, /Do not implement the earlier pre-lock proposal/i);
 });
@@ -279,7 +279,7 @@ test("multi-task attach lock order warning matches caller-ordered task iteration
   );
   assert.match(attach, /foreach v_task_id in array p_task_ids/i);
   assert.match(lockAudit, /caller-(?:provided|supplied) array order/i);
-  assert.match(lockAudit, /canonicalize task IDs/i);
+  assert.match(lockAudit, /Canonical UUID ordering is a required independent improvement/i);
 });
 
 
