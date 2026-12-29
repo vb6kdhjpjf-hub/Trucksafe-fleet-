@@ -20,7 +20,7 @@ BEGIN
       SELECT 1 FROM public.tasks t
       WHERE t.fleet_id = NEW.fleet_id
         AND t.assigned_driver_id = NEW.id
-        AND t.status IN ('assigned', 'in_progress')
+        AND t.status IN ('pending', 'assigned', 'in_progress')
     ) OR EXISTS (
       SELECT 1 FROM public.daily_work_plans p
       WHERE p.fleet_id = NEW.fleet_id
