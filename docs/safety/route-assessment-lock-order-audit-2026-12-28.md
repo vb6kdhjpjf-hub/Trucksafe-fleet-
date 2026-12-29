@@ -104,20 +104,23 @@ Both trip-start RPCs promote task status to `in_progress`: `start_trip_with_insp
 Before relying on daily-plan start or adding route-clearance consumption, locate the owning migration and redesign this guard so it permits only shipments explicitly belonging to the same task or the same active daily plan with matching fleet/driver/vehicle, while continuing to reject unrelated open shipments. Add rollback-only and two-session tests proving that valid single-task and multi-task daily runs can start, and that cross-plan/cross-driver/cross-vehicle shipment conflicts remain blocked. Do not remove the guard or broadly exempt all shipments on a vehicle.
 
 
-## Candidate remediation sequence — design only, not yet implemented
+## Candidate remediation sequence — withdrawn pending global lock-order redesign
 
-A candidate way to remove the daily-start task/driver cycle is to lock the complete, stable set of tasks attached to an already-active plan before acquiring the driver lock, then preserve the existing driver -> plan -> vehicle parent sequence:
+The earlier candidate proposal to lock all plan task rows before acquiring the driver lock is withdrawn. The newly verified lock graph shows that this would conflict with existing writers:
 
-1. Read the active plan's task IDs as a candidate set and sort them by UUID.
-2. Lock those task rows in that stable order before taking the driver lock. Verify every candidate row still belongs to the fleet.
-3. Lock driver -> plan -> vehicle in the current established order.
-4. After acquiring the plan lock, re-read the plan's task membership and compare it exactly with the pre-locked candidate set. Abort and ask the caller to retry if the set differs; never update a task row that was not pre-locked.
-5. Update task statuses only after proving every affected task row is already locked by this transaction.
+- Task attachment currently locks plan -> task.
+- Driver stop-skip currently locks driver -> plan.
+- Trip completion currently locks task -> driver -> plan -> vehicle.
+- Task assignment begins with the task row lock, then its BEFORE trigger locks driver -> vehicle.
+- Daily-plan trip start currently locks driver -> plan -> vehicle -> task UPDATE.
 
-This is a candidate, not an approved implementation. It relies on the active-plan invariant that task attachment is allowed only while the plan is planned, and still requires checking activation-vs-attachment races, task assignment triggers, plan cancellation, and every task membership writer. The same pattern should be evaluated for daily-plan completion, whose current implementation locks the plan's task rows after the vehicle. Do not assume the candidate is safe until the full graph is tested.
+No single safe replacement order has yet been proven across these paths. In particular, simply moving task locks before driver/plan locks could create a plan/task cycle with attachment or completion; moving the plan lock before task rows could conflict with task-first completion; moving driver after plan could conflict with driver-first stop-skip.
 
-Required two-session tests include: task reassignment vs daily start; task attachment vs plan activation/start; driver stop-skip vs start; load operation vs start; daily start vs finish; daily finish vs task status/assignment mutation; and vehicle/trailer mutation vs start/finish. Each test must assert both no deadlock and correct final state (exactly one trip, no stale assignment, no skipped or newly attached stop omitted from the route snapshot).
+Do not implement the earlier pre-lock proposal. First design one canonical order for task, driver, plan, vehicle and subordinate shipment/stop rows, then refactor every writer that participates in that graph. This may require replacing direct task-assignment writes with a controlled RPC that can acquire parent locks before the task row is changed, and changing task attachment/completion to the same order. Preserve all existing validation, authorization, audit and idempotency semantics.
 
+Required two-session tests must cover at minimum: task reassignment vs daily start; task attachment vs activation/start; driver stop-skip vs start; load operation vs start; daily start vs finish; daily finish vs task status/assignment mutation; shipment reassignment and proof writes vs finish; and vehicle/trailer mutation vs start/finish. Each must assert no deadlock and correct final state (exactly one trip, no stale assignment, no omitted or duplicated stop, no unverified load or delivery evidence).
+
+Until the global graph is resolved and those races pass, the task/driver/plan/vehicle lock protocol is not approved for live migration.
 
 ## Task-assignment trigger interaction — do not add task locks after driver lock
 
