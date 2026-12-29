@@ -59,6 +59,26 @@ export default function TasksPage() {
     return `trucksafe.task-write.${fleet?.id || "no-fleet"}.${authUserIdRef.current || "no-user"}.${target}.${action}.${revision || "new"}`;
   }
 
+  function taskWriteDraftScope() {
+    return `trucksafe.task-write.${fleet?.id || "no-fleet"}.${authUserIdRef.current || "no-user"}.create-draft`;
+  }
+
+  function getTaskWriteDraftId() {
+    const scope = taskWriteDraftScope();
+    let draftId = null;
+    try { draftId = typeof window !== "undefined" ? window.sessionStorage.getItem(scope) : null; } catch {}
+    if (!draftId) {
+      if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") return null;
+      draftId = crypto.randomUUID();
+      try { if (typeof window !== "undefined") window.sessionStorage.setItem(scope, draftId); } catch {}
+    }
+    return draftId;
+  }
+
+  function clearTaskWriteDraftId() {
+    try { if (typeof window !== "undefined") window.sessionStorage.removeItem(taskWriteDraftScope()); } catch {}
+  }
+
   function getTaskWriteRequestId(scope) {
     const cached = taskWriteRequestIdsRef.current.get(scope);
     if (cached) return cached;
@@ -347,9 +367,23 @@ export default function TasksPage() {
         p_request_id: requestId
       });
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
-      if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
+      if (error) {
+        if (!editingTaskId && error.message?.includes("already been used with different data")) {
+          clearTaskWriteRequestId(requestScope);
+          clearTaskWriteDraftId();
+          setNewTaskDraftId(null);
+          await loadWorkspace(session.user, generation);
+          if (isCurrentAuthSession(generation, requestingUserId)) {
+            setMessage("בקשת שמירה קודמת כבר נשמרה עם פרטים אחרים. רעננתי את רשימת המשימות; בדוק אם המשימה כבר נוצרה לפני פתיחת משימה חדשה.");
+          }
+          return;
+        }
+        setMessage("לא הצלחנו לשמור את המשימה: " + error.message);
+        return;
+      }
       if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
       clearTaskWriteRequestId(requestScope);
+      if (!editingTaskId) clearTaskWriteDraftId();
       setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(null);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) {
@@ -608,7 +642,7 @@ export default function TasksPage() {
         </article>)}</div>}
       </section>
       <section className="fleet-panel">
-        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
+        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(getTaskWriteDraftId()); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
         {showForm && canManageTasks && <form className="task-form" onSubmit={saveTask}>
           <div className="driver-form-title">{editingTaskId ? "עריכת פרטי משימה" : "פרטי המשימה"}</div>
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
