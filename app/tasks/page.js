@@ -37,6 +37,7 @@ export default function TasksPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editingTaskRevision, setEditingTaskRevision] = useState(null);
+  const [newTaskDraftId, setNewTaskDraftId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -53,8 +54,9 @@ export default function TasksPage() {
   const authUserIdRef = useRef(null);
   const taskWriteRequestIdsRef = useRef(new Map());
 
-  function taskWriteRequestScope(taskId, action, revision = "new") {
-    return `trucksafe.task-write.${fleet?.id || "no-fleet"}.${authUserIdRef.current || "no-user"}.${taskId || "create"}.${action}.${revision || "new"}`;
+  function taskWriteRequestScope(taskId, action, revision = "new", draftId = null) {
+    const target = taskId || `create-${draftId || "missing-draft"}`;
+    return `trucksafe.task-write.${fleet?.id || "no-fleet"}.${authUserIdRef.current || "no-user"}.${target}.${action}.${revision || "new"}`;
   }
 
   function getTaskWriteRequestId(scope) {
@@ -103,7 +105,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setRouteStops([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); taskWriteRequestIdsRef.current.clear();
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(null); taskWriteRequestIdsRef.current.clear();
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         authUserIdRef.current = nextUserId;
         if (typeof window !== "undefined") window.location.reload();
@@ -119,7 +121,7 @@ export default function TasksPage() {
         setTrackingTripId(null);
         setSession(null); setFleet(null); setTasks([]); setTrips([]); setRouteTasks([]); setRouteShipments([]); setInspections([]);
         setDrivers([]); setVehicles([]); setCurrentDriverId(null);
-        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); taskWriteRequestIdsRef.current.clear();
+        setForm(emptyForm); setShowForm(false); setBusy(false); setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(null); taskWriteRequestIdsRef.current.clear();
         setPreTripTask(null); setPreTripChecks({}); setPreTripDefectDetails(""); setMessage("");
         router.replace("/");
       }
@@ -259,6 +261,7 @@ export default function TasksPage() {
       });
       setEditingTaskId(task.id);
       setEditingTaskRevision(latestTask.data.revision);
+      setNewTaskDraftId(null);
       setShowForm(true);
       setMessage("עריכת המשימה פתוחה. השינויים יישמרו רק לאחר לחיצה על שמירת שינויים.");
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -275,6 +278,7 @@ export default function TasksPage() {
     setShowForm(false);
     setEditingTaskId(null);
     setEditingTaskRevision(null);
+    setNewTaskDraftId(null);
     setForm(emptyForm);
   }
 
@@ -317,10 +321,14 @@ export default function TasksPage() {
         assigned_vehicle_id: form.assigned_vehicle_id || null,
         status: form.assigned_driver_id && form.assigned_vehicle_id ? "assigned" : "pending",
       };
+      if (!editingTaskId && !newTaskDraftId) {
+        throw new Error("לא ניתן לזהות את טופס המשימה. סגור ופתח טופס חדש לפני השמירה.");
+      }
       const requestScope = taskWriteRequestScope(
         editingTaskId,
         editingTaskId ? "edit" : "create",
-        editingTaskRevision || "new"
+        editingTaskRevision || "new",
+        newTaskDraftId
       );
       const requestId = getTaskWriteRequestId(requestScope);
       const { data: savedTaskId, error } = await supabase.rpc("save_task", {
@@ -342,7 +350,7 @@ export default function TasksPage() {
       if (error) { setMessage("לא הצלחנו לשמור את המשימה: " + error.message); return; }
       if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
       clearTaskWriteRequestId(requestScope);
-      setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskRevision(null);
+      setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(null);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) {
         setMessage(editingTaskId ? "השינויים במשימה נשמרו בהצלחה." : "המשימה נשמרה בהצלחה.");
@@ -600,7 +608,7 @@ export default function TasksPage() {
         </article>)}</div>}
       </section>
       <section className="fleet-panel">
-        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
+        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : null); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
         {showForm && canManageTasks && <form className="task-form" onSubmit={saveTask}>
           <div className="driver-form-title">{editingTaskId ? "עריכת פרטי משימה" : "פרטי המשימה"}</div>
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
