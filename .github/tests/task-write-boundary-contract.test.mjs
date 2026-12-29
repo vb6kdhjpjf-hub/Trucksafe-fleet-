@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
-const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
-const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229210000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
-const tripFinishMigration = readFileSync(new URL("../../supabase/migrations/20261229130000_parent_first_trip_finish.sql", import.meta.url), "utf8");
-const taskShipmentMigration = readFileSync(new URL("../../supabase/migrations/20261229140000_parent_first_task_shipment_creation.sql", import.meta.url), "utf8");
-const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20261229150000_parent_first_shipment_stop_result.sql", import.meta.url), "utf8");
-const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261229180000_parent_first_daily_plan_reservations.sql", import.meta.url), "utf8");
-const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229190000_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
-const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
+const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229055010_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
+const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229055119_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
+const tripFinishMigration = readFileSync(new URL("../../supabase/migrations/20261229055019_parent_first_trip_finish.sql", import.meta.url), "utf8");
+const taskShipmentMigration = readFileSync(new URL("../../supabase/migrations/20261229055030_parent_first_task_shipment_creation.sql", import.meta.url), "utf8");
+const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20261229055040_parent_first_shipment_stop_result.sql", import.meta.url), "utf8");
+const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261229055052_parent_first_daily_plan_reservations.sql", import.meta.url), "utf8");
+const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229055101_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
+const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229055110_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
 const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
-const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229220000_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
+const shipmentReassignMigration = readFileSync(new URL("../../supabase/migrations/20261229055129_parent_first_shipment_vehicle_reassignment.sql", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
