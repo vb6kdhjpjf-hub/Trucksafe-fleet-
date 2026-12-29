@@ -21,8 +21,10 @@ const SCHEMA_FIELDS = {
   ]
 };
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+
 function jsonError(error, status = 400, extra = {}) {
-  return Response.json({ ok: false, error, ...extra }, { status });
+  return Response.json({ ok: false, error, ...extra }, { status, headers: NO_STORE_HEADERS });
 }
 
 function safeSourceLabel(value) {
@@ -109,7 +111,7 @@ export async function POST(request) {
     if (error || !data?.job_id || !data?.dataset_id) {
       return jsonError("import_job_creation_failed", 500);
     }
-    return Response.json({ ok: true, jobId: data.job_id, datasetId: data.dataset_id, revision: data.revision, state: data.state });
+    return Response.json({ ok: true, jobId: data.job_id, datasetId: data.dataset_id, revision: data.revision, state: data.state }, { headers: NO_STORE_HEADERS });
   }
 
   if (body.action === "stage") {
@@ -140,7 +142,7 @@ export async function POST(request) {
     if (error || !data || !Number.isSafeInteger(Number(data.revision))) {
       return jsonError("import_staging_failed", 409, { jobId: body.jobId, businessRowsChanged: false });
     }
-    return Response.json({ ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId });
+    return Response.json({ ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId }, { headers: NO_STORE_HEADERS });
   }
 
   if (body.action === "finalize") {
@@ -160,7 +162,7 @@ export async function POST(request) {
     if (error || !data?.state) {
       return jsonError("import_finalization_failed", 409, { jobId: body.jobId, businessRowsChanged: false });
     }
-    return Response.json({ ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId, businessRowsChanged: false });
+    return Response.json({ ok: true, ...data, jobId: body.jobId, datasetId: body.datasetId, businessRowsChanged: false }, { headers: NO_STORE_HEADERS });
   }
 
   return jsonError("unsupported_action");
