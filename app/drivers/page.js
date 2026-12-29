@@ -196,7 +196,7 @@ export default function DriversPage() {
         }
 
         const { data: reservedTasks, error: taskError } = await withTimeout(supabase.from("tasks")
-          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id).in("status", ["assigned", "in_progress"]).limit(1),10000,"בדיקת משימות משויכות ארכה יותר מדי.");
+          .select("id").eq("fleet_id", fleet.id).eq("assigned_driver_id", driver.id).in("status", ["pending", "assigned", "in_progress"]).limit(1),10000,"בדיקת משימות משויכות ארכה יותר מדי.");
         if (!isCurrentSession()) return;
         if (taskError) { setMessage("לא ניתן לבדוק משימות משובצות: " + taskError.message); return; }
         if (reservedTasks?.length) {
