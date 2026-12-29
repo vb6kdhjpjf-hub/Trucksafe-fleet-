@@ -187,4 +187,6 @@ test("daily-plan shipment-stop attachment locks shipment before shipment stop an
     && stopLock > shipmentUpdate && stopUpdate > stopLock);
   assert.ok(shipmentStopAttachmentLockMigration.includes("shipment_id is distinct from v_candidate_shipment_id"));
   assert.ok(shipmentStopAttachmentLockMigration.includes("Expected shipment-stop attachment lock blocks were not found exactly once"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("Apply 20261229230000_daily_plan_parent_lock_order.sql before shipment-stop attachment lock hardening"));
 });
