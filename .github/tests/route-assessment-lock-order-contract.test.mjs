@@ -18,6 +18,10 @@ const taskAssignmentMigration = readFileSync(
   new URL("../../supabase/migrations/20261118194500_guard_task_assignment_eligibility.sql", import.meta.url),
   "utf8"
 );
+const standaloneTaskPlanGuardMigration = readFileSync(
+  new URL("../../supabase/migrations/20261229100000_block_standalone_start_for_daily_plan_tasks.sql", import.meta.url),
+  "utf8"
+);
 const dailyLoadMigration = readFileSync(
   new URL("../../supabase/migrations/20261112140000_add_daily_work_and_load_ledger.sql", import.meta.url),
   "utf8"
@@ -340,4 +344,21 @@ test("ordinary task trip start preserves task -> driver -> vehicle lock order", 
   assert.match(start, /UPDATE public\.vehicles SET status = 'on_trip'/i);
   assert.match(start, /INSERT INTO public\.trips/i);
   assert.match(start, /UPDATE public\.tasks SET status = 'in_progress'/i);
+});
+
+
+test("standalone task start is blocked for tasks reserved by planned or active daily plans", () => {
+  assert.match(standaloneTaskPlanGuardMigration, /start_trip_with_inspection\\(uuid,uuid,uuid,uuid,text,text,jsonb\\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /public\\.daily_work_plan_tasks/);
+  assert.match(standaloneTaskPlanGuardMigration, /p\\.status IN \\('planned', 'active'\\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /יש להתחיל את הנסיעה דרך קו החלוקה/);
+  assert.match(standaloneTaskPlanGuardMigration, /position\\(v_old_match IN v_definition\\) = 0/);
+  assert.match(standaloneTaskPlanGuardMigration, /length\\(v_definition\\) - length\\(replace\\(v_definition, v_old_match, ''\\)\\) <> length\\(v_old_match\\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /position\\('daily_work_plan_tasks' IN lower\\(v_definition\\)\\) > 0/);
+  const guardBody = standaloneTaskPlanGuardMigration.slice(
+    standaloneTaskPlanGuardMigration.indexOf("IF EXISTS ("),
+    standaloneTaskPlanGuardMigration.indexOf("END IF;", standaloneTaskPlanGuardMigration.indexOf("IF EXISTS ("))
+  );
+  assert.doesNotMatch(guardBody, /FOR UPDATE|FOR SHARE/i);
+  assert.match(lockAudit, /Ordinary task-start bypass of active daily-plan controls/i);
 });
