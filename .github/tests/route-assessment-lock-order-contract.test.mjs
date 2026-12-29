@@ -348,7 +348,7 @@ test("task-linked shipment creation currently locks the task before the customer
     "FOR UPDATE;",
     "public.create_shipment_for_customer("
   ]);
-  assert.match(lockAudit, /task -> customer\/idempotency -> vehicle/i);
+  assert.match(lockAudit, /task -> customer -> idempotency -> vehicle/i);
 });
 
 test("daily-plan finish currently locks shipment evidence before attached task rows", () => {
