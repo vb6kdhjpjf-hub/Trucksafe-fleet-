@@ -40,7 +40,7 @@ BEGIN
   IF v_definition IS NULL THEN
     RAISE EXCEPTION 'create_daily_work_plan not found';
   END IF;
-  IF position(v_new_driver IN v_definition)=0 THEN
+  IF position('The assigned driver licence is expired or missing' IN v_definition)=0 THEN
     IF position(v_old_driver IN v_definition)>0
        AND length(v_definition)-length(replace(v_definition,v_old_driver,''))=length(v_old_driver) THEN
       v_definition := replace(v_definition,v_old_driver,v_new_driver);
@@ -48,7 +48,7 @@ BEGIN
       RAISE EXCEPTION 'Daily-plan driver lock is neither old nor already hardened';
     END IF;
   END IF;
-  IF position(v_new_vehicle IN v_definition)=0 THEN
+  IF position('v_vehicle.is_demo is distinct from false' IN lower(v_definition))=0 THEN
     IF position(v_old_vehicle IN v_definition)>0
        AND length(v_definition)-length(replace(v_definition,v_old_vehicle,''))=length(v_old_vehicle) THEN
       v_definition := replace(v_definition,v_old_vehicle,v_new_vehicle);
