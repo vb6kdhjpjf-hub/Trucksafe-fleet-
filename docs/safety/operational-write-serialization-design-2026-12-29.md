@@ -135,3 +135,16 @@ A fresh read-only catalog query retrieved the exact current definitions of `reco
 ### Security grant read-back
 
 The same read-only Test catalog query confirmed that the inspected `record_daily_load_operation`, `finish_trip`, `activate_daily_work_plan`, `start_daily_work_plan_trip`, and `skip_daily_work_stop` functions are owned by `postgres`, are `SECURITY DEFINER`, have an empty `search_path`, grant EXECUTE to `authenticated` and `service_role`, and deny EXECUTE to `anon`. This is a positive grant boundary but does not eliminate the need to inspect each function's internal actor/role checks and all trigger paths. No grants were changed.
+
+### Candidate correction for the confirmed load/finish inversion (design only)
+
+For `record_daily_load_operation`, the candidate sequence to validate is: read an unlocked assignment snapshot (driver and vehicle IDs only); lock the driver row `FOR UPDATE`; lock the vehicle row `FOR UPDATE`; lock the daily plan row `FOR UPDATE`; revalidate that the plan still has the snapshotted driver and vehicle and is active; then lock the physical stop and perform the existing revision, idempotency, weight and measurement checks/writes. The manager and driver paths must share the same parent-lock order; manager authorization must not bypass resource serialization.
+
+This sequence matches the parent prefix of `finish_trip` (driver -> vehicle -> plan) and prevents the demonstrated plan -> vehicle / vehicle -> plan cycle if every other writer that touches those parents follows the same protocol. It is not yet an approved migration: first check every function and trigger that mutates driver, vehicle, plan, stop, shipment and trip resources, and add a two-session regression test that proves the corrected RPC bodies do not deadlock and preserve all business invariants.
+
+The exact Test read-back also confirms:
+- `activate_daily_work_plan`: driver -> plan -> vehicle.
+- `start_daily_work_plan_trip`: driver -> plan -> vehicle.
+- `skip_daily_work_stop`: driver lock for non-manager callers only, then plan -> physical stop.
+- `detach_daily_work_stop_shipment_stop`: plan -> mapping -> physical stop -> shipment -> shipment stop.
+- `attach_daily_work_stop_shipment_stops`: plan first, then mapping/physical-stop and shipment/stop resources in its loop. Its per-assignment resource sequence and multi-assignment caller order need a separate deterministic race audit.
