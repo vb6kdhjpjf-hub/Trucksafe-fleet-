@@ -323,7 +323,7 @@ test("ordinary task trip start preserves task -> driver -> vehicle lock order", 
 test("standalone task start is blocked for tasks reserved by planned or active daily plans", () => {
   assert.match(standaloneTaskPlanGuardMigration, /start_trip_with_inspection\(uuid,uuid,uuid,uuid,text,text,jsonb\)/);
   assert.match(standaloneTaskPlanGuardMigration, /public\.daily_work_plan_tasks/);
-  assert.match(standaloneTaskPlanGuardMigration, /p\.status IN \('planned', 'active'\)/);
+  assert.match(standaloneTaskPlanGuardMigration, /p\.status <> 'cancelled'/);
   assert.match(standaloneTaskPlanGuardMigration, /יש להתחיל את הנסיעה דרך קו החלוקה/);
   assert.match(standaloneTaskPlanGuardMigration, /position\(v_old_match IN v_definition\) = 0/);
   assert.match(standaloneTaskPlanGuardMigration, /length\(v_definition\) - length\(replace\(v_definition, v_old_match, ''\)\) <> length\(v_old_match\)/);
