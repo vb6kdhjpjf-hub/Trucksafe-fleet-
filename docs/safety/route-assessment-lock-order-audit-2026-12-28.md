@@ -158,7 +158,6 @@ This is a source/catalog-derived wait-for cycle, not a reproduced runtime deadlo
 The live Test tasks constraints enforce same-fleet foreign keys and a finite status/task-type set. The inspected constraints do not enforce a driver/vehicle pair check, active driver status, or a current licence expiry. The tasks_insert_managers and tasks_update_authorized RLS policies require a manager role and, when status is assigned, require both driver and vehicle IDs; they do not check driver active status or licence expiry.
 
 Thus the repository migration 20261118194500_guard_task_assignment_eligibility.sql describes a desired database guard, but the currently inspected Test database does not have that guard. Direct PostgREST task writes remain available to authenticated managers. Do not claim assignment eligibility is DB-enforced in Test until a correctly designed replacement is installed and read-back verified.
-
 ### Implications
 
 - Do not apply the old 20261118194500 migration as a quick fix: its row trigger runs after the task row is locked and then takes driver -> vehicle locks, which adds another task-first inversion rather than solving the current global cycle.
@@ -317,7 +316,6 @@ A candidate resource-scoped hierarchy to validate is:
 8. Shipment-stop rows, sorted by shipment ID then sequence/UUID.
 9. Daily physical-stop and mapping rows in a documented stable order.
 10. Trip rows, only after all parent/operational rows needed by the operation are locked and the original trip identifiers are revalidated. Trailer rows remain children of vehicle locks and must be locked in sorted UUID order before any path releases the vehicle parent lock.
-
 This is a candidate hierarchy, not a migration instruction. Each operation may lock a subset, but must not acquire a later class and then subsequently request an earlier class. The task-linked create_shipment_for_customer overload must be refactored to reserve/validate its customer and idempotency bindings before driver/vehicle parents, then lock/revalidate the task, then create/link the shipment; calling the current nested idempotent create path only after taking the task lock is not compatible with this order. For any multi-resource task reassignment, the RPC must first read the old assignment without locking, lock the union of old/new driver IDs in sorted order, then the union of old/new vehicle IDs in sorted order, then lock the task and revalidate the assignment snapshot. If the snapshot changed while waiting, abort with a retryable conflict rather than taking newly discovered parent locks out of order.
 
 ### Required path conversions before adoption
@@ -456,3 +454,110 @@ Required replacement:
 5. Add deterministic races for driver deactivation vs task assignment, shipment creation, shipment stop-result/partial delivery, trip start and plan activation.
 
 No driver/task/shipment function, trigger, grant, policy, or business row was changed. This is a Test-only schema finding; no Production project was accessed or modified.
+
+
+### Driver licence expiry coverage in the current Test RPCs
+
+A direct function-definition scan found:
+- start_trip_with_inspection checks license_expires_at before trip start.
+- start_daily_work_plan_trip checks license_expires_at before daily-plan trip start.
+- activate_daily_work_plan does not check license_expires_at before changing the plan to active.
+- create_shipment and both create_shipment_for_customer overloads do not check license_expires_at when reserving a driver for shipment work.
+- No live task-assignment trigger checks active driver status or licence expiry; task assignment can therefore persist an expired/inactive driver reference even though later trip start rejects it.
+
+This is a consistency/UX gap as well as a security boundary issue. The final parent-first reservation RPC/trigger design must reject inactive or expired drivers at assignment and plan activation, while keeping the final trip-start checks as a second fail-closed gate. The current code-only standalone-plan membership guard does not address licence eligibility.
+
+
+## Direct driver-status and task-cancellation write boundary — fresh Test verification (29 December 2026)
+
+A further read-only Test catalog check confirms the live driver state guard is narrower than the UI's deactivation preflight:
+
+- `authenticated` has table-level SELECT, INSERT, UPDATE and DELETE grants on both `public.drivers` and `public.tasks`. Effective row access remains subject to RLS.
+- Driver INSERT/UPDATE/DELETE RLS policies are limited to owner/fleet_manager. Driver SELECT additionally permits dispatchers/safety managers and the assigned driver.
+- Task INSERT/UPDATE policies permit owner/fleet_manager/dispatcher, with status and assignment-pair constraints. Task UPDATE's WITH CHECK rejects a row only when an active trip exists for that task; it does not atomically reject a planned trip, a daily-plan reservation, or all linked shipment reservation states.
+- Live `drivers_active_trip_state_consistency` is a DEFERRABLE INITIALLY DEFERRED constraint trigger after driver status updates. Its function checks only active trips and active daily work plans. It does not check planned trips, assigned/in-progress tasks, planned plans, or open shipments.
+- The driver page separately pre-reads planned/active trips, assigned/in-progress tasks, planned/active daily plans, and open shipments, then directly updates `drivers.status`. These checks and the UPDATE are separate requests and can race.
+- The task page separately pre-reads task status and linked trips before direct UPDATE; cancellation separately checks planned/active trips before a direct status update. These checks are not atomic with the write.
+- The current Test `guard_driver_task_update` trigger is a driver self-service guard; it does not implement manager-side active/licence reservation validation. The current open-shipment vehicle trigger locks the vehicle after the task row has already been locked.
+
+The correct next implementation unit is not an isolated driver trigger. Driver deactivation, task create/edit/reassign/cancel, shipment assignment/status transitions, daily-plan activation/attachment, and trip start/finish must share one parent-first reservation protocol. In particular:
+1. Acquire affected driver and vehicle parent locks in a globally agreed order before task, plan, shipment, stop, or trip child-row locks.
+2. Validate driver active status and licence expiry inside the same transaction for every new reservation and plan activation; keep trip-start checks as a second fail-closed gate.
+3. Reject driver deactivation transactionally while any planned/active trip, assigned/in-progress task, planned/active daily plan, or open shipment remains.
+4. Make cancellation and reassignment compare the expected task revision and validate trip/plan/shipment membership atomically; append an audit event in the same transaction.
+5. Migrate every browser caller to the controlled RPC boundary before revoking direct authenticated INSERT/UPDATE; preserve manager role scope and driver self-service status transitions.
+6. Add deterministic concurrent-session tests for deactivation vs each reservation path, cancellation vs trip/plan activation, and assignment changes vs trip start/finish.
+
+No database functions, triggers, grants, RLS policies, migration history, or business rows were changed by this inspection. This is documentation of the confirmed Test state, not a claim that the write-boundary fix has been implemented.
+
+## Corrected operational lock sequence — fresh Test function-definition read (29 December 2026)
+
+This section supersedes earlier lock-order summaries wherever they conflict with the current live Test definitions read on 29 December. In particular, the prior description of `finish_trip` as task -> driver -> plan -> vehicle is stale, and the earlier description of task-linked shipment creation as task-first is reversed. Definitions were read directly from `pg_get_functiondef` in Test project `yxxrgblpqzhnnyojbwcr`.
+
+### Current confirmed sequences
+
+- `finish_trip`: reads candidate trip identifiers without locking the trip; locks driver -> vehicle -> daily plan (when present) -> task (when present) -> linked shipments in stable ID order -> shipment stops in shipment/sequence order. For a daily-plan trip (whose trip `task_id` is null), it then locks attached tasks in task-ID order -> linked shipments in shipment-ID order -> shipment stops -> delivery proofs -> delivery notes -> physical daily-work stops in sequence/ID order -> trip row. It then updates trip, vehicle, plan and task statuses. This is parent-first and materially differs from the stale task-first summary above.
+- `create_shipment_for_customer(..., p_task_id)`: reads task assignment without a lock, invokes the base customer/idempotency shipment-creation path first, then locks and revalidates the task, and finally updates the already-created shipment to link it to that task. Its order is customer/idempotency and shipment-creation/vehicle-trigger work -> task lock -> shipment link update; it is not task -> customer. This still conflicts with finish paths that lock task before linked shipment rows, so a two-transaction cycle remains possible: task-linked creation can hold shipment/vehicle-side resources while waiting for task; finish can hold task while waiting for shipment. The wrapper must be redesigned so all required resources are locked in one agreed order before mutation, preserving exact idempotent replay semantics.
+- `record_shipment_stop_result`: snapshots assignment, locks driver -> vehicle -> shipment -> existing stop-event idempotency row (if any) -> shipment stop -> each shipment-stop-line row, then updates lines, stop, event and shipment. It explicitly takes both driver and vehicle parents before shipment; it does not lock daily plan or task rows.
+- `reassign_shipment_vehicle`: snapshots shipment assignment, locks assigned driver (when present) -> old/new vehicle parents in sorted UUID order -> shipment, then validates reservation state and writes the reassignment event. It does not lock task or daily-plan rows; task-linked shipments are rejected after the shipment row is locked. Plan/task reservation checks are reads, so concurrency with attachment or assignment changes still requires a shared serialization design.
+- `activate_daily_work_plan`: locks assigned driver -> plan -> vehicle, then rechecks active status and licence expiry before activation. The live Test definition does check licence expiry; the earlier statement that activation lacks this check is stale.
+- Non-idempotent `create_daily_work_plan`: locks driver -> vehicle before creating the plan. Its idempotent overload first claims/locks its request-idempotency row and then delegates to the resource-locking implementation.
+- `attach_daily_work_stop_shipment_stops`: locks plan -> physical daily stop -> shipment stop -> shipment. `detach_daily_work_stop_shipment_stop` uses plan -> mapping -> physical stop -> shipment -> shipment stop. Same-plan mutations serialize on the plan row; cross-plan overlap and interactions with stop-result/finish still require deterministic race tests.
+- `attach_daily_work_plan_tasks`: locks plan -> task rows in caller-supplied array order. It remains vulnerable to opposite-order task locking for overlapping attachments across different plans; canonical ordering is needed, but is not a global lock-order fix by itself.
+
+### Revised graph and remaining blockers
+
+1. Current `finish_trip` parent prefix is driver -> vehicle, then plan/task children. Do not rely on older task -> driver -> vehicle notes when designing new writers.
+2. Task-linked shipment creation's shipment-before-task order remains incompatible with finish's task-before-shipment order. This is a confirmed reverse edge and requires coordinated redesign, not a local lock reorder.
+3. Stop-result and shipment-reassignment writers already acquire driver/vehicle parents before shipment rows. Preserve that property; do not add late driver/vehicle locks from shipment or stop triggers.
+4. Plan attachment and detachment share a plan-first serialization boundary, but their subordinate row order differs. Prove cross-plan and finish interactions before treating the hierarchy as safe.
+5. The task open-shipment trigger and direct browser task writes remain separate hazards. A row trigger cannot acquire a parent coordination lock before PostgreSQL has already locked the task row.
+6. The earlier licence-gap statement for `activate_daily_work_plan` is corrected: current live Test checks active status and non-null, non-expired `license_expires_at` after locking the driver. Task assignment and shipment creation still need a verified reservation-time active/licence gate; this correction does not close those gaps.
+
+### Required next tests before schema changes
+
+- Task-linked shipment creation vs standalone and daily-plan `finish_trip`, asserting no deadlock and exactly one correct task/shipment association.
+- Shipment stop-result vs trip finish and shipment reassignment, including same shipment and different stops.
+- Plan attach/detach vs stop-result and daily-plan finish, including overlapping shipment-stop identities across different plans.
+- Concurrent task attachments with reversed input UUID order across two plans.
+- Plan activation vs driver deactivation and task/shipment reservation, asserting licence and active status at commit.
+- Daily-plan creation vs vehicle/driver reservation and trip start.
+- Each race must assert both absence of deadlock and final business invariants; static source ordering alone is insufficient.
+
+This is a read-only correction to the audit. No SQL function, trigger, grant, RLS policy, migration history, or business row was changed. No Test or Production schema was modified.
+
+
+## Concurrency-test execution capability check — Test and CI (29 December 2026)
+
+A read-only capability check was performed before attempting any operational race test:
+
+- The confirmed Test database is PostgreSQL 17.11.
+- The `dblink` and `pg_background` extensions are not installed.
+- Two simultaneous, read-only SQL requests returned distinct backend PIDs (`1419732` and `1419734`), confirming that the SQL connector can obtain separate database sessions. This probe used only `pg_backend_pid()` and `pg_sleep(1)`; it did not acquire application row locks or change schema/business data.
+- The current `.github/workflows/product-branch-tests.yml` job has no PostgreSQL service/container and the repository's `test:ci` suite is Node-based/static for these lock contracts. It therefore does not currently provision an isolated, disposable database seeded with the relevant operational schema and migration state.
+- A valid deterministic concurrency suite must execute the real function definitions against an isolated database, hold transactions at explicit barriers, and assert final rows plus deadlock/serialization outcomes. A static regex test or an advisory-lock-only demonstration is not equivalent.
+- Do not enable extensions, create helper objects, change production/Test schemas, or invoke business RPCs with fabricated operational rows merely to claim a race test. First establish an isolated CI database fixture and reproducible migration baseline; then implement the controlled-write protocol and execute the full race matrix there before any Test migration is considered.
+
+This check narrows the blocker: independent sessions are available, but a safe, repeatable fixture/harness for exercising the actual business transactions has not yet been established. No extension, schema, function, trigger, grant, RLS policy, migration-history entry, or business row was changed.
+
+
+## Controlled-write caller and isolated PostgreSQL harness source check — 29 December 2026
+
+A further source-level check was completed against the current PR branch:
+
+- `app/tasks/page.js` (609 lines) still contains direct task writes: edit/reassignment via `tasks.update` at lines 307–327, creation via `tasks.insert` at line 328, and manual status/cancellation via `tasks.update` at line 358. The page also starts trips through `start_trip_with_inspection` at line 428. These are distinct call paths and must be migrated together before direct authenticated task writes can safely be revoked.
+- `app/drivers/page.js` contains direct driver edit/create at lines 148–149 and direct status update at line 230. Reservation preflight reads begin around line 198 and are not transactionally bound to the status update.
+- The old repository migration `20261118194500_guard_driver_task_assignment_eligibility.sql` is absent from this PR branch; it must not be assumed to exist in the current deployable migration chain. The live Test catalog/history remains the authority for the Test state.
+- The current standalone-start guard migration `20261229100000_block_standalone_start_for_daily_plan_tasks.sql` is present in the repository but remains unapplied to live Test. Its membership query is deliberately read-only after the task lock; adding row locks to that membership check would introduce another lock edge.
+- `package-lock.json` contains Supabase JS and the Supabase CLI but no direct PostgreSQL Node client dependency. `supabase/config.toml` specifies a local PostgreSQL 17 database port of 55432, but the current product-branch workflow does not start a local Supabase stack or PostgreSQL service.
+
+### Safe implementation order
+
+1. Add an isolated PostgreSQL 17 service/job to CI and choose an explicit client/driver strategy; do not silently depend on a developer-local database or the hosted Test project.
+2. Establish a reproducible schema fixture from the authoritative migration chain plus explicitly labelled Test-only alignment artifacts. Fail the job if required migrations are missing or the fixture differs from the expected version.
+3. Implement the parent-first resource reservation protocol in SQL, with authenticated wrappers deriving actor/fleet/role from the session; include task create/edit/reassign/cancel, driver deactivation, task-linked shipment creation, plan membership/activation, and trip start/finish.
+4. Migrate every browser/API caller and add expected-revision checks plus append-only audit events in the same transaction.
+5. Add multi-connection tests using explicit barriers for the race matrix already listed above. Assert no deadlock, no duplicate reservation, correct ownership, correct task/plan/shipment association, and rollback of all partial effects.
+6. Only after the isolated tests pass, review the migration for Test application. Do not modify live Test as a substitute for CI fixture development.
+
+No SQL migration, extension, schema object, privilege, RLS policy, hosted database row, or business workflow was changed by this source check.

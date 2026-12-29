@@ -337,7 +337,7 @@ test("standalone task start is blocked for tasks reserved by planned or active d
 });
 
 
-test("task-linked shipment creation currently locks the task before the customer/idempotency shipment path", () => {
+test("repository migration source keeps its task-first customer-shipment wrapper contract", () => {
   const taskLinkedCreate = section(
     tripLifecycleMigration,
     "CREATE OR REPLACE FUNCTION public.create_shipment_for_customer(",
@@ -351,7 +351,7 @@ test("task-linked shipment creation currently locks the task before the customer
   assert.match(lockAudit, /task -> customer -> idempotency -> vehicle/i);
 });
 
-test("daily-plan finish currently locks shipment evidence before attached task rows", () => {
+test("repository migration source preserves its shipment-evidence-before-task finish sequence", () => {
   const finish = section(
     dailyRouteMigration,
     "CREATE OR REPLACE FUNCTION public.finish_trip",
@@ -369,4 +369,13 @@ test("daily-plan finish currently locks shipment evidence before attached task r
     "where id=p_trip_id and fleet_id=p_fleet_id for update;"
   ]);
   assert.match(lockAudit, /shipment rows -> shipment-stop rows -> attached task rows/i);
+});
+
+
+test("audit explicitly separates repository migration contracts from current live Test lock order", () => {
+  assert.match(lockAudit, /Corrected operational lock sequence — fresh Test function-definition read/i);
+  assert.match(lockAudit, /`finish_trip`:.*locks driver -> vehicle -> daily plan/i);
+  assert.match(lockAudit, /`create_shipment_for_customer\(\.\.\., p_task_id\)`: reads task assignment without a lock, invokes the base customer\/idempotency shipment-creation path first/i);
+  assert.match(lockAudit, /earlier description of task-linked shipment creation as task-first is reversed/i);
+  assert.match(lockAudit, /activate_daily_work_plan.*licence expiry/i);
 });
