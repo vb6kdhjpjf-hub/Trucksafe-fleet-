@@ -335,3 +335,38 @@ test("standalone task start is blocked for tasks reserved by planned or active d
   assert.doesNotMatch(guardBody, /FOR UPDATE|FOR SHARE/i);
   assert.match(lockAudit, /Ordinary task-start bypass of active daily-plan controls/i);
 });
+
+
+test("task-linked shipment creation currently locks the task before the customer/idempotency shipment path", () => {
+  const taskLinkedCreate = section(
+    tripLifecycleMigration,
+    "CREATE OR REPLACE FUNCTION public.create_shipment_for_customer(",
+    "REVOKE ALL ON FUNCTION public.create_shipment_for_customer"
+  );
+  assertInOrder(taskLinkedCreate, [
+    "FROM public.tasks t",
+    "FOR UPDATE;",
+    "public.create_shipment_for_customer("
+  ]);
+  assert.match(lockAudit, /task -> customer\/idempotency -> vehicle/i);
+});
+
+test("daily-plan finish currently locks shipment evidence before attached task rows", () => {
+  const finish = section(
+    dailyRouteMigration,
+    "CREATE OR REPLACE FUNCTION public.finish_trip",
+    "revoke all on function public.finish_trip"
+  );
+  assertInOrder(finish, [
+    "from public.vehicles",
+    "for update;",
+    "perform 1 from public.shipments s",
+    "for update;",
+    "perform 1 from public.shipment_stops st",
+    "for update of st;",
+    "perform 1 from public.tasks t",
+    "order by t.id for update of t;",
+    "where id=p_trip_id and fleet_id=p_fleet_id for update;"
+  ]);
+  assert.match(lockAudit, /shipment rows -> shipment-stop rows -> attached task rows/i);
+});
