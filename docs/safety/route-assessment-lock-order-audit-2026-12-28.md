@@ -427,3 +427,32 @@ The UI's local validation of driver activity, licence expiry, vehicle availabili
 - Add deterministic database concurrency tests for edit/reassign vs ordinary start, edit/reassign vs daily-plan start, cancellation vs plan activation/start, task-linked shipment creation vs start/finish, and concurrent attachment of overlapping task IDs in different input orders. Assert both no deadlock and correct final membership/assignment/trip/audit state.
 
 No task mutation RPC, grant change, policy change, or migration was made as part of this contract documentation. The global lock-order blocker remains open; canonical sorting of one input array alone is not a sufficient remediation.
+
+
+## Driver deactivation and active-driver reservation enforcement — Test divergence (29 December 2026)
+
+A fresh catalog comparison found that Test also lacks the repository's driver reservation guard migration 20261201090000_guard_driver_deactivation_for_reserved_work.sql:
+
+- The migration version is not recorded in Test history.
+- private.prevent_driver_deactivation_with_reserved_work() and private.require_active_driver_for_reserved_work() are absent.
+- No BEFORE UPDATE OF status trigger named prevent_driver_deactivation_with_reserved_work exists on public.drivers.
+- No active-driver reservation triggers exist on public.tasks or public.shipments.
+- The only live drivers triggers are set_updated_at and the deferred drivers_active_trip_state_consistency trigger. The latter checks active trips and active daily plans after a driver status update; it does not check assigned/in-progress tasks, planned daily plans, or open shipments.
+
+The app/drivers/page.js currently pre-reads planned/active trips, assigned/in-progress tasks, planned/active daily plans and open shipments, then directly updates public.drivers.status. Those separate reads are not atomic with the status UPDATE. A concurrent reservation can therefore race the UI checks. The UI is not a database security boundary.
+
+The repository migration 20261201090000 would add a BEFORE driver-deactivation guard, but it also adds child-table triggers that lock the driver row from task/trip/plan/shipment BEFORE triggers. On UPDATE, PostgreSQL has already locked the child row before those triggers run. Applying that migration unchanged would introduce more child -> driver edges:
+- task -> driver on task assignment/status reservation;
+- shipment -> driver on shipment assignment/status reservation;
+- trip -> driver on trip status reservation.
+
+Those edges conflict with the parent-first resource hierarchy and can deadlock against trip finish, daily-plan finish, or other operations that lock driver before task/shipment rows. Do not apply the old migration unchanged.
+
+Required replacement:
+1. Make task assignment/status, trip start/finish, shipment creation/reassignment/stop-result and driver deactivation use a shared parent-first protocol, locking the driver row before child task/trip/shipment rows.
+2. Add a driver BEFORE status-change guard that runs while the driver row is already locked and rejects off_duty while planned/active trips, assigned/in-progress tasks, planned/active daily plans, or open shipments remain.
+3. Ensure shipment status-only transitions that do not change the assigned driver do not acquire a late driver lock after the shipment row; if driver eligibility must be rechecked, lock the driver before shipment in the RPC.
+4. Preserve active-driver and licence-expiry checks for new reservations, same-fleet checks, manager authorization and all existing UI feedback.
+5. Add deterministic races for driver deactivation vs task assignment, shipment creation, shipment stop-result/partial delivery, trip start and plan activation.
+
+No driver/task/shipment function, trigger, grant, policy, or business row was changed. This is a Test-only schema finding; no Production project was accessed or modified.
