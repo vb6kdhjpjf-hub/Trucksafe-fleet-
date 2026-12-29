@@ -132,6 +132,7 @@ DECLARE
   v_vehicle public.vehicles%ROWTYPE;
   v_task_id uuid;
   v_assignment_changed boolean := false;
+  v_non_title_change boolean := false;
 BEGIN
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authentication required'
@@ -247,7 +248,16 @@ BEGIN
     v_task.assigned_driver_id IS DISTINCT FROM p_assigned_driver_id
     OR v_task.assigned_vehicle_id IS DISTINCT FROM p_assigned_vehicle_id;
 
-  IF (v_assignment_changed OR v_task.status IS DISTINCT FROM p_status)
+  v_non_title_change :=
+    v_assignment_changed
+    OR v_task.status IS DISTINCT FROM p_status
+    OR v_task.task_type IS DISTINCT FROM p_task_type
+    OR v_task.description IS DISTINCT FROM nullif(btrim(coalesce(p_description,'')),'')
+    OR v_task.pickup_address IS DISTINCT FROM nullif(btrim(coalesce(p_pickup_address,'')),'')
+    OR v_task.delivery_address IS DISTINCT FROM nullif(btrim(coalesce(p_delivery_address,'')),'')
+    OR v_task.scheduled_at IS DISTINCT FROM p_scheduled_at;
+
+  IF v_non_title_change
      AND EXISTS (
        SELECT 1
        FROM public.shipments s
@@ -262,7 +272,7 @@ BEGIN
     RAISE EXCEPTION 'An assigned task requires both a driver and a vehicle';
   END IF;
 
-  IF v_assignment_changed OR p_status = 'assigned' THEN
+  IF v_assignment_changed OR (v_task.status IS DISTINCT FROM p_status AND p_status = 'assigned') THEN
     IF p_assigned_driver_id IS NOT NULL THEN
       SELECT d.* INTO v_driver
       FROM public.drivers d
