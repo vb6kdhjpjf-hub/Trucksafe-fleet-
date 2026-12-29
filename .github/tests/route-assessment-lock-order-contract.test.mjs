@@ -19,7 +19,7 @@ const taskAssignmentMigration = readFileSync(
   "utf8"
 );
 const standaloneTaskPlanGuardMigration = readFileSync(
-  new URL("../../supabase/migrations/20261229100000_block_standalone_start_for_daily_plan_tasks.sql", import.meta.url),
+  new URL("../../supabase/migrations/20261229054950_block_standalone_start_for_daily_plan_tasks.sql", import.meta.url),
   "utf8"
 );
 const dailyLoadMigration = readFileSync(
