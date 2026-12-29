@@ -222,3 +222,14 @@ The candidate parent-first contract is therefore more precise:
 Manager and driver branches must both use the same parent prefix. The plan must never be locked before vehicle, including through BEFORE triggers. For skip, the additional vehicle lock is intentional coordination with finish-trip and plan lifecycle writers, not because skip mutates vehicle data.
 
 This is still a proposed protocol, not an applied fix. It must be reconciled with plan creation/reassignment, vehicle reassignment, task/shipment/trip triggers, and all other callers before writing a migration. Existing load measurement, event idempotency, expected-revision CAS, stop state, weight and axle validations must remain unchanged.
+
+### Current Test direct-table privilege and RLS correction — 29 December 2026
+
+A fresh catalog read-back of authenticated table privileges and current RLS policies corrects earlier repository/source assumptions:
+- tasks: authenticated SELECT privilege only; INSERT/UPDATE/DELETE table privileges are false. RLS has manager INSERT and manager UPDATE policies, but without table grants those policies do not make direct writes executable. Current Test direct PostgREST task writes are blocked at the SQL privilege layer. Task creation/edit/cancel should still be migrated to controlled RPCs, but do not describe the current Test as granting direct task writes.
+- daily_work_plans, daily_work_stops, daily_work_plan_tasks, daily_work_stop_shipment_stops, shipments and shipment_stops: authenticated SELECT only; direct mutation privileges false. Their operational writes are expected to pass through RPCs.
+- drivers: authenticated INSERT/UPDATE/DELETE grants exist, with RLS restricting mutations to owner/fleet_manager; select additionally supports dispatcher/safety_manager and the active assigned driver.
+- vehicles: authenticated INSERT/UPDATE/DELETE grants exist, with RLS restricting mutations to owner/fleet_manager.
+- trips: authenticated INSERT/UPDATE/DELETE table grants exist, but the only current RLS policy returned is SELECT. With RLS enabled and no mutation policies, direct authenticated trip mutations are blocked; start/finish should use the controlled RPCs.
+
+Implication: the current direct-write privilege boundary is narrower than some older source notes implied. Driver and vehicle management remain direct authenticated mutation surfaces and must be included in parent-first serialization and server-side validation work. Do not revoke driver/vehicle grants or change policies until all UI callers have been moved to controlled RPCs and acceptance tests are ready. No grants, policies, functions or data were changed by this inspection.
