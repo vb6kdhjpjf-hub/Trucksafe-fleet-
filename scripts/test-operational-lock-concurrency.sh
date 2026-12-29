@@ -46,8 +46,12 @@ INSERT INTO lock_protocol_test.drivers VALUES ('00000000-0000-0000-0000-00000000
 INSERT INTO lock_protocol_test.vehicles VALUES
  ('00000000-0000-0000-0000-000000000002'),
  ('00000000-0000-0000-0000-000000000008');
-INSERT INTO lock_protocol_test.plans VALUES ('00000000-0000-0000-0000-000000000003');
-INSERT INTO lock_protocol_test.tasks VALUES ('00000000-0000-0000-0000-000000000004');
+INSERT INTO lock_protocol_test.plans VALUES
+ ('00000000-0000-0000-0000-000000000003'),
+ ('00000000-0000-0000-0000-000000000009');
+INSERT INTO lock_protocol_test.tasks VALUES
+ ('00000000-0000-0000-0000-000000000004'),
+ ('00000000-0000-0000-0000-000000000010');
 INSERT INTO lock_protocol_test.shipments VALUES ('00000000-0000-0000-0000-000000000005');
 INSERT INTO lock_protocol_test.stops VALUES ('00000000-0000-0000-0000-000000000006');
 INSERT INTO lock_protocol_test.trailers VALUES ('00000000-0000-0000-0000-000000000007');
@@ -125,10 +129,16 @@ run_pair "task-reassign-vs-daily-start" \
 "DO \$\$ BEGIN $common_settings PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM pg_sleep(0.2); PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; END \$\$;" \
 "DO \$\$ BEGIN $common_settings PERFORM pg_sleep(0.1); PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000003' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; END \$\$;"
 
-# Plan attachment vs activation: attachment does not wait for driver/vehicle.
+# Plan attachment now reserves driver and vehicle parents before the plan row.
 run_pair "plan-attach-vs-activation" \
-"DO \$\$ BEGIN $common_settings PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000003' FOR UPDATE; PERFORM pg_sleep(0.2); PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; END \$\$;" \
+"DO \$\$ BEGIN $common_settings PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000003' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; END \$\$;" \
 "DO \$\$ BEGIN $common_settings PERFORM pg_sleep(0.1); PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000003' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; END \$\$;"
+
+# Two different plans attaching overlapping task sets in opposite input order
+# must acquire shared parents first and then task UUIDs in the same order.
+run_pair "opposite-order-plan-attachments" \
+"DO \$\$ BEGIN $common_settings PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000003' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000010' FOR UPDATE; END \$\$;" \
+"DO \$\$ BEGIN $common_settings PERFORM pg_sleep(0.1); PERFORM 1 FROM lock_protocol_test.drivers WHERE id='00000000-0000-0000-0000-000000000001' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.vehicles WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.plans WHERE id='00000000-0000-0000-0000-000000000009' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000004' FOR UPDATE; PERFORM 1 FROM lock_protocol_test.tasks WHERE id='00000000-0000-0000-0000-000000000010' FOR UPDATE; END \$\$;"
 
 # Stop-skip and load-operation races against daily-plan start.
 run_pair "stop-skip-vs-start" \

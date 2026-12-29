@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const page = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
-const taskWriteMigration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
+const taskWriteMigration = readFileSync(new URL("../../supabase/migrations/20261229055000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 
 test("task editing is available only to fleet managers before a trip starts", () => {
   assert.match(page, /\["pending", "assigned"\]\.includes\(task\?\.status\)/);

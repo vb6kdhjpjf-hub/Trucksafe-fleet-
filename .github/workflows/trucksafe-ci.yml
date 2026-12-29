@@ -7,10 +7,10 @@ on:
       - feat/route-clearance-load-revision-binding-2026-12-28
       - fix/parent-first-operational-writes-2026-12-29
       - work/parent-first-trip-shipment-locks-2026-12-29
-      - work/operational-lock-concurrency-tests-2026-12-29
+      - chore/align-test-migration-versions-2026-12-29
 
       - work/parent-first-shipment-reassign-2026-12-29
-      - chore/align-test-migration-versions-2026-12-29
+      - work/operational-lock-concurrency-tests-2026-12-29
       - feat/task-write-cas-audit-idempotency-2026-12-29
       - fix/daily-plan-parent-lock-order-2026-12-29
 
