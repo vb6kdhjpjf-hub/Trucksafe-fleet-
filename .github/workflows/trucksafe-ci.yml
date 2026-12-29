@@ -6,7 +6,8 @@ on:
       - release/review-candidate-2026-12
       - feat/route-clearance-load-revision-binding-2026-12-28
       - fix/parent-first-operational-writes-2026-12-29
-      - work/parent-first-trip-shipment-locks-2026-12-29
+      - work/parent-first-trip-shipment-locks-2026-12-29      - chore/align-test-migration-versions-2026-12-29
+
   push:
     branches:
       - feature/fuel-ledger-isolated
