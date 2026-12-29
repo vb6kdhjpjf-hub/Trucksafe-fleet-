@@ -95,7 +95,7 @@ BEGIN
       RAISE EXCEPTION 'Daily-plan activation driver lock is neither old nor already hardened';
     END IF;
   END IF;
-  IF position(v_new_guard IN v_definition)=0 THEN
+  IF position('Assigned driver licence is expired or missing' IN v_definition)=0 THEN
     IF position(v_old_guard IN v_definition)>0
        AND length(v_definition)-length(replace(v_definition,v_old_guard,''))=length(v_old_guard) THEN
       v_definition := replace(v_definition,v_old_guard,v_new_guard);
