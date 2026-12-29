@@ -12,6 +12,7 @@ const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20
 const dailyPlanMigration = readFileSync(new URL("../../supabase/migrations/20261229180000_parent_first_daily_plan_reservations.sql", import.meta.url), "utf8");
 const driverOffDutyMigration = readFileSync(new URL("../../supabase/migrations/20261229190000_prevent_driver_deactivation_with_reserved_work.sql", import.meta.url), "utf8");
 const driverLicenceMigration = readFileSync(new URL("../../supabase/migrations/20261229200000_prevent_driver_licence_expiry_with_reserved_work.sql", import.meta.url), "utf8");
+const driverPage = readFileSync(new URL("../../app/drivers/page.js", import.meta.url), "utf8");
 
 test("task page routes create, edit and manual status writes through save_task", () => {
   assert.equal((taskPage.match(/rpc\(["']save_task["']/g) ?? []).length, 2);
@@ -156,4 +157,11 @@ test("driver off-duty and licence-expiry guards inspect reserved work without ch
     assert.match(source, /public\.shipments/);
     assert.doesNotMatch(source, /FOR UPDATE|FOR SHARE/i);
   }
+});
+
+
+test("driver deactivation preflight includes pending tasks that still hold a driver assignment", () => {
+  assert.match(driverPage, /eq\("assigned_driver_id", driver\.id\)\.in\("status", \["pending", "assigned", "in_progress"\]\)/);
+  assert.match(driverOffDutyMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
+  assert.match(driverLicenceMigration, /t\.status IN \('pending', 'assigned', 'in_progress'\)/);
 });
