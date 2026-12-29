@@ -270,12 +270,8 @@ export default function TasksPage() {
   }
 
   function closeTaskForm() {
-    const requestScope = taskWriteRequestScope(
-      editingTaskId,
-      editingTaskId ? "edit" : "create",
-      editingTaskUpdatedAt || "new"
-    );
-    clearTaskWriteRequestId(requestScope);
+    // Keep any attempted request key in session storage: if the response was lost
+    // after commit, a later retry must not create a duplicate task.
     setShowForm(false);
     setEditingTaskId(null);
     setEditingTaskUpdatedAt(null);
