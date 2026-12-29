@@ -5,7 +5,7 @@ import test from "node:test";
 const migration = readFileSync(new URL("../../supabase/migrations/20261229110000_add_parent_first_task_write_rpc.sql", import.meta.url), "utf8");
 const taskPage = readFileSync(new URL("../../app/tasks/page.js", import.meta.url), "utf8");
 const ordinaryTripStartMigration = readFileSync(new URL("../../supabase/migrations/20261229120000_parent_first_ordinary_trip_start.sql", import.meta.url), "utf8");
-const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229230000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
+const taskWriteCutoverMigration = readFileSync(new URL("../../supabase/migrations/20261229210000_revoke_direct_task_table_writes.sql", import.meta.url), "utf8");
 const tripFinishMigration = readFileSync(new URL("../../supabase/migrations/20261229130000_parent_first_trip_finish.sql", import.meta.url), "utf8");
 const taskShipmentMigration = readFileSync(new URL("../../supabase/migrations/20261229140000_parent_first_task_shipment_creation.sql", import.meta.url), "utf8");
 const shipmentStopMigration = readFileSync(new URL("../../supabase/migrations/20261229150000_parent_first_shipment_stop_result.sql", import.meta.url), "utf8");
