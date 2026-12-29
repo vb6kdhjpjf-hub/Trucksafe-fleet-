@@ -158,7 +158,6 @@ This is a source/catalog-derived wait-for cycle, not a reproduced runtime deadlo
 The live Test tasks constraints enforce same-fleet foreign keys and a finite status/task-type set. The inspected constraints do not enforce a driver/vehicle pair check, active driver status, or a current licence expiry. The tasks_insert_managers and tasks_update_authorized RLS policies require a manager role and, when status is assigned, require both driver and vehicle IDs; they do not check driver active status or licence expiry.
 
 Thus the repository migration 20261118194500_guard_task_assignment_eligibility.sql describes a desired database guard, but the currently inspected Test database does not have that guard. Direct PostgREST task writes remain available to authenticated managers. Do not claim assignment eligibility is DB-enforced in Test until a correctly designed replacement is installed and read-back verified.
-
 ### Implications
 
 - Do not apply the old 20261118194500 migration as a quick fix: its row trigger runs after the task row is locked and then takes driver -> vehicle locks, which adds another task-first inversion rather than solving the current global cycle.
@@ -317,7 +316,6 @@ A candidate resource-scoped hierarchy to validate is:
 8. Shipment-stop rows, sorted by shipment ID then sequence/UUID.
 9. Daily physical-stop and mapping rows in a documented stable order.
 10. Trip rows, only after all parent/operational rows needed by the operation are locked and the original trip identifiers are revalidated. Trailer rows remain children of vehicle locks and must be locked in sorted UUID order before any path releases the vehicle parent lock.
-
 This is a candidate hierarchy, not a migration instruction. Each operation may lock a subset, but must not acquire a later class and then subsequently request an earlier class. The task-linked create_shipment_for_customer overload must be refactored to reserve/validate its customer and idempotency bindings before driver/vehicle parents, then lock/revalidate the task, then create/link the shipment; calling the current nested idempotent create path only after taking the task lock is not compatible with this order. For any multi-resource task reassignment, the RPC must first read the old assignment without locking, lock the union of old/new driver IDs in sorted order, then the union of old/new vehicle IDs in sorted order, then lock the task and revalidate the assignment snapshot. If the snapshot changed while waiting, abort with a retryable conflict rather than taking newly discovered parent locks out of order.
 
 ### Required path conversions before adoption
@@ -491,3 +489,39 @@ The correct next implementation unit is not an isolated driver trigger. Driver d
 6. Add deterministic concurrent-session tests for deactivation vs each reservation path, cancellation vs trip/plan activation, and assignment changes vs trip start/finish.
 
 No database functions, triggers, grants, RLS policies, migration history, or business rows were changed by this inspection. This is documentation of the confirmed Test state, not a claim that the write-boundary fix has been implemented.
+
+## Corrected operational lock sequence — fresh Test function-definition read (29 December 2026)
+
+This section supersedes earlier lock-order summaries wherever they conflict with the current live Test definitions read on 29 December. In particular, the prior description of `finish_trip` as task -> driver -> plan -> vehicle is stale, and the earlier description of task-linked shipment creation as task-first is reversed. Definitions were read directly from `pg_get_functiondef` in Test project `yxxrgblpqzhnnyojbwcr`.
+
+### Current confirmed sequences
+
+- `finish_trip`: reads candidate trip identifiers without locking the trip; locks driver -> vehicle -> daily plan (when present) -> task (when present) -> linked shipments in stable ID order -> shipment stops in shipment/sequence order. For a daily-plan trip (whose trip `task_id` is null), it then locks attached tasks in task-ID order -> linked shipments in shipment-ID order -> shipment stops -> delivery proofs -> delivery notes -> physical daily-work stops in sequence/ID order -> trip row. It then updates trip, vehicle, plan and task statuses. This is parent-first and materially differs from the stale task-first summary above.
+- `create_shipment_for_customer(..., p_task_id)`: reads task assignment without a lock, invokes the base customer/idempotency shipment-creation path first, then locks and revalidates the task, and finally updates the already-created shipment to link it to that task. Its order is customer/idempotency and shipment-creation/vehicle-trigger work -> task lock -> shipment link update; it is not task -> customer. This still conflicts with finish paths that lock task before linked shipment rows, so a two-transaction cycle remains possible: task-linked creation can hold shipment/vehicle-side resources while waiting for task; finish can hold task while waiting for shipment. The wrapper must be redesigned so all required resources are locked in one agreed order before mutation, preserving exact idempotent replay semantics.
+- `record_shipment_stop_result`: snapshots assignment, locks driver -> vehicle -> shipment -> existing stop-event idempotency row (if any) -> shipment stop -> each shipment-stop-line row, then updates lines, stop, event and shipment. It explicitly takes both driver and vehicle parents before shipment; it does not lock daily plan or task rows.
+- `reassign_shipment_vehicle`: snapshots shipment assignment, locks assigned driver (when present) -> old/new vehicle parents in sorted UUID order -> shipment, then validates reservation state and writes the reassignment event. It does not lock task or daily-plan rows; task-linked shipments are rejected after the shipment row is locked. Plan/task reservation checks are reads, so concurrency with attachment or assignment changes still requires a shared serialization design.
+- `activate_daily_work_plan`: locks assigned driver -> plan -> vehicle, then rechecks active status and licence expiry before activation. The live Test definition does check licence expiry; the earlier statement that activation lacks this check is stale.
+- Non-idempotent `create_daily_work_plan`: locks driver -> vehicle before creating the plan. Its idempotent overload first claims/locks its request-idempotency row and then delegates to the resource-locking implementation.
+- `attach_daily_work_stop_shipment_stops`: locks plan -> physical daily stop -> shipment stop -> shipment. `detach_daily_work_stop_shipment_stop` uses plan -> mapping -> physical stop -> shipment -> shipment stop. Same-plan mutations serialize on the plan row; cross-plan overlap and interactions with stop-result/finish still require deterministic race tests.
+- `attach_daily_work_plan_tasks`: locks plan -> task rows in caller-supplied array order. It remains vulnerable to opposite-order task locking for overlapping attachments across different plans; canonical ordering is needed, but is not a global lock-order fix by itself.
+
+### Revised graph and remaining blockers
+
+1. Current `finish_trip` parent prefix is driver -> vehicle, then plan/task children. Do not rely on older task -> driver -> vehicle notes when designing new writers.
+2. Task-linked shipment creation's shipment-before-task order remains incompatible with finish's task-before-shipment order. This is a confirmed reverse edge and requires coordinated redesign, not a local lock reorder.
+3. Stop-result and shipment-reassignment writers already acquire driver/vehicle parents before shipment rows. Preserve that property; do not add late driver/vehicle locks from shipment or stop triggers.
+4. Plan attachment and detachment share a plan-first serialization boundary, but their subordinate row order differs. Prove cross-plan and finish interactions before treating the hierarchy as safe.
+5. The task open-shipment trigger and direct browser task writes remain separate hazards. A row trigger cannot acquire a parent coordination lock before PostgreSQL has already locked the task row.
+6. The earlier licence-gap statement for `activate_daily_work_plan` is corrected: current live Test checks active status and non-null, non-expired `license_expires_at` after locking the driver. Task assignment and shipment creation still need a verified reservation-time active/licence gate; this correction does not close those gaps.
+
+### Required next tests before schema changes
+
+- Task-linked shipment creation vs standalone and daily-plan `finish_trip`, asserting no deadlock and exactly one correct task/shipment association.
+- Shipment stop-result vs trip finish and shipment reassignment, including same shipment and different stops.
+- Plan attach/detach vs stop-result and daily-plan finish, including overlapping shipment-stop identities across different plans.
+- Concurrent task attachments with reversed input UUID order across two plans.
+- Plan activation vs driver deactivation and task/shipment reservation, asserting licence and active status at commit.
+- Daily-plan creation vs vehicle/driver reservation and trip start.
+- Each race must assert both absence of deadlock and final business invariants; static source ordering alone is insufficient.
+
+This is a read-only correction to the audit. No SQL function, trigger, grant, RLS policy, migration history, or business row was changed. No Test or Production schema was modified.
