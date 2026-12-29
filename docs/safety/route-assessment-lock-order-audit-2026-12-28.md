@@ -69,12 +69,12 @@ The daily-plan route start checks the active plan, assignments, linked shipments
 
 Additional existing RPCs were read from their defining migrations:
 
-- `record_daily_load_operation`: locks daily plan -> vehicle -> physical daily stop; then appends the load event and increments `load_revision` in the plan transaction.
+- `record_daily_load_operation`: reads the candidate plan without a lock, locks its driver `FOR SHARE`, then locks daily plan `FOR UPDATE` -> vehicle `FOR UPDATE` -> physical daily stop; then appends the load event and increments `load_revision` in the plan transaction.
 - `attach_daily_work_stop_shipment_stops`: locks daily plan -> physical daily stop -> shipment stop -> shipment. It only edits a planned run.
 - `detach_daily_work_stop_shipment_stop`: locks daily plan -> mapping row -> physical daily stop -> shipment -> shipment stop. It only releases a pending/non-executing customer stop.
 - `skip_daily_work_stop`: for a driver, takes a driver `FOR SHARE` lock before daily plan -> physical stop; a manager path uses daily plan -> physical stop. It rejects skipping a stop with recorded load events or customer deliveries already underway/completed.
 - `start_daily_work_plan_trip`: driver -> plan -> vehicle. The plan row lock serializes it against the load, attach and detach RPCs above, all of which lock the same plan before changing their subordinate rows.
-- `finish_trip`: task -> driver -> plan -> vehicle -> shipment rows -> shipment-stop rows -> mapping/physical-stop rows -> trip. The parent plan lock serializes completion against the plan-scoped mutation RPCs.
+- `finish_trip`: for a standalone task trip, task -> driver -> vehicle; for a daily-plan trip (task_id is null), driver -> plan -> vehicle -> shipment rows -> shipment-stop rows -> attached task rows -> mappings/physical stops -> trip. The plan lock serializes completion against plan-scoped mutation RPCs, but the daily-plan finish order of shipment rows before attached task rows conflicts with task-linked shipment creation's task-before-shipment order.
 
 The shared plan lock is an important serialization boundary for the daily route's own stop/load/mapping state. It does not by itself prove a global lock order for every external writer, especially shipment reassignment, task assignment, vehicle/trailer changes, or trigger-driven updates. The route-assessment transaction must be designed around these exact paths and tested with real two-session races; do not infer that the existence of a plan lock makes the entire cross-table lock graph deadlock-free.
 
