@@ -32,11 +32,32 @@ This change closes three gaps in the parent-first `save_task` boundary:
 ## Validation
 
 The disposable PostgreSQL fixture:
-1. Applies the existing parent-first task RPC migration.
-2. Applies this integrity migration.
+1. Applies the parent-first task RPC migration.
+2. Applies the direct task table write-revocation migration.
+3. Applies this revision/idempotency/audit migration.
 3. Creates an assigned task and replays the same create request; verifies only one task exists.
 4. Edits using the current revision and replays the same edit request; verifies one audit event per successful request.
 5. Rejects a stale revision and a reused request UUID with different payload.
-6. Verifies before/after audit snapshots, append-only enforcement, RLS and absence of direct authenticated table access.
+6. Verifies before/after audit snapshots, append-only enforcement and private-table RLS.
+7. Verifies authenticated task SELECT remains available while direct INSERT/UPDATE/DELETE are revoked; verifies the legacy 11-argument RPC is absent and only authenticated can execute the new 13-argument RPC.
+8. Runs two concurrent edit sessions against the same revision and requires exactly one commit, one stale-revision conflict, one revision increment and one audit event.
 
 This fixture is an isolated schema test, not a full hosted Supabase schema or multi-session business workload test. The migration has not been applied to hosted Test or Production. Test application remains gated on the complete branch CI, source/migration provenance review and an explicit deployment step.
+
+## Caller inventory
+
+A source review of all 29 application JavaScript/TypeScript files on this branch found:
+- `app/tasks/page.js` is the only UI module that mutates `public.tasks`; create, edit and manual status changes now call the revision-aware `save_task` RPC.
+- `app/daily-work/page.js` reads tasks and uses dedicated RPCs for daily-plan creation, task attachment and activation; it does not directly mutate task rows or membership rows.
+- `app/drivers/page.js` reads reserved tasks and changes driver records only; task reservation enforcement is handled by the server-side guards in the parent branch migrations.
+- `app/shipments/page.js` and `app/delivery-acceptance/page.js` read task assignments and use shipment-specific RPCs; no direct task-row writes were found.
+- No other app page/API route in the reviewed set directly inserts, updates, upserts or deletes `public.tasks`.
+
+This is an application-source caller inventory, not proof that external integrations, service-role jobs or untracked clients have migrated. The direct-write privilege cutover is deliberately paired with the RPC migration so authenticated browser clients cannot bypass the new boundary.
+
+## CI status
+
+- Push run #1973 passed complete CI, production dependency audit, isolated ClamAV protocol tests, Next.js build, lock-order simulation, daily-plan attachment fixture, and task revision/idempotency/audit fixture.
+- Run #1974 reruns the same suite with explicit assertions for direct-write privilege revocation and RPC execute grants. At the time this document was updated, run #1974 was still in progress.
+- Live ClamAV integration is skipped because the private scanner worker host is not provisioned.
+
