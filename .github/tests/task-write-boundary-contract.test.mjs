@@ -55,7 +55,7 @@ test("ordinary trip start locks driver and vehicle parents before the task row",
   );
   const driverLock = newLock.indexOf("FROM public.drivers");
   const vehicleLock = newLock.indexOf("FROM public.vehicles");
-  const taskLock = newLock.indexOf("FROM public.tasks");
+  const taskLock = newLock.indexOf("SELECT * INTO v_task");
   assert.ok(driverLock >= 0 && vehicleLock > driverLock && taskLock > vehicleLock);
   assert.match(newLock, /FOR UPDATE/);
   assert.match(ordinaryTripStartMigration, /position\('v_candidate_driver_id' IN v_definition\) > 0/);
