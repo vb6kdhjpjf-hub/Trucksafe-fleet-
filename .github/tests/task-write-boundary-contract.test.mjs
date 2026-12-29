@@ -128,11 +128,11 @@ test("shipment stop-result locks driver and vehicle before the shipment row", ()
 test("daily-plan creation and activation lock the driver before vehicle/plan and recheck licence", () => {
   const createDriver = dailyPlanMigration.slice(
     dailyPlanMigration.indexOf("v_new_driver text"),
-    dailyPlanMigration.indexOf("END;", dailyPlanMigration.indexOf("v_new_driver text")) + 4
+    dailyPlanMigration.indexOf("$new$;", dailyPlanMigration.indexOf("v_new_driver text")) + 6
   );
   const createVehicle = dailyPlanMigration.slice(
     dailyPlanMigration.indexOf("v_new_vehicle text"),
-    dailyPlanMigration.indexOf("END;", dailyPlanMigration.indexOf("v_new_vehicle text")) + 4
+    dailyPlanMigration.indexOf("$new$;", dailyPlanMigration.indexOf("v_new_vehicle text")) + 6
   );
   assert.match(createDriver, /for update/i);
   assert.match(createDriver, /license_expires_at/);
