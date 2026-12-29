@@ -208,5 +208,26 @@ test("shipment vehicle reassignment refuses task-linked, route-mapped or active-
   assert.match(shipmentReassignMigration, /t\.status IN \('pending','assigned','in_progress'\)/);
 });
 
-
-
+test("daily-plan shipment-stop attachment locks shipment before shipment stop and revalidates its parent snapshot", () => {
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_driver_id uuid"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_vehicle_id uuid"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("v_candidate_shipment_id uuid"));
+  const driverLock = shipmentStopAttachmentLockMigration.indexOf("public.drivers d");
+  const driverUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", driverLock);
+  const vehicleLock = shipmentStopAttachmentLockMigration.indexOf("public.vehicles v", driverUpdate);
+  const vehicleUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", vehicleLock);
+  const planLock = shipmentStopAttachmentLockMigration.indexOf("select p.* into v_plan", vehicleUpdate);
+  const planUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", planLock);
+  const shipmentLock = shipmentStopAttachmentLockMigration.indexOf("select s.* into v_shipment");
+  const shipmentUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", shipmentLock);
+  const stopLock = shipmentStopAttachmentLockMigration.indexOf("select st.* into v_shipment_stop", shipmentUpdate);
+  const stopUpdate = shipmentStopAttachmentLockMigration.indexOf("for update", stopLock);
+  assert.ok(driverLock >= 0 && driverUpdate > driverLock && vehicleLock > driverUpdate
+    && vehicleUpdate > vehicleLock && planLock > vehicleUpdate && planUpdate > planLock);
+  assert.ok(shipmentLock > planUpdate && shipmentUpdate > shipmentLock
+    && stopLock > shipmentUpdate && stopUpdate > stopLock);
+  assert.ok(shipmentStopAttachmentLockMigration.includes("shipment_id is distinct from v_candidate_shipment_id"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("Expected shipment-stop attachment lock blocks were not found exactly once"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("record_daily_load_operation(uuid,uuid,uuid,uuid,text,bigint,bigint,bigint,timestamptz,text,text,integer)"));
+  assert.ok(shipmentStopAttachmentLockMigration.includes("Apply 20261229230000_daily_plan_parent_lock_order.sql before shipment-stop attachment lock hardening"));
+});
