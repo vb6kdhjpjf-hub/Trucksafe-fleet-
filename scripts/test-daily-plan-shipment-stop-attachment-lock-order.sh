@@ -40,6 +40,23 @@ CREATE TABLE public.shipment_stops(id uuid PRIMARY KEY, fleet_id uuid NOT NULL, 
 CREATE TABLE public.daily_work_stop_shipment_stops(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), fleet_id uuid NOT NULL, daily_work_stop_id uuid NOT NULL, shipment_id uuid NOT NULL, shipment_stop_id uuid NOT NULL, created_by uuid NOT NULL);
 CREATE TABLE public.daily_work_stop_shipment_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, fleet_id uuid NOT NULL, daily_work_stop_id uuid NOT NULL, shipment_id uuid NOT NULL, shipment_stop_id uuid NOT NULL, event_type text NOT NULL, actor_id uuid NOT NULL, details jsonb NOT NULL);
 
+CREATE FUNCTION public.record_daily_load_operation(
+  p_fleet_id uuid,p_plan_id uuid,p_stop_id uuid,p_event_key uuid,
+  p_operation_kind text,p_quantity_kg bigint,p_measured_gross_weight_kg bigint,
+  p_measured_heaviest_axle_kg bigint,p_measured_at timestamptz,
+  p_measurement_source text,p_measurement_reference text,p_expected_revision integer
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE v_plan record;
+BEGIN
+  PERFORM 1 FROM public.drivers d WHERE d.id='22222222-2222-2222-2222-222222222222'::uuid FOR UPDATE;
+  PERFORM 1 FROM public.vehicles v WHERE v.id='33333333-3333-3333-3333-333333333333'::uuid FOR UPDATE;
+  SELECT * INTO v_plan FROM public.daily_work_plans p WHERE p.id=p_plan_id AND p.fleet_id=p_fleet_id FOR UPDATE;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
 CREATE FUNCTION public.attach_daily_work_stop_shipment_stops(p_fleet_id uuid,p_plan_id uuid,p_assignments jsonb)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
