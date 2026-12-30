@@ -82,3 +82,16 @@ The advisor reports leaked-password protection is disabled. This is an authentic
 4. Review each business RPC's actual function body, allowed role set, and cross-fleet behavior.
 5. Enable leaked-password protection in Test after a controlled authentication smoke plan; handle Production separately.
 6. Re-run Supabase Security Advisor and verify that no new exposure is introduced.
+
+## Read-only advisor recheck (30 December 2026)
+
+The current Supabase Test `get_issues` security check completed successfully and still reports the same three categories:
+- `authenticated_security_definer_function_executable`: 44 public SECURITY DEFINER RPCs callable by authenticated users.
+- `rls_enabled_no_policy`: 6 tables with RLS enabled and no policies.
+- `auth_leaked_password_protection`: warning remains present.
+
+This is consistent with the previous catalog review: the RPC warning is not by itself proof of a vulnerability; each function must be checked for caller identity, fleet authorization, pinned search_path, and least-privilege grants. The six no-policy tables must remain inaccessible through direct grants/RLS, rather than receiving permissive policies merely to silence the linter. Leaked-password protection remains a separate Auth hardening item and has not been changed.
+
+The latest performance advisor check completed with 50 unindexed-FK notices and 47 unused-index notices. These are investigation candidates, not automatic migration instructions: index additions/removals require representative query plans, workload/selectivity and write-amplification review. No index changes were made.
+
+No hosted database, Auth setting, function, policy, grant, trigger, data, or migration was modified during this recheck.
