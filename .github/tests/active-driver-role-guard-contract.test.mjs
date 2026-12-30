@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const migration = readFileSync(new URL("../../supabase/migrations/20261230170000_enforce_active_driver_role_on_daily_run_actions.sql", import.meta.url), "utf8");
+const dailyRun = readFileSync(new URL("../../supabase/migrations/20261217050827_link_distribution_runs_to_gps_trips.sql", import.meta.url), "utf8");
+const stopSkip = readFileSync(new URL("../../supabase/migrations/20261217050837_add_daily_run_stop_skip_audit.sql", import.meta.url), "utf8");
+
+test("daily-plan trip start replaces user-link-only authorization with the shared active-driver helper", () => {
+  assert.match(dailyRun, /start_daily_work_plan_trip/);
+  assert.match(dailyRun, /v_driver\.user_id is distinct from v_user_id/i);
+  assert.match(migration, /start_daily_work_plan_trip\(uuid,uuid,jsonb\)/i);
+  assert.match(migration, /private\.is_active_assigned_fleet_driver\(p_fleet_id,v_candidate_driver_id\)/i);
+  assert.match(migration, /v_definition:=replace\(v_definition,v_old,v_new\)/i);
+});
+
+test("daily-stop skip retains the driver row lock and additionally validates current driver role", () => {
+  const bodyStart = stopSkip.indexOf("create or replace function public.skip_daily_work_stop");
+  const bodyEnd = stopSkip.indexOf("$function$;", bodyStart);
+  assert.ok(bodyStart >= 0 && bodyEnd > bodyStart);
+  const body = stopSkip.slice(bodyStart, bodyEnd);
+  assert.match(body, /for share/i);
+  assert.match(body, /d\.user_id=v_actor and d\.status='active'/i);
+  assert.match(migration, /skip_daily_work_stop\(uuid,uuid,uuid,text\)/i);
+  assert.match(migration, /not private\.is_active_assigned_fleet_driver\(p_fleet_id,v_candidate_driver_id\)/i);
+});
+
+test("patch is fail-closed on source drift and preserves the manager allowlist", () => {
+  assert.equal((migration.match(/position\(v_old IN v_definition\)=0/g) ?? []).length, 2);
+  assert.equal((migration.match(/length\(v_definition\)-length\(replace\(v_definition,v_old,''\)\)<>length\(v_old\)/g) ?? []).length, 2);
+  assert.equal((migration.match(/array\['owner','fleet_manager','dispatcher'\]::text\[\]/g) ?? []).length, 0);
+  assert.match(migration, /private\.has_fleet_role\(p_fleet_id,array\['owner','fleet_manager','dispatcher'\]\)/i);
+});
