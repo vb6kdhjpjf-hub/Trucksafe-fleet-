@@ -79,3 +79,42 @@ Keep this review documentation-only until the business rule and real two-session
 ## Safety
 
 Draft review only. No hosted Test or Production migration, no DB write, no Auth/Edge setting change, no deployment, no merge, and no paid infrastructure change.
+
+
+## Approved operational safety policy (2026-12-30)
+
+The product owner approved the following policy for compliance evidence rejection/revocation:
+
+1. A reviewer with the existing owner/fleet_manager/safety_manager authorization may reject or revoke evidence with a mandatory reason. The change is persisted and appended to the immutable audit trail, including actor, prior/new status, reason and timestamp.
+2. The affected driver/vehicle/trailer becomes ineligible for **new trip starts and new operational reservations** immediately after the revocation transaction commits. The same fail-closed eligibility predicate must be used by trip start, daily-plan activation, assignment/reservation and any other path that can create new work.
+3. A trip that was already active when revocation commits is **not silently or automatically cancelled**. The system creates a high-priority safety incident/alert linked to the affected asset, document, trip and fleet; records acknowledgement and resolution; and requires an authorized manager to make and record the operational decision.
+4. If the reviewer marks the evidence as fraudulent, unsafe, or presenting immediate danger, the alert is critical and the workflow must require immediate human safety intervention. The product must provide a safe stop/escalation instruction path; it must not imply that a software flag alone physically stops a vehicle.
+5. A valid replacement document can restore eligibility only after it is independently verified and its asset, type, scope and expiry are validated. Old rejected/revoked evidence must never satisfy the gate. Replacement and revocation races must serialize so a stale document cannot win.
+6. Ordinary archive of a superseded valid document is distinct from rejection/revocation. Archiving an old document after an approved replacement must not invalidate the asset if another currently valid verified document independently satisfies every requirement. Archiving the only qualifying document makes the asset ineligible for new work and triggers the same active-work handling.
+
+## Implementation and concurrency consequences
+
+- Do not block a safety reviewer from recording a genuine revocation merely because work is reserved. The revocation must atomically take effect for future starts/reservations and create the active-work alert in the same transaction.
+- Use a canonical parent-first lock protocol shared by document review/revocation and all trip/daily-plan/assignment writers. Lock the affected driver, vehicle and trailer parent rows in deterministic order, then the relevant plan/task/shipment/stop rows as applicable. The exact protocol must be reconciled with the established driver → vehicle → plan → shipment/stop order; no implementation may introduce an inverted lock path.
+- After acquiring locks, re-read document status and asset association, validate the reviewer's authority, determine whether a currently valid replacement exists, update the authoritative eligibility state and insert alert/audit records in one transaction.
+- All start/reservation writers must re-check eligibility under the same parent locks immediately before committing. A pre-lock client check is informational only.
+- Alert creation must be idempotent per revocation/document/asset/active-trip combination. Acknowledgement and resolution are append-only events with actor, timestamp, reason and resulting decision.
+- Do not auto-finish, cancel, reassign or rewrite an active trip, daily plan or shipment because of revocation. Any manager-directed operational action must use its own authorized workflow and audit.
+- If a critical immediate-danger revocation occurs, mark the alert critical and surface it to dispatch/owner/safety roles. The UI must clearly distinguish “new starts blocked” from “active trip requires human intervention”.
+
+## Expanded required integration tests
+
+In addition to the earlier gate, the real two-session PostgreSQL fixture must prove:
+
+- revocation commits while a trip is active, leaves the trip status/history unchanged, blocks the next start/reservation, and creates exactly one linked high-priority alert;
+- simultaneous revocation and trip start serialize: either the start commits first and is then surfaced as active work by the revocation alert, or revocation commits first and the start fails closed;
+- simultaneous revocation and daily-plan activation/vehicle assignment serialize with no new reservation after revocation;
+- archiving a superseded document preserves eligibility only when another verified, current, correctly scoped document independently satisfies the gate;
+- archiving/rejecting the sole qualifying document blocks new work;
+- verified replacement vs old-document revocation is serialized and cannot restore eligibility from stale or mismatched evidence;
+- repeated revocation/retry creates no duplicate alerts or audit transitions;
+- critical danger flag changes alert severity and escalation metadata without pretending to issue a physical vehicle stop;
+- cross-fleet actors and mismatched asset/document associations are denied;
+- alert acknowledgement/resolution requires authorized actor and preserves immutable history.
+
+The runtime implementation remains gated on these tests using the real schema, trigger and RPC chain, not fixture stand-ins.
