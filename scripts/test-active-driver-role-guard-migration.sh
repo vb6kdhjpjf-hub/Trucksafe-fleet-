@@ -65,6 +65,7 @@ INSERT INTO public.fleet_members(fleet_id,user_id,role) VALUES
  ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000003','driver'),
  ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000004','owner'),
  ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000007','dispatcher'),
+ ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000008','fleet_manager'),
  ('20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000005','driver');
 
 CREATE FUNCTION public.start_daily_work_plan_trip(p_fleet_id uuid,p_plan_id uuid,p_checklist jsonb)
@@ -213,7 +214,7 @@ DECLARE
   user_unmember uuid := '30000000-0000-4000-8000-000000000006';
   user_manager uuid := '30000000-0000-4000-8000-000000000004';
   user_dispatcher uuid := '30000000-0000-4000-8000-000000000007';
-  fn text;
+  user_fleet_manager uuid := '30000000-0000-4000-8000-000000000008';
 BEGIN
   -- The active assigned driver is accepted by all four RPCs.
   PERFORM set_config('request.jwt.claim.sub',user_ok::text,true);
@@ -258,6 +259,13 @@ BEGIN
   PERFORM public.start_trip_with_inspection(fleet,gen_random_uuid(),driver_ok,gen_random_uuid(),'','', '{}'::jsonb);
   PERFORM public.finish_trip(fleet,driver_ok);
 
+  -- Fleet manager is retained on the explicit manager allowlist.
+  PERFORM set_config('request.jwt.claim.sub',user_fleet_manager::text,true);
+  PERFORM public.start_daily_work_plan_trip(fleet,driver_ok,'{}'::jsonb);
+  PERFORM public.skip_daily_work_stop(fleet,driver_ok,gen_random_uuid(),'reason long enough');
+  PERFORM public.start_trip_with_inspection(fleet,gen_random_uuid(),driver_ok,gen_random_uuid(),'','', '{}'::jsonb);
+  PERFORM public.finish_trip(fleet,driver_ok);
+
   -- Dispatcher is also retained on the explicit manager allowlist.
   PERFORM set_config('request.jwt.claim.sub',user_dispatcher::text,true);
   PERFORM public.start_daily_work_plan_trip(fleet,driver_ok,'{}'::jsonb);
@@ -268,4 +276,4 @@ END;
 $role_matrix$;
 SQL
 
-echo "PASS: migration patched all four RPCs; role matrix allowed active assigned driver, owner and dispatcher; rejected safety_manager, inactive driver, non-member and cross-fleet driver; SECURITY DEFINER, empty search_path and grants preserved."
+echo "PASS: migration patched all four RPCs; role matrix allowed active assigned driver, owner, fleet_manager and dispatcher; rejected safety_manager, inactive driver, non-member and cross-fleet driver; SECURITY DEFINER, empty search_path and grants preserved."
