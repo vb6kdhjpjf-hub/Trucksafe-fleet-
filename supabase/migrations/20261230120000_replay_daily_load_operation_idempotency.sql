@@ -43,8 +43,6 @@ begin
   if p_measurement_source is null or p_measurement_source not in ('weighbridge_ticket','certified_onboard_scale')
      or p_measurement_reference is null or length(btrim(p_measurement_reference)) = 0
      or p_measured_at is null
-     or p_measured_at > now() + interval '5 minutes'
-     or p_measured_at < now() - interval '24 hours'
      or p_measured_gross_weight_kg is null or p_measured_heaviest_axle_kg is null then
     raise exception 'A recent, referenced gross and axle measurement is required';
   end if;
@@ -109,6 +107,13 @@ begin
       'current_heaviest_axle_kg',v_event.resulting_heaviest_axle_kg,
       'replayed',true
     );
+  end if;
+
+  -- Freshness is enforced for new writes only. An exact retry may legitimately
+  -- arrive after the original measurement is older than the 24-hour intake window.
+  if p_measured_at > now() + interval '5 minutes'
+     or p_measured_at < now() - interval '24 hours' then
+    raise exception 'A recent measurement is required for a new load operation';
   end if;
 
   if v_plan.status <> 'active' then raise exception 'Daily work plan is not active'; end if;
