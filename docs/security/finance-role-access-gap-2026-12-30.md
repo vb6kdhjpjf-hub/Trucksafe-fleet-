@@ -163,3 +163,10 @@ The sampled API audit found that `app/api/truck-route/route.js` currently calls 
 Before adding finance to the shared role list, this endpoint must gain a deliberate operational allowlist (for example, owner/fleet_manager/dispatcher and any specifically justified driver capability) and a negative test proving finance_manager is denied before vehicle/restriction reads, quota consumption, or provider calls. The PTV diagnostic routes already use an explicit owner/fleet_manager allowlist. The file-scan upload route uses per-target role allowlists that currently exclude finance_manager; retain that fail-closed behavior.
 
 This is a concrete release blocker for role enablement, not a reason to broaden finance access.
+
+
+### No generic membership administration endpoint found
+
+The live public-function inventory for membership/fleet/invitation names found only `add_fleet_owner_membership()`, a trigger function that creates or restores the fixed `owner` membership when a fleet is created. The deployed `invite-driver` Edge Function creates only fixed `driver` membership. No generic authenticated RPC or Edge endpoint for inviting arbitrary fleet roles or changing an existing member's role was identified in the inspected catalog/source.
+
+Therefore finance onboarding is a new capability, not a UI toggle on an existing generic invitation screen. It needs a deliberately narrow owner-authorized server workflow that fixes the role to `finance_manager`, validates the intended fleet and identity, records immutable audit history, handles duplicate/retry/partial-failure cases, and never lets the caller choose an arbitrary role.
