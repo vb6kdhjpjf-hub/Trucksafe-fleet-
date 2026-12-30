@@ -123,3 +123,11 @@ A read-only inventory of public functions that write shipment stops, stop lines,
 - The active shipment-creation functions require owner/fleet_manager/dispatcher and use idempotency bindings/records. Plan-stop attach/detach are dispatcher/manager paths and lock the plan before changing associations. The stop-result path permits the active assigned driver or owner/fleet_manager/dispatcher. Delivery proof creation requires fleet membership and allows a signature exception only for owner/fleet_manager with a reason.
 
 This narrows the authenticated write surface, but does not close the active-trip binding gap: the stop-result and delivery-proof RPCs still do not establish that the actor's shipment stop belongs to the exact active trip. No anon-executable writer was identified in this focused inventory.
+
+## Clarification: hosted Test state vs pending migration branch
+
+The live Test database currently has `start_daily_work_plan_trip` and `record_daily_load_operation` using driver → daily plan → vehicle. The code branch `work/operational-lock-concurrency-tests-2026-12-29` contains migration `20261229230000_daily_plan_parent_lock_order.sql`, which changes daily-plan activation, trip start and load-operation writes to driver → vehicle → daily plan, matching the existing `finish_trip` parent order.
+
+Therefore the proposed canonical parent order for these daily-plan paths is **driver → vehicle → daily plan**, not driver → daily plan → vehicle. The earlier candidate order in this document is superseded by this clarification. The migration remains pending for hosted Test/Production and must pass its disposable migration-application fixture before any hosted rollout.
+
+The start/finish inversion is also conditional: both paths first lock the same assigned driver for a given daily plan, so same-driver operations serialize before they acquire the conflicting plan/vehicle locks. Static order difference alone does not establish a reachable deadlock for a valid trip/plan pair. A mismatched legacy trip-to-plan driver/vehicle association would remove that serialization assumption; the database FK currently enforces same-fleet linkage but not matching driver/vehicle values. PR #119 adds a fail-closed binding check to `finish_trip` and an isolated migration fixture. Keep PR #119 unmerged until its CI run and dependency/base ordering are reviewed.
