@@ -112,8 +112,8 @@ export default function VehicleUsagePage(){
    const stored=JSON.parse(window.sessionStorage.getItem(storageKey)||"[]");
    if(!stored.some(item=>item.key===attempt.key&&item.fingerprint===fingerprint))throw new Error("לא ניתן לשמור את מזהה הבקשה בדפדפן. הפעל אחסון מקומי ונסה שוב.");
    requestKeyRef.current={fingerprint,key:attempt.key,storageKey};
-  }catch(storageError){if(isCurrent())setError("לא ניתן להבטיח ניסיון חוזר בטוח: "+(storageError?.message||"שגיאת אחסון"));return;}
-  savingRef.current=true;setSaving(true);setError("");setMessage("");
+  }catch(storageError){savingRef.current=false;if(isCurrent()){setSaving(false);setError("לא ניתן להבטיח ניסיון חוזר בטוח: "+(storageError?.message||"שגיאת אחסון"));}return;}
+  setError("");setMessage("");
   try{
    const {error:rpcError}=await withTimeout(supabase.rpc("create_vehicle_non_distribution_usage",{...requestPayload,p_idempotency_key:requestKeyRef.current.key}),20000,"שמירת רישום הקילומטרים ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
    if(rpcError)throw rpcError;
