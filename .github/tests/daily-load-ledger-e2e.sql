@@ -711,6 +711,23 @@ begin
     );
   end loop;
   update public.daily_work_plans set status='completed' where id=v_plan_id and fleet_id=v_fleet_id;
+  -- Completing a plan does not implicitly complete its linked dispatch tasks.
+  -- Mark the fixture tasks completed before asserting driver deactivation.
+  update public.tasks t
+     set status='completed',updated_at=now()
+   where t.fleet_id=v_fleet_id
+     and t.id in (
+       select dpt.task_id from public.daily_work_plan_tasks dpt
+       where dpt.fleet_id=v_fleet_id and dpt.plan_id=v_plan_id
+     )
+     and t.status in ('pending','assigned','in_progress');
+  if exists (
+    select 1 from public.tasks t
+    where t.fleet_id=v_fleet_id and t.assigned_driver_id=v_driver_id
+      and t.status in ('pending','assigned','in_progress')
+  ) then
+    raise exception 'Daily-plan fixture still has reserved tasks after completion';
+  end if;
   update public.drivers d set status='off_duty' where d.id=v_driver_id and d.fleet_id=v_fleet_id;
   if (select d.status from public.drivers d where d.id=v_driver_id and d.fleet_id=v_fleet_id) <> 'off_duty' then
     raise exception 'Driver could not be deactivated after the assigned daily work plan was completed';
