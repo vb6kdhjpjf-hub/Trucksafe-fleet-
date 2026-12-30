@@ -124,3 +124,17 @@ The delivery-document writer's current shipment-first lock must be changed only 
 ## Safety and rollout
 
 This document is design-only. No hosted database writes, migrations, RPC/trigger/grant changes, Edge deployments, Auth settings, merges, Production deployments or paid services were changed. A runtime PR should be opened only after the isolated PostgreSQL fixture covers the authorization matrix and two-session races above.
+
+## Query/index validation from the same Test snapshot
+
+Read-only index inspection was performed for the mapping and evidence tables before proposing any new index:
+
+- `daily_work_stop_shipment_stops`: unique `(fleet_id, shipment_stop_id)`, plus `(fleet_id, shipment_id)` and `(fleet_id, daily_work_stop_id)`.
+- `daily_work_stop_shipment_events`: `(fleet_id, shipment_id, created_at DESC)` and `(fleet_id, daily_work_stop_id, created_at DESC)`.
+- `shipment_stops`: unique `(fleet_id, shipment_id, id)` and `(fleet_id, shipment_id, status, sequence_no)`.
+- `delivery_proofs`: `(fleet_id, shipment_id, stop_id)`, unique stop key, and event-key uniqueness.
+- `delivery_notes`: `(fleet_id, shipment_id, stop_id)`, unique stop key, and fleet note-number uniqueness.
+
+These indexes provide existing lookup paths for shipment, stop and evidence access. Do not add a duplicate index solely because an FK audit reports a missing leading-column match: the mapping's unique `(fleet_id, shipment_stop_id)` and shipment-scoped index must be evaluated against the actual query predicate and plan. Test data is currently too small to make a credible production selectivity or write-amplification decision. Before adding an index, capture `EXPLAIN (ANALYZE, BUFFERS)` using a representative disposable dataset for both the exact daily-plan mapping lookup and the reverse shipment-stop lookup, then check index size and write cost.
+
+This is a query-path inventory only; no index or hosted schema change is proposed by this document.
