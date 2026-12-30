@@ -73,7 +73,7 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%missing or expired%';
+  rejected:=msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
  end;
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
