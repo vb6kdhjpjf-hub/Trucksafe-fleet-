@@ -1,0 +1,126 @@
+# Active-trip binding for shipment writes — implementation design
+
+Date: 2026-12-30
+
+## Purpose
+
+Turn the confirmed gap in PR #120 into a testable implementation contract before changing either shipment writer RPC. This is a design-only follow-up based on read-only inspection of the hosted Supabase Test function definitions, table columns, grants and relevant triggers.
+
+## Current Test evidence
+
+The following signatures were inspected in hosted Test:
+
+- `record_shipment_stop_result(uuid,uuid,uuid,uuid,jsonb,text)`
+- `complete_delivery_document(uuid,uuid,uuid,uuid,text,text,text[],numeric,numeric,numeric,text,text,numeric,numeric,numeric,bigint,numeric)` (16 arguments; actual inspected identity arguments preserved in the database inventory)
+- `finish_trip(uuid,uuid)`
+
+Both current shipment writers are SECURITY DEFINER with `search_path = ''`; anon cannot execute them and authenticated can execute the current writer signatures. The 14-argument delivery-document wrapper is SECURITY DEFINER but is not executable by anon or authenticated in the inspected Test snapshot. Do not accidentally reopen that legacy wrapper.
+
+The stop-result writer already snapshots shipment driver/vehicle, locks driver then vehicle then shipment, revalidates assignment, checks manager/active-assigned-driver authorization, performs exact actor/stop/payload idempotent replay, then locks stop and stop lines.
+
+The delivery-document writer currently locks shipment first, checks manager or active assigned driver, performs exact same-actor/same-payload replay, then locks stop and writes proof/note. It does not lock or validate a matching active trip. Its dispatcher path is included in the existing manager allowlist; signature exceptions are restricted to owner/fleet_manager.
+
+The current trip-finish path locks driver, vehicle, plan/task, linked shipments, stops, delivery proofs/notes and then the trip row before completion. It requires delivery evidence for supported delivery task/plan flows. A separate BEFORE UPDATE trigger repeats evidence checks for daily-plan trips.
+
+Relevant schema paths confirmed in Test:
+
+- `trips`: fleet_id, driver_id, vehicle_id, task_id (nullable), daily_work_plan_id (nullable), status.
+- `shipments`: fleet_id, assigned_driver_id (nullable), assigned_vehicle_id (nullable), task_id (nullable), status.
+- `daily_work_plan_tasks`: fleet_id, plan_id, task_id.
+- `daily_work_stop_shipment_stops`: explicit mapping between physical daily-work stops and shipment stops.
+- `delivery_proofs` and `delivery_notes`: both carry fleet_id, shipment_id and stop_id.
+
+Relevant triggers can lock vehicles during shipment/task/trip writes. In particular, shipment update triggers validate vehicle eligibility, active daily-plan reservations and other active work. Any new RPC lock path must retain parent-first ordering and be verified against those trigger paths.
+
+## Proposed authorization contract
+
+### Driver field writes
+
+A driver may create a new stop result or delivery proof only when all of these are true:
+
+1. The authenticated user is an active fleet member and passes `private.is_active_assigned_fleet_driver(fleet_id, driver_id)`.
+2. Shipment assignment has non-null driver and vehicle, and both match the active trip's driver and vehicle.
+3. Exactly one relevant active trip exists for the same fleet, driver and vehicle. Reject ambiguity rather than selecting an arbitrary trip.
+4. For a task trip, `trips.task_id = shipments.task_id`.
+5. For a daily-plan trip, the shipment task is attached through `daily_work_plan_tasks`; the shipment stop being written is also explicitly attached to that plan through `daily_work_stop_shipment_stops` → `daily_work_stops`. This prevents a same-driver/same-vehicle trip from authorizing an unrelated shipment.
+6. The trip remains active at the serialization point of the write.
+
+A trip that is paused, cancelled, completed, planned or belongs to another fleet/driver/vehicle does not authorize a new driver write.
+
+Do not infer task or plan membership from matching dates, addresses, driver or vehicle alone.
+
+### Manager corrections and dispatch
+
+Preserve a deliberate, auditable correction path rather than allowing a manager bypass to masquerade as driver field work:
+
+- Owner/fleet_manager may create a correction outside a matching active trip only with a non-empty reason, an explicit correction source, and immutable actor/time audit data.
+- Dispatcher may continue the existing workflow only when the shipment is bound to the exact active trip; dispatcher role alone must not bypass active-trip binding.
+- A manager correction must not alter the driver trip's operational completion state or fabricate driver presence.
+- Existing signature exception policy remains separate: only owner/fleet_manager can waive recipient signature with a documented reason. A correction reason does not itself waive signature.
+
+Before runtime implementation, verify whether an existing append-only audit table can represent this event safely. If not, add a dedicated audit table/enum through a separate migration and RLS/privilege tests; do not overload a free-text field as the sole audit record.
+
+### Idempotent replay
+
+- Preserve exact same-actor, same-event-key, same-stop and exact-payload replay.
+- A previously committed event may be replayed after trip closure, but only after current fleet membership/role and actor identity checks; replay must return the original result and must not create or mutate proof/stop data.
+- A different actor, stop, payload, fleet or event key reuse remains rejected.
+- A new write after trip closure remains rejected.
+- Manager correction replay is scoped to the same manager actor and correction reason/source.
+
+## Required lock order
+
+Use the existing operational parent-first order and verify actual function/trigger dependencies before coding:
+
+1. Snapshot candidate shipment assignment and task association without locking shipment.
+2. Lock assigned driver (when non-null).
+3. Lock assigned vehicle (when non-null).
+4. Lock relevant daily plan (when applicable).
+5. Lock relevant task row(s) in deterministic UUID order (when applicable).
+6. Lock candidate shipment row and revalidate all snapshotted assignment/task values.
+7. Lock target shipment stop.
+8. Lock existing event/proof/note rows or unique-key rows in deterministic order.
+9. Lock the matching trip row after shipment/stop/evidence parents, consistent with `finish_trip`'s final trip-row lock; revalidate active status and exact association before inserting a new event.
+10. Lock delivery-note settings only after operational parents, then insert proof/note.
+
+Do not add a trip-row lock before driver/vehicle/plan/task/shipment/stop locks: `finish_trip` follows the reverse parent-first sequence and must not be made to deadlock with a writer. The exact placement of event-key replay must be tested: exact replay after trip closure should not require a new active trip, while all new writes must.
+
+The delivery-document writer's current shipment-first lock must be changed only together with a parent-first migration and concurrency tests. Do not patch it in isolation.
+
+## Required disposable PostgreSQL tests before runtime PR
+
+### Authorization matrix
+
+- Active assigned driver + exact task trip: allow new stop result and proof.
+- Active assigned driver + exact daily-plan trip + attached shipment stop: allow.
+- Same driver/vehicle but unrelated task/plan: deny.
+- Wrong driver, wrong vehicle, other fleet, unassigned shipment driver/vehicle: deny driver write.
+- No active trip, multiple candidate active trips, planned/paused/cancelled/completed trip: deny new driver write.
+- Owner/fleet_manager correction with reason and audit: allow under correction source.
+- Owner/fleet_manager correction without reason/source: deny.
+- Dispatcher with exact active trip: allow; dispatcher without matching trip: deny.
+- Signature waiver by dispatcher or driver: deny.
+- Preserve current signature exception for owner/fleet_manager only.
+
+### Replay and race tests
+
+- Exact stop-result replay after trip completion returns original response without a new write.
+- Exact delivery-proof replay after trip completion returns original response without a new proof/note or note-number increment.
+- Changed payload/actor/stop under the same event key is rejected.
+- Two-session stop result vs finish: no deadlock; finish cannot pass evidence checks before the writer commits.
+- Two-session proof vs finish: same.
+- Two-session shipment reassignment vs stop result/proof: parent locks serialize and assignment is revalidated.
+- Two-session daily-plan task/stop attachment change vs writer: no unrelated stop is authorized.
+- Lock timeout/deadlock tests include vehicle eligibility and active-plan reservation triggers.
+- Unique delivery proof/note constraints remain effective under concurrent exact/different event keys.
+
+### Security and regression
+
+- SECURITY DEFINER and empty search_path preserved on both current writer signatures.
+- anon denied; authenticated grants unchanged only for intended signatures; legacy 14-argument wrapper remains non-executable to anon/authenticated.
+- Fleet scoping, storage object path validation, file MIME/size/aggregate limits, GPS evidence semantics, signature policy and note-number serialization unchanged.
+- Existing daily-plan finish evidence guard remains effective.
+
+## Safety and rollout
+
+This document is design-only. No hosted database writes, migrations, RPC/trigger/grant changes, Edge deployments, Auth settings, merges, Production deployments or paid services were changed. A runtime PR should be opened only after the isolated PostgreSQL fixture covers the authorization matrix and two-session races above.
