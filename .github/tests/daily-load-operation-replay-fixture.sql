@@ -36,9 +36,14 @@ create table public.daily_work_plans(
   status text not null,
   load_revision integer not null,
   current_gross_weight_kg bigint not null,
+  current_heaviest_axle_kg bigint,
   tare_weight_kg bigint not null,
   registered_gross_limit_kg bigint not null,
-  registered_axle_limit_kg bigint not null
+  registered_axle_limit_kg bigint not null,
+  measurement_at timestamptz,
+  measurement_source text,
+  measurement_reference text,
+  updated_at timestamptz
 );
 create table public.daily_work_stops(
   id uuid primary key,
