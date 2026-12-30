@@ -154,3 +154,12 @@ Further read-only inspection of the Test catalog found:
 Implementation implications: a future finance invitation or role-change path must be a separate, owner-authorized, auditable workflow. It must never trust a client-supplied role, must verify the exact allowed role server-side, and must keep membership row creation and identity linking recoverable/idempotent. Any future deactivation design must explicitly decide between deleting a membership row (which immediately removes authorization) and introducing a status lifecycle; do not assume an `active` column exists.
 
 These findings are based on live Test catalog and source inspection only; no membership, role or invitation was changed.
+
+
+## Critical API allowlist dependency
+
+The sampled API audit found that `app/api/truck-route/route.js` currently calls `resolveFleetApiAccess(db, token)` without an explicit `allowedRoles` option. Today this admits any of the five globally supported roles that has a fleet membership. If `finance_manager` is added to `SUPPORTED_FLEET_ROLES` before this route is hardened, the finance account could reach truck-route lookup/routing functionality even though it should have no operational route or vehicle access.
+
+Before adding finance to the shared role list, this endpoint must gain a deliberate operational allowlist (for example, owner/fleet_manager/dispatcher and any specifically justified driver capability) and a negative test proving finance_manager is denied before vehicle/restriction reads, quota consumption, or provider calls. The PTV diagnostic routes already use an explicit owner/fleet_manager allowlist. The file-scan upload route uses per-target role allowlists that currently exclude finance_manager; retain that fail-closed behavior.
+
+This is a concrete release blocker for role enablement, not a reason to broaden finance access.
