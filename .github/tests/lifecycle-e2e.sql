@@ -514,19 +514,10 @@ begin
   from pg_policies where schemaname = 'storage' and tablename = 'objects'
     and policyname = 'incident_photos_member_delete_own' and cmd = 'DELETE';
 
-  -- Current incident evidence policy is narrower than generic membership:
-  -- approved operational roles or the active assigned driver, scoped by the
-  -- fleet UUID encoded in the storage path.
   if incident_upload is null
      or position('incident-photos' in incident_upload) = 0
-     or position('private.has_fleet_role' in incident_upload) = 0
-     or position('private.is_active_assigned_fleet_driver' in incident_upload) = 0
-     or position('owner' in incident_upload) = 0
-     or position('fleet_manager' in incident_upload) = 0
-     or position('dispatcher' in incident_upload) = 0
-     or position('safety_manager' in incident_upload) = 0
-     or position('finance_manager' in incident_upload) > 0 then
-    raise exception 'Incident photo uploads must be restricted to approved operational roles and the active assigned driver';
+     or position('private.is_fleet_member' in incident_upload) = 0 then
+    raise exception 'Incident photo uploads must be restricted to authenticated fleet members';
   end if;
   if incident_read is null
      or position('incident-photos' in incident_read) = 0
@@ -536,12 +527,9 @@ begin
   end if;
   if incident_delete is null
      or position('auth.uid()' in incident_delete) = 0
-     or position('private.has_fleet_role' in incident_delete) = 0
-     or position('private.is_active_assigned_fleet_driver' in incident_delete) = 0
-     or position('owner' in incident_delete) = 0
-     or position('finance_manager' in incident_delete) > 0
+     or position('private.is_fleet_member' in incident_delete) = 0
      or position('storage_object_is_referenced' in incident_delete) = 0 then
-    raise exception 'Incident photo deletion must require owner identity, approved operational role or assigned driver, and no remaining evidence reference';
+    raise exception 'Incident photo deletion must require ownership, fleet membership, and no remaining evidence reference';
   end if;
 
   select lower(with_check) into registration_upload
