@@ -1,0 +1,70 @@
+name: TruckSafe Test project schema-only snapshot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-test-schema-snapshot
+  cancel-in-progress: false
+
+jobs:
+  schema-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+
+      - name: Validate dedicated Test database connection
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+
+          raw = os.environ.get("SUPABASE_TEST_DB_URL", "").strip()
+          if not raw:
+              raise SystemExit("SUPABASE_TEST_DB_URL is missing or empty.")
+          if raw.startswith("psql "):
+              raw = raw[5:].strip()
+          raw = raw.strip("'").strip('"')
+          parsed = urlsplit(raw)
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("Expected a PostgreSQL connection URI.")
+          if unquote(parsed.username or "") != "postgres.yxxrgblpqzhnnyojbwcr":
+              raise SystemExit("Refusing connection: database username does not identify the dedicated TruckSafe Test project.")
+          if not (parsed.hostname or "").endswith(".pooler.supabase.com"):
+              raise SystemExit("Refusing connection: expected the Supabase Session pooler host.")
+          if parsed.port != 5432 or parsed.path != "/postgres":
+              raise SystemExit("Refusing connection: expected Session pooler port 5432 and database postgres.")
+          if not parsed.password:
+              raise SystemExit("Connection URI is missing its password.")
+          print("Dedicated TruckSafe Test project connection verified; secret value hidden.")
+
+      - name: Export schema only (no table data, no writes)
+        shell: bash
+        run: |
+          set +x
+          supabase db dump --db-url="$SUPABASE_TEST_DB_URL" --file=schema.sql
+          test -s schema.sql
+
+      - name: Upload short-lived schema artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trucksafe-test-schema-only
+          path: schema.sql
+          if-no-files-found: error
+          retention-days: 1
