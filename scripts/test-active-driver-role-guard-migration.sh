@@ -140,6 +140,10 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.start_daily_work_plan_trip(uuid,uuid,jsonb) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.skip_daily_work_stop(uuid,uuid,uuid,text) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.start_trip_with_inspection(uuid,uuid,uuid,uuid,text,text,jsonb) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.finish_trip(uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.start_daily_work_plan_trip(uuid,uuid,jsonb) TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.skip_daily_work_stop(uuid,uuid,uuid,text) TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.start_trip_with_inspection(uuid,uuid,uuid,uuid,text,text,jsonb) TO authenticated,service_role;
@@ -262,5 +266,6 @@ BEGIN
   PERFORM public.finish_trip(fleet,driver_ok);
 END;
 $role_matrix$;
+SQL
 
 echo "PASS: migration patched all four RPCs; role matrix allowed active assigned driver, owner and dispatcher; rejected safety_manager, inactive driver, non-member and cross-fleet driver; SECURITY DEFINER, empty search_path and grants preserved."
