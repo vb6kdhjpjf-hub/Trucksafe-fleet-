@@ -194,15 +194,18 @@ SQL
 # start session, and parse the backend PID as a numeric row rather than assuming
 # it is the first line emitted by psql.
 rm -f /tmp/trip-finish-lock.log /tmp/trip-start-lock.log
-PGAPPNAME=truck-safe-finish-lock-test psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(6); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+PGAPPNAME=truck-safe-finish-lock-test psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(6); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
 finish_pid=$!
 
+# psql buffers redirected stdout until process exit, so discover the backend
+# through pg_stat_activity instead of trying to read pg_backend_pid() from its
+# output while the deliberately long transaction is still running.
 finish_backend_pid=""
-for attempt in $(seq 1 40); do
-  finish_backend_pid="$(awk '/^[0-9]+$/ { print; exit }' /tmp/trip-finish-lock.log 2>/dev/null || true)"
+for attempt in $(seq 1 50); do
+  finish_backend_pid="$(psql -X -q -v ON_ERROR_STOP=1 -At -c "SELECT pid FROM pg_stat_activity WHERE application_name='truck-safe-finish-lock-test' AND state='active' ORDER BY backend_start DESC LIMIT 1;" 2>/dev/null | awk '/^[0-9]+$/ { print; exit }')"
   if [[ "$finish_backend_pid" =~ ^[0-9]+$ ]]; then break; fi
   if ! kill -0 "$finish_pid" 2>/dev/null; then
-    echo "Finish transaction exited before publishing its PostgreSQL backend PID." >&2
+    echo "Finish transaction exited before its PostgreSQL backend appeared." >&2
     cat /tmp/trip-finish-lock.log >&2
     wait "$finish_pid" || true
     exit 1
@@ -210,8 +213,9 @@ for attempt in $(seq 1 40); do
   sleep 0.05
 done
 if [[ ! "$finish_backend_pid" =~ ^[0-9]+$ ]]; then
-  echo "Could not capture finish transaction backend PID." >&2
+  echo "Could not find finish transaction backend in pg_stat_activity." >&2
   cat /tmp/trip-finish-lock.log >&2
+  psql -X -q -v ON_ERROR_STOP=1 -P pager=off -c "SELECT pid,application_name,state,wait_event_type,wait_event,left(query,240) AS query FROM pg_stat_activity WHERE application_name LIKE 'truck-safe-%';" >&2 || true
   kill "$finish_pid" 2>/dev/null || true
   wait "$finish_pid" 2>/dev/null || true
   exit 1
