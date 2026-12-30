@@ -1,132 +1,127 @@
 # Compliance document revocation and active-trip safety policy
 
-**Status:** Design specification — no runtime behavior changed  
-**Scope:** Driver, vehicle and trailer compliance documents used to authorize an active trip  
+**Status:** Approved product policy / design specification — no runtime behavior changed  
+**Approval:** Product owner approved the operational policy on 30 December 2026  
+**Scope:** Driver, vehicle and trailer compliance documents used to authorize trips and operational reservations  
 **Environment reviewed:** Supabase Test, read-only inspection on 30 December 2026
 
-## 1. Decision
+## 1. Approved decision
 
-TruckSafe must not silently invalidate a compliance document that an active trip currently depends on.
+A genuine compliance-document rejection/revocation must be recorded and must take effect for future work. It must not be blocked merely because work is already reserved. However, TruckSafe must not silently cancel or rewrite a trip that was already active.
 
-The policy has two distinct paths:
+1. A reviewer with existing owner/fleet_manager/safety_manager authorization may reject/revoke evidence with a mandatory reason. The transition and audit event must commit atomically.
+2. After revocation commits, the affected driver, vehicle or trailer becomes ineligible for **new trip starts and new operational reservations**.
+3. If an affected trip was already active at commit, preserve its active status and history. Create a high-priority safety incident/alert linked to the fleet, document, affected asset and active trip. Require authorized human acknowledgement and a documented operational decision.
+4. If the reviewer identifies fraud, immediate danger or a serious safety concern, mark the alert critical and invoke urgent human safety escalation. The interface must direct the driver/dispatcher toward a safe stopping location and applicable emergency procedures. The system must never imply that a database flag or notification physically stops a moving vehicle.
+5. A valid replacement document can restore eligibility only after independent verification of document type, entity, fleet, scope and expiry. Rejected/revoked evidence can never satisfy the compliance gate.
+6. Archiving a superseded valid document is distinct from rejecting/revoking it. It may preserve eligibility only if another independently verified, current and correctly scoped document satisfies every applicable requirement. Archiving the only qualifying document makes the asset ineligible for new work and follows the active-work alert policy.
 
-1. **Normal revocation/archive:** reject the change while an active trip depends on the document. The reviewer receives a clear explanation identifying the affected active trip and must resolve/close the trip through its normal operational workflow first.
-2. **Emergency safety escalation:** a separately authorized safety workflow may record an urgent safety concern and notify the driver and operations. It must not pretend that a database status change can physically stop a moving vehicle. The driver should be instructed to proceed to the nearest safe stopping location, subject to the actual hazard and applicable emergency procedures.
-
-The emergency workflow is **not implemented by this specification**. It must not be approximated by changing a trip to the existing `paused` status: the current schema does not establish that `paused` means a safety hold, nor does it define acknowledgement, safe-stop confirmation, escalation, or release controls.
+A reviewer must not be silently blocked from recording a genuine revocation because a trip is active. New work must fail closed after commit, while existing active work is surfaced for human safety handling.
 
 ## 2. Verified current model
 
-The Test database currently defines trip statuses as:
-
-- `planned`
-- `active`
-- `paused`
-- `completed`
-- `cancelled`
-
-The compliance document verification statuses are `pending`, `verified`, `rejected`, and `expired`. Documents can also be archived through `archived_at`.
+The Test database currently defines trip statuses as `planned`, `active`, `paused`, `completed`, and `cancelled`. Compliance document verification statuses are `pending`, `verified`, `rejected`, and `expired`; documents can also be archived through `archived_at`.
 
 Trip-start enforcement checks current verified and unarchived driver licence, vehicle inspection and insurance documents, plus trailer registration, inspection and insurance where trailers are assigned. The check runs when a trip transitions to `active`.
 
-The current compliance-document access surface is also material to the design:
-- `authenticated` has direct `SELECT`, `INSERT` and `UPDATE` table privileges; it does not have direct `DELETE` in the inspected grants.
-- RLS permits `UPDATE` to `owner`, `fleet_manager` and `safety_manager` through `fleet_documents_update_reviewers`; its `USING` and `WITH CHECK` expressions both call `private.has_fleet_role`.
-- The inspected public functions referencing `fleet_compliance_documents` include trip-compliance validation and file-scan service functions, but no authenticated document-review/revocation RPC was identified.
-- The AFTER INSERT/UPDATE audit trigger independently validates the reviewer role and writes the audit row in the same transaction. This is useful defense in depth, but it does not serialize document changes against trip start.
+Current compliance-document controls:
+- Authenticated direct SELECT, INSERT and UPDATE grants exist; RLS restricts review updates to owner, fleet_manager and safety_manager through `fleet_documents_update_reviewers`.
+- The AFTER INSERT/UPDATE audit trigger independently validates the reviewer role and writes an audit row in the same transaction.
+- `guard_fleet_compliance_document_immutable_metadata` prevents changes to document identity/file metadata and prevents restoring/re-archiving an archived document.
+- `sync_verified_compliance_document_expiry` updates the associated driver, vehicle or trailer expiry field when a document becomes verified. It does not synchronize/invalidate eligibility on rejection/archive.
+- `enforce_trip_compliance_documents` checks compliance at trip activation but does not run when a document is later rejected or archived.
 
-The current compliance-document triggers are:
-- `guard_fleet_compliance_document_immutable_metadata` (BEFORE UPDATE) prevents changes to document identity/file metadata and prevents restoring/re-archiving an archived document.
-- `audit_fleet_compliance_document` (AFTER INSERT/UPDATE) validates the reviewer role and writes an audit event in the same transaction.
-- `sync_verified_compliance_document_expiry` (AFTER UPDATE OF verification_status) updates the associated driver, vehicle or trailer expiry field when a document becomes verified.
+There is no active-trip dependency guard in the current trigger chain. This is the enforcement gap the future runtime work must close.
 
-There is **no active-trip dependency guard** in these triggers: rejection/archive is not checked against active trips.
+The inspected trip-start paths also have a concurrency concern:
+- `start_daily_work_plan_trip` locks driver → daily work plan → vehicle, then reads compliance-document rows without `FOR UPDATE`.
+- `enforce_trip_compliance_documents` runs when a trip becomes active and locks the vehicle; its driver lookup is not locked.
+- Expiry synchronization can update a parent driver/vehicle/trailer row after a document update, so parent and document lock order must be designed together.
 
-The inspected trip-start paths also have a concurrency gap that a document-only BEFORE UPDATE trigger cannot solve by itself:
-- `start_daily_work_plan_trip` locks driver → daily work plan → vehicle, then reads compliance-document rows as part of its checks. Those document reads are not `FOR UPDATE` locks.
-- `enforce_trip_compliance_documents` runs when a trip becomes active and locks the vehicle; its driver lookup is not locked. It validates document existence but does not serialize that validation against document revocation.
-- The expiry-sync trigger can update a parent driver/vehicle/trailer row after a document update, so the document and parent-entity lock order must be considered explicitly.
+At the time of the earlier inspection, Test contained one completed trip and no active trips. This was a read-only inspection.
 
-At the time of the earlier inspection, the Test database contained one completed trip and no active trip. No business records were changed.
+## 3. Active-trip and new-work behavior
 
-## 3. Normal revocation rules
+The implementation must distinguish future work from work already active at the time revocation commits.
 
-A future implementation must reject a transition that makes a required document unavailable to an active trip, including:
+### New starts and reservations
 
-- `verified` → `rejected`
-- setting `archived_at` from null to a timestamp
-- any future transition that otherwise removes the document from the set accepted by trip-start compliance validation
+The revocation transaction must make the affected asset ineligible for:
+- trip activation;
+- daily-plan activation or trip reservation;
+- vehicle/driver/trailer assignment to new work;
+- any other operation that reserves the affected asset for future work.
 
-The check must use the document's immutable fleet/entity identity and the actual active trip's driver, vehicle and assigned trailer relationships. It must not rely only on a client-side check.
+Every writer must re-check authoritative eligibility under the agreed parent locks immediately before commit. Client pre-checks are informational only.
 
-The error returned to the reviewer should be actionable but must not expose another fleet's information. It should identify the in-fleet trip and explain that the normal revocation path is blocked until the trip is safely resolved.
+### Already-active work
 
-A document that is not required by the active trip must not be blocked merely because another trip exists in the fleet.
+For every affected active trip, create one idempotent high-priority alert/incident that references:
+- fleet and compliance document;
+- affected entity type and entity ID;
+- active trip ID;
+- revocation actor, reason and timestamp;
+- alert severity and escalation state.
 
-## 4. Concurrency and transaction requirements
+Do not automatically cancel, pause, finish, reassign or rewrite the active trip. Require an authorized manager/safety reviewer to acknowledge and record a decision. A critical immediate-danger finding must be escalated urgently, but the software must not claim to have physically stopped the vehicle.
 
-A client pre-check is insufficient. The database must enforce the rule atomically.
+### Replacement and archive
 
-The implementation must:
+A replacement restores eligibility only after the replacement is verified and independently satisfies all document requirements. A stale, rejected, expired, archived or mismatched document must never satisfy the gate. A superseded document may be archived without blocking new work only if another qualifying document remains valid at the transaction's serialized point.
 
-1. Validate the actor and fleet role server-side; only the existing authorized compliance reviewers may perform ordinary review actions.
-2. Serialize the document change against trip start and relevant assignment changes using a documented, consistent parent-first lock order.
-3. Revalidate the document-to-entity relationship and active-trip dependency after acquiring the required locks.
-4. Commit the document transition and audit event in the same transaction, or reject both.
-5. Fail closed if the required entity or assignment cannot be resolved.
-6. Avoid introducing a lock cycle with trip start, trip finish, trailer reassignment, driver lifecycle, or vehicle lifecycle RPCs.
-7. Preserve service-role and database-owner maintenance behavior while keeping ordinary authenticated access constrained by RLS and grants.
+## 4. Transaction and lock-order requirements
 
-**Important implementation consequence:** an UPDATE takes a lock on the compliance-document row before its row-level BEFORE trigger runs. Therefore, simply adding a BEFORE UPDATE trigger that then locks the driver/vehicle/trailer parent can invert the trip-start order and create a deadlock. A safer candidate is to route authenticated status/archive changes through a narrowly authorized RPC that first locks the relevant parent entity (and any required plan/vehicle rows in the agreed global order), then locks and revalidates the document row, checks active trips, updates the document and writes audit atomically. Direct authenticated UPDATE must be removed or constrained so it cannot bypass that RPC. Trip-start paths must take compatible parent locks before reading the required documents. This candidate requires validation against every actual trip-start and assignment path before adoption.
+The implementation must enforce the policy atomically:
 
-The implementation must be tested for both race outcomes:
-- revocation wins first: a subsequent trip start must fail compliance validation;
-- trip start wins first: the revocation must wait/recheck and then fail because the active trip depends on the document.
+1. Authenticate the actor and validate same-fleet owner/fleet_manager/safety_manager review authority server-side.
+2. Determine the immutable document-to-entity relationship and lock affected parent entities in deterministic order, consistent with the established global order (driver → vehicle → plan → shipment/stop where those paths overlap). Include trailers in a documented deterministic order.
+3. Lock and re-read the document after parent locks; revalidate fleet, entity, document type, current status and archive state.
+4. Evaluate whether another independently verified, current, correctly scoped replacement exists.
+5. Commit the document status/archive change, authoritative ineligibility state (or derived eligibility), active-trip alert creation and append-only audit event in one transaction.
+6. Ensure trip-start, daily-plan activation, assignment and reservation writers acquire compatible parent locks and re-check eligibility under those locks.
+7. Make alert creation idempotent per revocation/document/asset/active-trip combination. Repeated requests must not create duplicate alerts or duplicate state-transition audit events.
+8. Record acknowledgement, escalation, manager decision and resolution as append-only events with actor, timestamp, reason and outcome.
+9. Fail closed on unresolved asset/document identity or cross-fleet mismatch.
+10. Preserve existing service-role/database-owner maintenance behavior without broadening ordinary authenticated write permissions.
 
-The tests must execute the actual migration/function bodies in disposable PostgreSQL and include deterministic multi-session races. A protocol-only lock simulation is not sufficient by itself.
+A simple BEFORE UPDATE trigger that locks the parent after PostgreSQL has already locked the document row can invert the trip-start lock order and deadlock. A narrowly authorized RPC is a candidate for authenticated review changes: it can lock parent entities first, then document, revalidate, update and write audit atomically. If this design is adopted, direct authenticated UPDATE must be constrained so it cannot bypass the RPC. Validate all real trip-start, daily-plan, assignment, trailer and lifecycle writers before choosing the final mechanism.
 
-## 5. Emergency workflow — separate future scope
+## 5. Existing incident model compatibility
 
-An emergency path must be implemented as a dedicated, auditable operation, not as a bypass of the normal document guard.
+Read-only inspection of the Test `public.incidents` schema confirms it can represent some safety notifications, but the mutable incident row alone does not satisfy the approved compliance-revocation audit requirements:
 
-Minimum requirements before implementation:
+- It includes fleet, optional trip/driver/vehicle IDs, severity (`low/medium/high/critical`), incident_type, description, status, reporter and resolution metadata.
+- Composite foreign keys enforce same-fleet references for driver, vehicle and trip.
+- Authenticated INSERT requires fleet membership, caller as `created_by`, and initial `open` status. SELECT is available to owner/fleet_manager/dispatcher/safety_manager and a restricted active assigned-driver path. UPDATE is restricted by RLS to owner/fleet_manager/safety_manager.
+- `private.enforce_incident_resolution()` requires non-empty resolution notes (maximum 1,000 characters) when resolving/closing and stamps resolved_at/resolved_by.
+- It has no compliance_document_id, explicit acknowledgement/escalation event stream, idempotency key or append-only history of every decision. No append-only incident event table/trigger was found in the inspected public schema.
 
-- explicit safety-manager permission (and any separately approved emergency role);
-- mandatory reason, affected document/entity, actor, timestamp and immutable audit event;
-- idempotent request key and concurrency-safe handling;
-- an explicit safety-restriction state with defined driver, dispatcher and manager behavior;
-- driver and operations notifications with delivery/acknowledgement tracking;
-- guidance to reach a safe stopping location rather than an abrupt remote stop command;
-- prevention of new trips and other unsafe actions while restricted;
-- an authorized clearance/release procedure with fresh compliance verification;
-- tests for notification failure, duplicate requests, stale clients, reassignment races, and unauthorized attempts.
+A runtime design must either introduce a narrowly scoped compliance-revocation alert/event model, or extend incidents with explicit document linkage plus a separate immutable event table and tested policies. Do not overload a mutable incident row and call it immutable audit. Preserve existing incident workflow and do not broaden dispatcher/driver write permissions.
 
-Until those requirements are designed and implemented, emergency concerns should be handled through the existing incident/safety escalation process; the document record must not be silently revoked in a way that leaves the active trip unaware.
+## 6. Required disposable PostgreSQL integration tests
 
-## 6. Required test matrix
+Tests must install and execute the real relevant schema, helpers, triggers, RPCs and policies. Minimal stand-ins and hand-written lock simulations are not proof.
 
-| Scenario | Expected result |
-|---|---|
-| Reject required driver licence during active trip | Block and preserve document state |
-| Archive required vehicle inspection during active trip | Block and preserve document state |
-| Reject/archive required trailer document during active trip | Block and preserve document state |
-| Revoke unrelated document for another entity | Allow if no other rule blocks it |
-| Revoke after trip is completed/cancelled | Allow subject to reviewer permissions and audit |
-| Start trip after document was revoked/archived | Fail closed |
-| Concurrent start and revocation, start commits first | Revocation fails after revalidation |
-| Concurrent start and revocation, revocation commits first | Trip start fails |
-| Unauthorized user attempts review change | Reject server-side |
-| Cross-fleet document/trip identifiers | Reject without cross-fleet data disclosure |
-| Audit insert fails | Entire document transition rolls back |
-| Emergency request without reason/permission | Reject; no status mutation |
+Required scenarios:
+- Revocation commits while a trip is active; trip status/history remains unchanged, new starts/reservations are blocked, and exactly one linked high-priority alert is created.
+- Simultaneous revocation and trip start serialize: either trip start commits first and the subsequent revocation alerts the active trip, or revocation commits first and the trip start fails closed.
+- Simultaneous revocation and daily-plan activation/vehicle assignment serialize with no new reservation after revocation.
+- Archiving a superseded document preserves eligibility only when another verified, current, correctly scoped document independently satisfies the requirement.
+- Rejecting/archiving the sole qualifying document blocks new work.
+- Verified replacement vs old-document revocation serializes and cannot restore eligibility from stale/mismatched evidence.
+- Trailer registration/test/insurance revocation vs trip start with assigned trailer.
+- Repeated revocation/retry creates no duplicate alerts or audit transitions.
+- Critical danger changes alert severity/escalation metadata without claiming a physical vehicle stop.
+- Cross-fleet and unauthorized reviewer attempts are denied.
+- Acknowledgement/resolution requires an authorized actor and preserves immutable history.
+- Notification delivery failure, retry, stale clients, reassignment races and manager escalation are tested.
+- Existing incident workflows and role visibility remain intact.
 
 ## 7. Rollout gates
 
-Do not apply a hosted Test or Production migration until all of the following are complete:
-
-- implementation reviewed against the live trip-start and assignment lock graph;
-- disposable PostgreSQL tests execute the actual migration and actual relevant function bodies;
-- deterministic concurrency tests pass;
+Do not apply a hosted Test or Production migration until:
+- implementation is reviewed against the live trip-start, daily-plan, assignment and trailer lock graph;
+- disposable PostgreSQL tests execute actual migration/function bodies in deterministic multi-session races;
 - RLS/grant and SECURITY DEFINER review is complete;
 - Supabase security/performance advisors are reviewed;
 - Test migration is applied only after explicit authorization, then read back and smoke-tested;
@@ -138,6 +133,7 @@ Do not apply a hosted Test or Production migration until all of the following ar
 This policy does not authorize:
 - stopping a vehicle remotely or issuing an abrupt stop command;
 - changing the meaning of the existing `paused` trip status;
+- silently cancelling or rewriting an active trip because of document revocation;
 - bypassing compliance checks to keep a trip running;
 - applying a migration to hosted Test or Production;
 - deploying to Production;
