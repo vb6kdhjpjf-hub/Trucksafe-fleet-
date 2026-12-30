@@ -212,3 +212,12 @@ The policy names `fuel_entries_read_finance_managers`, `fuel_entries_insert_fina
 5. Only then add finance_manager to the role constraint and to narrowly scoped finance read-model permissions, with no direct base-table or mutation grants.
 
 This section is derived from the schema-only Test snapshot and read-only catalog queries. No Test or Production schema, policy, grant, function, Auth user, or data was changed.
+
+### Delivery RPCs: generic tenant preflight followed by explicit operational authorization
+
+Read-only inspection of the live Test definitions confirms that two important SECURITY DEFINER writers use `private.is_fleet_member` as an initial tenant check, but then apply a second, explicit operational authorization gate:
+
+- `public.record_shipment_stop_result(...)`: owner/fleet_manager/dispatcher, or `private.is_active_assigned_fleet_driver(fleet_id, assigned_driver_id)`. Authenticated and service_role may execute; anon may not.
+- `public.complete_delivery_document(...)` full GPS-aware writer: owner/fleet_manager/dispatcher, or the active assigned fleet driver. The legacy 14-argument wrapper is service_role-only; the full writer is authenticated/service_role; anon is denied.
+
+These functions are operational writers, not finance capabilities. Preserve the secondary role/assignment gates and add negative finance_manager tests before enabling the role. The initial generic membership check alone is not sufficient evidence of authorization; the secondary gate is what currently excludes a future finance role.
