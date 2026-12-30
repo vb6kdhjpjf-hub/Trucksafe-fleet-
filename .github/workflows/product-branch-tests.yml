@@ -38,10 +38,12 @@ on:
       - work/parent-first-shipment-reassign-2026-12-29
       - work/operational-lock-concurrency-tests-2026-12-29
       - fix/validate-trip-daily-plan-assignment-2026-12-30
+      - fix/active-driver-role-guard-2026-12-30
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
       - feat/route-clearance-load-revision-binding-2026-12-28
+      - fix/active-driver-role-guard-2026-12-30
   pull_request:
     branches:
       - feat/server-bound-route-clearance-2026-12-28
