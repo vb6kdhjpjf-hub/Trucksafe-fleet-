@@ -128,3 +128,16 @@ A second read-only retrieval of the currently active Test Edge Function confirms
 - has no request ID, durable reservation, lease, or application-level rate-limit check in the function body.
 
 This confirms the documented saga and concurrency findings remain current in the inspected Test version. It does not establish that Production has identical code. No Edge Function deployment, Auth change, database write, invitation send, or user mutation was performed.
+
+## Live Test uniqueness and RLS recheck (2026-12-30)
+
+A read-only catalog query confirms the current key shapes:
+
+- `fleet_members` primary key is `(fleet_id, user_id)`, so one Auth user can have only one membership row per fleet.
+- `drivers` has primary key `(id)` and unique `(fleet_id, id)`, but **no unique constraint or unique index on `drivers.user_id`**. The existing `idx_drivers_user_id` is non-unique.
+- `drivers.user_id` references `auth.users(id) ON DELETE SET NULL`; the driver row does not itself enforce one-to-one account linkage.
+- `drivers` manager UPDATE policy permits owner/fleet_manager only. `fleet_members` currently exposes only a SELECT RLS policy; its writes are performed by the service-role Edge Function.
+
+Implication: the current driver `user_id IS NULL` compare-and-set remains essential to serialize linkage of a single driver row. The absence of a unique `drivers.user_id` constraint means the schema does not globally prevent one Auth user from being linked to multiple driver records (including across fleets). Do **not** add a global unique index without confirming the product's intended cross-fleet identity model: a driver may legitimately have separate driver records in different fleets while using one Auth identity. The invitation reservation should guarantee one nonterminal operation per `(fleet_id, driver_id)` and enforce email/account policy explicitly, rather than assuming a missing uniqueness constraint already protects it.
+
+This was a read-only Test schema inspection; no constraint, index, policy, or row was changed.
