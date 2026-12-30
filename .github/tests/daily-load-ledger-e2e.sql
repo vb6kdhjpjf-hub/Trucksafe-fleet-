@@ -733,6 +733,13 @@ begin
      )
      and t.status in ('pending','assigned','in_progress');
   if exists (
+    select 1 from public.daily_work_plans p
+    where p.fleet_id=v_fleet_id and p.driver_id=v_driver_id
+      and p.status in ('planned','active')
+  ) then
+    raise exception 'Daily-plan fixture still has a planned or active plan after completion/cancellation';
+  end if;
+  if exists (
     select 1 from public.tasks t
     where t.fleet_id=v_fleet_id and t.assigned_driver_id=v_driver_id
       and t.status in ('pending','assigned','in_progress')
