@@ -605,9 +605,11 @@ declare
   v_trip_id uuid;
   affected_rows integer;
   driver_deactivation_blocked boolean := false;
+  driver_reserved_work_blocked boolean := false;
   vehicle_available_blocked boolean := false;
   vehicle_on_trip_without_trip_blocked boolean := false;
   off_duty_start_blocked boolean := false;
+  off_duty_assignment_blocked boolean := false;
 
   -- Safety-block fixtures
   u2 uuid := 'f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf12';
@@ -954,28 +956,64 @@ begin
 
   perform set_config('request.jwt.claim.sub', u1::text, true);
 
-  -- Once the trip is complete, an off-duty driver must be rejected by the RPC.
-  insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
-    assigned_driver_id, assigned_vehicle_id, status, created_by)
-    values (t1c, f1, 'CI off-duty driver rejection task', 'Test origin', 'Test destination',
-      d1, v1, 'assigned', u1);
-  update public.drivers set status = 'off_duty' where id = d1 and fleet_id = f1;
+  -- A driver with reserved work cannot be switched off duty. After the
+  -- assignment is cancelled, the driver can go off duty; the assignment guard
+  -- or the trip-start RPC must then reject any attempt to dispatch that driver.
+  execute 'set local role authenticated';
   begin
-    v_trip_id := public.start_trip_with_inspection(
-      f1, t1c, d1, v1, 'Test origin', 'Test destination', good_checklist
-    );
-  exception when others then
-    if sqlerrm not like 'הנהג אינו פעיל או שאינו שייך לצי%' then
-      raise;
-    end if;
-    off_duty_start_blocked := true;
+    update public.drivers set status = 'off_duty' where id = d1b and fleet_id = f1;
+    raise exception 'Driver with assigned work was unexpectedly set off duty';
+  exception when check_violation then
+    driver_reserved_work_blocked := true;
   end;
-  if not off_duty_start_blocked then
-    raise exception 'Off-duty driver was unexpectedly allowed to start a trip';
+  execute 'reset role';
+  if not driver_reserved_work_blocked
+     or (select status from public.drivers where id = d1b) <> 'active' then
+    raise exception 'Reserved-work guard did not preserve the assigned driver status';
   end if;
+
+  update public.tasks set status = 'cancelled' where id = t1b and fleet_id = f1;
+  update public.drivers set status = 'off_duty' where id = d1b and fleet_id = f1;
+
+  begin
+    insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
+      assigned_driver_id, assigned_vehicle_id, status, created_by)
+      values (t1c, f1, 'CI off-duty driver rejection task', 'Test origin', 'Test destination',
+        d1b, v1b, 'assigned', u1);
+  exception when check_violation then
+    off_duty_assignment_blocked := true;
+  end;
+
+  if not off_duty_assignment_blocked then
+    perform set_config('request.jwt.claim.sub', u4::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.start_trip_with_inspection(
+        f1, t1c, d1b, v1b, 'Test origin', 'Test destination', good_checklist
+      );
+      raise exception 'Off-duty driver was unexpectedly allowed to start a trip';
+    exception when others then
+      if sqlerrm not like 'הנהג אינו פעיל או שאינו שייך לצי%' then
+        raise;
+      end if;
+      off_duty_start_blocked := true;
+    end;
+    execute 'reset role';
+  end if;
+
+  if not off_duty_assignment_blocked and not off_duty_start_blocked then
+    raise exception 'Off-duty driver was unexpectedly assignable or able to start a trip';
+  end if;
+  if exists (select 1 from public.trips where task_id = t1c) then
+    raise exception 'Off-duty driver rejection unexpectedly created a trip';
+  end if;
+  perform set_config('request.jwt.claim.sub', u1::text, true);
   insert into pg_temp.trucksafe_e2e_results values
-    ('off-duty driver cannot start a trip', 'PASS',
-     'start_trip_with_inspection rejected the off-duty driver');
+    ('off-duty driver cannot be assigned or start a trip', 'PASS',
+     case when off_duty_assignment_blocked
+       then 'Task assignment guard rejected the off-duty driver'
+       else 'start_trip_with_inspection rejected the off-duty driver'
+     end);
 
   -- A vehicle cannot be marked on_trip after its last active trip has completed.
   execute 'set local role authenticated';
