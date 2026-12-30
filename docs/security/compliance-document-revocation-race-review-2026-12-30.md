@@ -118,3 +118,19 @@ In addition to the earlier gate, the real two-session PostgreSQL fixture must pr
 - alert acknowledgement/resolution requires authorized actor and preserves immutable history.
 
 The runtime implementation remains gated on these tests using the real schema, trigger and RPC chain, not fixture stand-ins.
+
+
+## Existing incident model compatibility check (live Test catalog, 2026-12-30)
+
+A read-only schema/RLS/trigger review of `public.incidents` confirms it can represent some of the required active-trip safety notification, but it is **not sufficient by itself** for the approved compliance-revocation workflow:
+
+- Existing columns include fleet, optional trip, driver and vehicle IDs, severity (`low/medium/high/critical`), incident_type, description, status (`open/investigating/resolved/closed`), reporter, resolution notes and resolver metadata.
+- Composite foreign keys enforce same-fleet references for driver, vehicle and trip. Existing indexes support fleet/status and fleet-scoped driver/trip/vehicle lookups.
+- Authenticated INSERT requires fleet membership, caller as `created_by`, and initial `open` status. SELECT is available to owner/fleet_manager/dispatcher/safety_manager and a restricted active assigned-driver path. UPDATE is limited by RLS to owner/fleet_manager/safety_manager.
+- `private.enforce_incident_resolution()` requires non-empty resolution notes (maximum 1,000 chars) when resolving/closing and stamps resolved_at/resolved_by. It does not provide an append-only history of every acknowledgement, escalation or decision.
+- The table has no compliance_document_id, asset_type, explicit acknowledgement event, escalation event, idempotency key, or unique constraint preventing duplicate incidents for one document/asset/trip revocation. The current incident row is mutable; no append-only incident event table/trigger was found in the inspected public schema.
+- Authenticated has table-level DELETE privilege, but no DELETE RLS policy was present in the inspected policy list. Do not treat the grant alone as proof that authenticated deletion is currently possible. A future hardening should preserve RLS and consider revoking unnecessary direct DELETE grants as a separate, tested change.
+
+**Design consequence:** do not overload the existing incidents row with mutable fields and call it an immutable audit trail. A runtime design should either introduce a narrowly scoped compliance-revocation alert/event model with a unique idempotency key and append-only acknowledgement/resolution events, or extend the incident model with explicit document linkage plus a separate immutable event table and tested policies. The chosen path must preserve the existing incident workflow and not broaden dispatcher or driver write permissions.
+
+This was read-only catalog inspection. No incident rows, policies, grants, functions or triggers were changed.
