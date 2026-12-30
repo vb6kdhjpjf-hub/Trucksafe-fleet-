@@ -446,7 +446,7 @@ begin
      or position('d.id=p_driver_id' in assigned_driver_helper) = 0
      or position('d.user_id=(select auth.uid())' in assigned_driver_helper) = 0
      or position('fm.role=''driver''' in assigned_driver_helper) = 0
-     or position('d.status = ''active''' in assigned_driver_helper) = 0 then
+     or position('d.status=''active''' in assigned_driver_helper) = 0 then
     raise exception 'Assigned-driver GPS read helper must bind the same fleet and driver to the authenticated active driver membership';
   end if;
 
