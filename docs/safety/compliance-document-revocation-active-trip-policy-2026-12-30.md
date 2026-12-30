@@ -29,6 +29,12 @@ The compliance document verification statuses are `pending`, `verified`, `reject
 
 Trip-start enforcement checks current verified and unarchived driver licence, vehicle inspection and insurance documents, plus trailer registration, inspection and insurance where trailers are assigned. The check runs when a trip transitions to `active`.
 
+The current compliance-document access surface is also material to the design:
+- `authenticated` has direct `SELECT`, `INSERT` and `UPDATE` table privileges; it does not have direct `DELETE` in the inspected grants.
+- RLS permits `UPDATE` to `owner`, `fleet_manager` and `safety_manager` through `fleet_documents_update_reviewers`; its `USING` and `WITH CHECK` expressions both call `private.has_fleet_role`.
+- The inspected public functions referencing `fleet_compliance_documents` include trip-compliance validation and file-scan service functions, but no authenticated document-review/revocation RPC was identified.
+- The AFTER INSERT/UPDATE audit trigger independently validates the reviewer role and writes the audit row in the same transaction. This is useful defense in depth, but it does not serialize document changes against trip start.
+
 The current compliance-document triggers are:
 - `guard_fleet_compliance_document_immutable_metadata` (BEFORE UPDATE) prevents changes to document identity/file metadata and prevents restoring/re-archiving an archived document.
 - `audit_fleet_compliance_document` (AFTER INSERT/UPDATE) validates the reviewer role and writes an audit event in the same transaction.
