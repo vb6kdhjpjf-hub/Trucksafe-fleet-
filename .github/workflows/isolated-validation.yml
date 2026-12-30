@@ -58,6 +58,10 @@ jobs:
 
 
   local-trip-lifecycle:
+    # Serialize the Test schema dump against rollback-only Test DB integration tests.
+    concurrency:
+      group: isolated-supabase-test-project
+      cancel-in-progress: false
     # Application E2E runs locally; the only hosted access is a schema-only read from dedicated Test.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
