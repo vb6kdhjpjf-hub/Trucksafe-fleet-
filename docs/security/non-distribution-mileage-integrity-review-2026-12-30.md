@@ -2,11 +2,12 @@
 
 ## Scope and evidence
 
-Read-only review of the Test project's current definition of:
+Read-only review of the Test project's current definitions of:
 
 - `public.create_vehicle_non_distribution_usage(uuid,uuid,text,timestamptz,timestamptz,numeric,numeric,text,uuid)`
 - `public.void_vehicle_non_distribution_usage(uuid,uuid,text)`
-- `public.vehicle_non_distribution_usage` constraints, grants and RLS policy.
+- `private.prevent_overlapping_non_distribution_odometer()`
+- `public.vehicle_non_distribution_usage` constraints, grants, trigger and RLS policy.
 
 No SQL, migration, grant, policy, data, Auth setting or deployment was changed.
 
@@ -24,41 +25,40 @@ The void RPC requires an owner/fleet manager, a reason of 8–500 characters, lo
 
 The table has a unique fleet/actor/idempotency key, fleet-scoped vehicle foreign key, status and reason constraints. Authenticated users have SELECT only; writes are through the controlled RPC path. The inspected RLS policy limits reads to owner/fleet_manager.
 
-## Data-integrity gap requiring design
+An important additional control was confirmed in the trigger review: every INSERT or relevant UPDATE invokes `private.prevent_overlapping_non_distribution_odometer()`. It takes a transaction advisory lock keyed by vehicle ID and rejects overlapping odometer ranges among active non-distribution usage records. This provides a same-vehicle serialization guard for those records and must be preserved.
 
-The create RPC does not itself lock the vehicle row and does not check the proposed interval or odometer readings against:
+## Remaining data-integrity gap requiring design
 
-1. Other active non-distribution usage records for the same vehicle.
-2. The vehicle's trip history / planned or active trip intervals.
-3. The nearest earlier and later odometer observations for that vehicle.
+The existing trigger protects odometer-range overlap between active non-distribution usage records. It does not, by itself, establish:
 
-The table constraints inspected enforce only that each individual record has an increasing interval and odometer value; they do not enforce non-overlap or a continuous monotonic odometer sequence across records.
+1. No timestamp overlap between non-distribution usage intervals for the same vehicle.
+2. No timestamp overlap between a non-distribution usage interval and a planned/active/completed trip interval.
+3. Full chronological consistency between non-distribution odometer ranges and trip odometer observations or other vehicle odometer writers.
+4. A continuous chain between adjacent odometer readings; it only rejects overlapping ranges among the usage rows it queries.
 
-This is a potential operational integrity gap, not evidence of cross-fleet data exposure. The full set of triggers and any separate application-side guards should be rechecked before implementation; the current RPC and table constraints alone do not establish those protections.
+The create RPC itself does not lock the vehicle row or query trip intervals. The current trigger's advisory lock is scoped to the non-distribution usage trigger path, so it does not prove serialization against trip start/finish or other odometer-writing paths.
+
+This is a potential operational integrity gap, not evidence of cross-fleet data exposure. It should be resolved only after reviewing all trip, maintenance and odometer writers and their lock order.
 
 ## Recommended implementation
 
-Before writing a new record, use one consistent vehicle-first serialization rule:
-
-1. Validate active fleet membership and role.
-2. Lock the target vehicle row.
-3. Re-read relevant trip and non-distribution usage records for that vehicle.
-4. Reject time overlap with incompatible planned/active/completed trip or usage intervals, while defining explicit treatment for cancelled/voided records and legitimate boundary timestamps.
-5. Validate odometer continuity against nearest valid preceding/following readings. Do not silently rewrite historical readings; provide a documented manager correction workflow for gaps or verified meter replacement.
-6. Insert the usage and audit event in the same transaction.
-
-The lock order must be compared against trip start/finish, vehicle reassignment, maintenance and other odometer writers before implementation. If any path locks driver/plan before vehicle, avoid introducing a reverse-order cycle; document one global order and test it.
+1. Preserve the existing advisory lock and overlap trigger; do not replace it with a weaker check.
+2. Define one global per-vehicle serialization rule that covers non-distribution usage and every trip/odometer writer. Avoid introducing a lock-order cycle with driver/plan/vehicle operations.
+3. Under that serialization, re-read relevant trip and usage intervals and reject incompatible timestamp overlap, with explicit treatment for cancelled/voided records and legitimate boundary timestamps.
+4. Validate odometer continuity against nearest valid preceding/following observations, including trip readings. Do not silently rewrite historical readings; provide a documented manager correction workflow for gaps or verified meter replacement.
+5. Insert the usage and audit event in the same transaction.
 
 ## Required regression tests
 
-- Reject an overlapping usage interval for the same vehicle.
-- Reject an interval conflicting with an active trip.
-- Reject a decreasing or inconsistent odometer sequence, including concurrent submissions.
+- Confirm overlapping active non-distribution odometer ranges are rejected, including concurrent inserts for one vehicle.
+- Reject timestamp overlap with another active non-distribution usage record.
+- Reject an interval conflicting with a planned or active trip.
+- Reject inconsistent chronological odometer readings across usage and trip records.
 - Allow a valid adjacent interval under an explicitly documented boundary rule.
 - Confirm voided records do not incorrectly block legitimate future entries while preserving audit history.
-- Verify fleet isolation, role denial, idempotent retry and concurrent same-vehicle writes.
+- Verify fleet isolation, role denial and idempotent retry.
 - Verify documented odometer reset / replacement exceptions without mutating prior history.
 
 ## Decision
 
-Do not change production or hosted Test data as part of this review. Treat the gap as a data-integrity design item and implement only after the global vehicle/trip lock graph and existing trigger coverage have been verified.
+Do not change production or hosted Test data as part of this review. The existing odometer-overlap trigger is a positive control. The remaining work is a cross-workflow timestamp/odometer consistency and concurrency review, not a request to replace that trigger.
