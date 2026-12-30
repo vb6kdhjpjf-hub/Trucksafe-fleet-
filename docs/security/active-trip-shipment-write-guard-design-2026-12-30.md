@@ -155,7 +155,7 @@ The private ClamAV integration remained skipped because its private worker is no
 
 Important boundary: these passing concurrency tests establish the tested lock-order protocol and migration fixtures. The generic operational concurrency script uses disposable stand-in tables and explicit row locks; it is not a two-session invocation of the real `record_shipment_stop_result`, `complete_delivery_document`, or `finish_trip` RPCs with production-equivalent triggers. Therefore it does **not** close the active-trip shipment-write gap described here. Do not treat run #2243 as proof that the proposed delivery-document lock-order change is safe.
 
-The hosted Test migration inventory was also read after this run. Its latest recorded migration remains `20261229220000_parent_first_shipment_vehicle_reassignment`; the newer active-driver and shipment-stop-guard migrations have not been applied to hosted Test. No database change is authorized or implied by this evidence.
+The hosted Supabase Test migration inventory was re-read on 2026-12-30. Its latest recorded migration is `20261229055129_parent_first_shipment_vehicle_reassignment`. The later repository migrations `20261229230000_daily_plan_parent_lock_order.sql`, `20261229240000_parent_first_shipment_stop_attachment.sql`, `20261230150000_validate_trip_daily_plan_assignment.sql`, and `20261230170000_enforce_active_driver_role_on_daily_run_actions.sql` are not recorded as applied in hosted Test. This is a deliberate separation between branch/CI validation and hosted Test state; no database change is authorized or implied.
 
 ## Required implementation gate
 
