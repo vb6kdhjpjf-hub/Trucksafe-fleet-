@@ -118,3 +118,13 @@ Do not store raw email as a general-purpose lookup key if a keyed normalized has
 - Auth Admin adapter tests: invite timeout after success, duplicate email, membership insert failure, CAS link failure, compensation failure, worker restart and reconciliation.
 - Edge Function tests: malformed/oversized body, invalid JWT, inactive actor, wrong role, inactive driver, rate limit, CORS allowlist and exact response privacy.
 - Roll out schema and RPCs before Edge code; keep previous endpoint behavior compatible; deploy Edge only after explicit release approval. Do not change hosted Test or Production as part of this audit.
+
+## Live Test re-verification (2026-12-30)
+
+A second read-only retrieval of the currently active Test Edge Function confirms it remains version 2, `verify_jwt=true`, with the same source hash observed in this review. The implementation still:
+- uses wildcard `Access-Control-Allow-Origin: *`;
+- performs Auth invite before inserting the membership and linking the driver;
+- ignores errors returned by Auth-user deletion and membership cleanup calls;
+- has no request ID, durable reservation, lease, or application-level rate-limit check in the function body.
+
+This confirms the documented saga and concurrency findings remain current in the inspected Test version. It does not establish that Production has identical code. No Edge Function deployment, Auth change, database write, invitation send, or user mutation was performed.
