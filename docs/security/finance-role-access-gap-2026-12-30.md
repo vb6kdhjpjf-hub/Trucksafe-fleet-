@@ -13,7 +13,7 @@ The current `public.fleet_members.role` CHECK constraint permits exactly:
 
 It does not permit `finance_manager`.
 
-The inspected financial/commercial tables all have RLS enabled and forced. They have no direct authenticated INSERT, UPDATE, or DELETE table privileges; mutations are routed through SECURITY DEFINER RPCs. Their current SELECT policies are:
+The inspected financial/commercial tables have RLS enabled and forced. The direct-grant picture is not identical across all resources: `fuel_entries` permits authenticated SELECT and INSERT (with an owner/fleet_manager RLS check and `created_by = auth.uid()`), while trip-cost, price-list, and work-order financial/commercial tables do not expose direct authenticated INSERT/UPDATE/DELETE in the inspected grants; their mutations are routed through SECURITY DEFINER RPCs. Their current SELECT policies are:
 
 | Resource | Current SELECT roles |
 |---|---|
@@ -51,3 +51,18 @@ This is a product authorization gap, not evidence of an existing cross-fleet dat
 - No Production deployment or paid service is involved.
 
 This document records a verified design gap for review; it is not an implementation approval.
+
+
+## Follow-up verification — finance resource boundaries
+
+A second read-only policy/grant inspection confirms that the existing policies already distinguish several different commercial/finance surfaces rather than one generic finance permission:
+
+- Fuel entry SELECT and INSERT are limited to owner/fleet_manager. The INSERT policy additionally requires the authenticated actor to be the creator and verifies that vehicle and optional driver belong to the same fleet.
+- Trip cost entries, allocations and audit events are readable only by owner/fleet_manager.
+- Price lists and price-list items are readable by owner/fleet_manager/dispatcher, while price-list audit events are limited to owner/fleet_manager.
+- Work orders, work-order lines and work-order line allocations are readable by owner/fleet_manager/dispatcher; work-order audit events are limited to owner/fleet_manager.
+- The membership CHECK constraint currently permits exactly owner, fleet_manager, dispatcher, safety_manager and driver. It does not permit finance_manager.
+
+This evidence supports a capability-based matrix, not a blanket "finance can see all money" role. A future finance role should be granted resource-by-resource. In particular, customer pricing and work-order commercial terms may need to remain available to dispatch for execution, while finance audit trails and trip-cost ledgers can be separate. Fuel-entry creation is operationally sensitive and should not automatically become a finance-manager write permission.
+
+The earlier PR note that financial/commercial tables had no direct authenticated writes was too broad: `fuel_entries` is a deliberate direct INSERT exception. This correction supersedes that blanket statement. No grants or policies were changed.
