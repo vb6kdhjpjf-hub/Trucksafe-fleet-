@@ -455,12 +455,12 @@ begin
   insert into pg_temp.daily_load_test_results
   values('driver licence cannot expire while planned operational work remains','PASS');
 
-  perform set_config('session_replication_role','replica',true);
+  execute 'ALTER TABLE public.drivers DISABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
   update public.drivers
      set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
    where public.drivers.id=test_block.driver_id
      and public.drivers.fleet_id=test_block.fleet_id;
-  perform set_config('session_replication_role','origin',true);
+  execute 'ALTER TABLE public.drivers ENABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
 
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
   rejected := false;
