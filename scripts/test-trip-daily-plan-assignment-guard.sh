@@ -193,7 +193,7 @@ SQL
 # Then prove the start transaction is actually blocked by that backend on a lock;
 # merely observing that both sessions eventually succeed is not a concurrency assertion.
 rm -f /tmp/trip-finish-lock.log /tmp/trip-start-lock.log
-psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(3); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(6); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
 finish_pid=$!
 
 for attempt in $(seq 1 40); do
@@ -208,12 +208,12 @@ psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT pub
 start_pid=$!
 
 blocked=0
-for attempt in $(seq 1 40); do
-  if psql -X -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_stat_activity a WHERE a.wait_event_type='Lock' AND a.query LIKE '%start_daily_work_plan_trip%' AND $finish_backend_pid = ANY(pg_blocking_pids(a.pid));" | grep -qx '1'; then
+for attempt in $(seq 1 50); do
+  if psql -X -q -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_stat_activity a WHERE a.wait_event_type='Lock' AND a.query LIKE '%start_daily_work_plan_trip%' AND $finish_backend_pid = ANY(pg_blocking_pids(a.pid));" | grep -qx '1'; then
     blocked=1
     break
   fi
-  sleep 0.05
+  sleep 0.1
 done
 
 if [ "$blocked" -ne 1 ]; then
