@@ -1,14 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT:-5432}"
+export PGUSER="${PGUSER:-postgres}"
+export PGPASSWORD="${PGPASSWORD:-postgres}"
+export PGDATABASE="${PGDATABASE:-postgres}"
+
+# This fixture drops public.drivers and public.vehicles. Require an explicit
+# disposable-database opt-in and the local CI service endpoint before any DDL.
+if [[ "${TRUCKSAFE_DISPOSABLE_PG:-}" != "1" ]]; then
+  echo "Refusing destructive fixture: set TRUCKSAFE_DISPOSABLE_PG=1 only for an isolated disposable PostgreSQL database." >&2
+  exit 64
+fi
+case "$PGHOST" in
+  127.0.0.1|localhost) ;;
+  *) echo "Refusing destructive fixture: PGHOST must be localhost or 127.0.0.1 (got $PGHOST)." >&2; exit 64 ;;
+esac
+if [[ "$(psql -X -q -v ON_ERROR_STOP=1 -At -c 'select current_database()')" != "postgres" ]]; then
+  echo "Refusing destructive fixture: expected the disposable postgres database." >&2
+  exit 64
+fi
+
 migration="supabase/migrations/20261229250000_preserve_driver_vehicle_history.sql"
 test -f "$migration"
 
-psql -v ON_ERROR_STOP=1 <<'SQL'
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN
     CREATE ROLE authenticated NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
+    CREATE ROLE service_role NOLOGIN;
   END IF;
 END;
 $roles$;
@@ -19,11 +43,13 @@ CREATE TABLE public.drivers (id bigint generated always as identity primary key,
 CREATE TABLE public.vehicles (id bigint generated always as identity primary key, registration_number text not null);
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.drivers, public.vehicles TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.drivers, public.vehicles TO service_role;
 SQL
 
-psql -v ON_ERROR_STOP=1 -f "$migration"
+psql -X -v ON_ERROR_STOP=1 -f "$migration"
+psql -X -v ON_ERROR_STOP=1 -f "$migration"
 
-psql -v ON_ERROR_STOP=1 <<'SQL'
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $assert$
 BEGIN
   IF has_table_privilege('authenticated','public.drivers','DELETE')
@@ -41,6 +67,10 @@ BEGIN
   IF NOT has_table_privilege('postgres','public.drivers','DELETE')
      OR NOT has_table_privilege('postgres','public.vehicles','DELETE') THEN
     RAISE EXCEPTION 'Migration unexpectedly removed database-owner DELETE privilege';
+  END IF;
+  IF NOT has_table_privilege('service_role','public.drivers','DELETE')
+     OR NOT has_table_privilege('service_role','public.vehicles','DELETE') THEN
+    RAISE EXCEPTION 'Migration unexpectedly removed service_role DELETE privilege';
   END IF;
 END;
 $assert$;
