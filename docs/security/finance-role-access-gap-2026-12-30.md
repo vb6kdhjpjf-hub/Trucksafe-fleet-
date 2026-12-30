@@ -86,6 +86,19 @@ To make the next design decision concrete, the recommended initial finance role 
 
 Where a finance report needs vehicle or customer labels, prefer a fleet-scoped reporting view exposing only the minimum fields required instead of granting broad reads on operational tables. Keep every finance resource tenant-scoped. Do not infer write rights from read rights.
 
-### Decision required before implementation
+### Product decision — resolved for the first pilot
 
-The main unresolved product decision is whether finance_manager should remain read-only for the first pilot, or whether the role must also **record fuel expenses and/or create/allocate trip costs**. Price-list activation and price overrides should remain owner/fleet_manager-only unless separately approved. This is intentionally a narrow decision; no role constraint, RLS policy, grant, RPC or UI permission is changed by this proposal.
+**Approved direction: finance_manager is read-only for the first pilot.** This is the safest useful starting point: finance can reconcile costs and commercial records without being able to create operational ledger entries, allocate costs, activate price lists, or alter prices.
+
+The implementation scope is limited to:
+1. Add `finance_manager` to the supported membership role constraint only after the exact current constraint and migration history are identified and a clean migration replay proves the change.
+2. Grant SELECT only on the explicitly approved finance resources in this document, with fleet isolation enforced in every RLS policy.
+3. Do not grant INSERT, UPDATE, DELETE, sequence usage, Storage access, or execution of financial mutation RPCs to finance_manager.
+4. Keep fuel-entry INSERT and all trip-cost/price-list/work-order mutation RPCs owner/fleet_manager-only.
+5. Keep driver, vehicle, trip, GPS, safety, incident, compliance, dispatch, and roster surfaces denied unless a future minimal reporting view is separately reviewed.
+6. Audit every server-side/UI role allowlist, invitation and membership-management path. A finance user must not gain driver/dispatcher/manager capabilities by falling through an unknown-role default.
+7. Add disposable PostgreSQL regression tests for same-fleet SELECT, cross-fleet denial, denied writes/RPCs, and no privilege expansion for the five existing roles.
+
+**Explicitly deferred:** recording fuel expenses; creating or allocating trip costs; approving price overrides; activating price lists; invoice/payment execution; access to private evidence.
+
+This decision closes the product-scope question, but it is **not** approval to apply a hosted migration or deploy. No role constraint, RLS policy, grant, RPC, Auth setting, or UI permission has been changed by this document update. Implementation remains blocked until the live role constraint's source migration and complete role allowlist inventory are verified.
