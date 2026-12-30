@@ -435,11 +435,33 @@ begin
   delete from public.tasks t
   where t.fleet_id=test_block.fleet_id and t.title='Cross-workflow task fixture';
 
-  -- A licence may expire after plan creation. Activation must revalidate it.
+  -- A planned assignment prevents ordinary licence expiry. Verify that
+  -- guard first, then simulate a legacy/out-of-band expiry write with triggers
+  -- disabled only for this one rollback-only fixture update; activation must
+  -- independently revalidate and reject the now-expired licence.
+  rejected := false;
+  begin
+    update public.drivers
+       set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
+     where public.drivers.id=test_block.driver_id
+       and public.drivers.fleet_id=test_block.fleet_id;
+  exception when check_violation then
+    get stacked diagnostics msg=message_text;
+    rejected := msg ilike '%cannot be expired or cleared%';
+  end;
+  if not rejected then
+    raise exception 'Driver licence expiry was not blocked while planned work remained';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('driver licence cannot expire while planned operational work remains','PASS');
+
+  perform set_config('session_replication_role','replica',true);
   update public.drivers
      set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
    where public.drivers.id=test_block.driver_id
      and public.drivers.fleet_id=test_block.fleet_id;
+  perform set_config('session_replication_role','origin',true);
+
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
   rejected := false;
   begin
