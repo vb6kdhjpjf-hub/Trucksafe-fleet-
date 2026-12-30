@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {useRouter} from "next/navigation";
 import {supabase,isSupabaseConfigured} from "../../lib/supabase";
 import {resolveFleetWorkspace} from "../../lib/fleet-workspace.mjs";
+import {createRequestStorageKey,fingerprintCreateRequest,getOrCreateCreateRequestAttempt,clearCreateRequestAttempt} from "../../lib/create-request-idempotency.mjs";
 import {ArrowRight,Plus,RefreshCw,Gauge,Fuel,Wrench,BriefcaseBusiness,UserRound,ShieldCheck} from "lucide-react";
 
 const managers=["owner","fleet_manager"];
@@ -103,12 +104,21 @@ export default function VehicleUsagePage(){
    setError("בדוק רכב, טווח תאריכים, מד אוץ עולה, מרחק עד 100,000 ק״מ ותיאור של לפחות 3 תווים.");return;
   }
   const requestPayload={p_fleet_id:fleet.id,p_vehicle_id:form.vehicle_id,p_activity_type:form.activity_type,p_started_at:new Date(form.started_at).toISOString(),p_ended_at:new Date(form.ended_at).toISOString(),p_odometer_start_km:start,p_odometer_end_km:end,p_description:form.description.trim()};
-  const fingerprint=JSON.stringify(requestPayload);if(!requestKeyRef.current||requestKeyRef.current.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:globalThis.crypto.randomUUID()};
+  try{
+   if(typeof window==="undefined"||!window.sessionStorage)throw new Error("אחסון ניסיונות חוזרים אינו זמין. אין לשלוח בקשה ללא שמירת מזהה קבוע.");
+   const fingerprint=await fingerprintCreateRequest(requestPayload);
+   const storageKey=createRequestStorageKey("vehicle-non-distribution-usage",fleet.id,actionUserId);
+   const attempt=getOrCreateCreateRequestAttempt({storage:window.sessionStorage,storageKey,fingerprint,metadata:{vehicle_id:form.vehicle_id}});
+   const stored=JSON.parse(window.sessionStorage.getItem(storageKey)||"[]");
+   if(!stored.some(item=>item.key===attempt.key&&item.fingerprint===fingerprint))throw new Error("לא ניתן לשמור את מזהה הבקשה בדפדפן. הפעל אחסון מקומי ונסה שוב.");
+   requestKeyRef.current={fingerprint,key:attempt.key,storageKey};
+  }catch(storageError){if(isCurrent())setError("לא ניתן להבטיח ניסיון חוזר בטוח: "+(storageError?.message||"שגיאת אחסון"));return;}
   savingRef.current=true;setSaving(true);setError("");setMessage("");
   try{
    const {error:rpcError}=await withTimeout(supabase.rpc("create_vehicle_non_distribution_usage",{...requestPayload,p_idempotency_key:requestKeyRef.current.key}),20000,"שמירת רישום הקילומטרים ארכה יותר מדי. ניתן לנסות שוב בבטחה; מזהה הבקשה נשמר כדי למנוע כפילות.");
    if(rpcError)throw rpcError;
    if(!isCurrent())return;
+   clearCreateRequestAttempt({storage:window.sessionStorage,storageKey:requestKeyRef.current.storageKey,key:requestKeyRef.current.key});
    requestKeyRef.current=null;setForm(blank());setShowForm(false);
    try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage("הקילומטרים נשמרו ביומן התפעולי ולא שויכו ללקוחות.");}
    catch(e){if(isCurrent())setMessage("הרישום נשמר, אך הרענון נכשל. אין להזין אותו שוב.");}
