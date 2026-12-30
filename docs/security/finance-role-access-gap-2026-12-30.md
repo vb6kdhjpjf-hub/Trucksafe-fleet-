@@ -102,3 +102,29 @@ The implementation scope is limited to:
 **Explicitly deferred:** recording fuel expenses; creating or allocating trip costs; approving price overrides; activating price lists; invoice/payment execution; access to private evidence.
 
 This decision closes the product-scope question, but it is **not** approval to apply a hosted migration or deploy. No role constraint, RLS policy, grant, RPC, Auth setting, or UI permission has been changed by this document update. Implementation remains blocked until the live role constraint's source migration and complete role allowlist inventory are verified.
+
+
+## Supabase Test authorization evidence (read-only inspection, 2026-12-30)
+
+The live Test catalog was checked directly. The current `fleet_members_role_check` allows exactly `owner`, `fleet_manager`, `dispatcher`, `safety_manager`, and `driver`; `finance_manager` is not currently a valid membership value.
+
+Existing authenticated SELECT grants and row policies are not yet a finance role:
+- `fuel_entries`: authenticated has SELECT and INSERT; SELECT RLS is owner/fleet_manager only. INSERT RLS is owner/fleet_manager only and validates creator plus same-fleet vehicle/driver. The table also contains operational identifiers/notes, so adding finance to its whole-row SELECT policy would disclose more than the proposed finance read model needs.
+- `trip_cost_entries`, `trip_cost_allocations`, `trip_cost_audit_events`: authenticated has SELECT; current SELECT policies are owner/fleet_manager only.
+- `price_lists`, `price_list_items`, `commercial_items`: authenticated has SELECT; policies allow owner/fleet_manager/dispatcher. `price_list_audit_events` is separately owner/fleet_manager only.
+- `work_orders` and `work_order_lines`: authenticated has SELECT; policies allow owner/fleet_manager/dispatcher. `work_order_audit_events` is owner/fleet_manager only.
+- No authenticated UPDATE/DELETE grants were returned for the above ledgers. Financial mutation RPCs remain role-guarded to owner/fleet_manager in the inspected migrations.
+
+### Security design refinement
+
+Do **not** simply append `finance_manager` to every whole-row SELECT policy. In particular, that would expose the entire fuel-entry row, including operational identifiers and notes. Prefer a narrow, fleet-scoped finance read-model RPC (or carefully designed invoker-safe reporting views) returning only approved commercial/financial fields and minimal labels. It must:
+- derive the caller from `auth.uid()`, verify active membership and exact `finance_manager` role for the requested fleet, and fail closed;
+- return only explicit columns and bounded pages, never `select *` or arbitrary table/column names;
+- avoid driver personal data, GPS, route history, incidents, compliance evidence, and storage paths;
+- keep existing owner/fleet_manager/dispatcher policies unchanged unless separately required;
+- leave all existing mutation RPC role guards unchanged and explicitly test finance write denial, including the fact that authenticated has an INSERT grant on `fuel_entries` but no finance-matching INSERT RLS policy;
+- test cross-fleet denial, no membership, inactive membership, unknown role, direct base-table access denial where intended, and all five existing roles for non-regression.
+
+The exact source migration that originally created `fleet_members_role_check` is not present in the current tracked migration tree: the Test migration history begins at 2026-11-08 while this core constraint is already present. The live constraint definition is known, but clean replay provenance still needs resolution through the repository's schema-baseline/restore process. Do not invent a source migration or change the hosted constraint to work around that provenance gap.
+
+These are catalog and policy observations only. No schema, role, policy, grant, RPC, or data was changed.
