@@ -109,6 +109,30 @@ begin
   -- The database must reject an expired licence even when the UI is bypassed.
   update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
     where public.drivers.id=test_block.driver_id and public.drivers.fleet_id=test_block.fleet_id;
+  if (select d.license_expires_at from public.drivers d where d.id=driver_id and d.fleet_id=fleet_id)
+       >= (now() at time zone 'Asia/Jerusalem')::date then
+    raise exception 'Daily-load fixture did not persist the intentionally expired driver licence';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid=t.tgrelid
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='daily_work_plans'
+      and t.tgname='validate_daily_work_plan_driver_eligibility'
+      and not t.tgisinternal and t.tgenabled <> 'D'
+  ) then
+    raise exception 'Daily-plan driver eligibility trigger was not installed by the included migration';
+  end if;
+  rejected:=false;
+  begin
+    perform private.assert_driver_assignment_eligible(fleet_id,driver_id);
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Driver eligibility helper accepted the intentionally expired licence';
+  end if;
   rejected:=false;
   begin
     perform public.create_daily_work_plan(
