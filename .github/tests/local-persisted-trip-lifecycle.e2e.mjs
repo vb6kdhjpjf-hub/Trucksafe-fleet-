@@ -162,8 +162,8 @@ async function main() {
 
   async function createVerifiedComplianceDocument({ entityType, entityId, documentType, title, fileName }) {
     const documentId = randomUUID();
-    const filePath = \`${fleetId}/${entityType}/${entityId}/${documentId}/${fileName}\`;
-    const content = Buffer.from("%PDF-1.4\\n% Synthetic local-only compliance fixture\\n");
+    const filePath = fleetId + "/" + entityType + "/" + entityId + "/" + documentId + "/" + fileName;
+    const content = Buffer.from(["%PDF-1.4", "% Synthetic local-only compliance fixture", ""].join("\n"));
     const stored = await ownerSession.storage.from("fleet-compliance-documents").upload(
       filePath, content, { contentType: "application/pdf", upsert: false }
     );
