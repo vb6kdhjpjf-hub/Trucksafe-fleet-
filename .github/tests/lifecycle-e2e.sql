@@ -409,7 +409,7 @@ begin
      or position('t.driver_id = trip_locations.driver_id' in insert_policy) = 0
      or position('d.user_id' in insert_policy) = 0
      or position('auth.uid()' in insert_policy) = 0
-     or position('d.status=''active''' in insert_policy) = 0
+     or position('d.status = ''active''' in insert_policy) = 0
      or position('private.is_fleet_member' in insert_policy) = 0 then
     raise exception 'Trip location INSERT policy must require the assigned active driver, active trip, and fleet membership';
   end if;
