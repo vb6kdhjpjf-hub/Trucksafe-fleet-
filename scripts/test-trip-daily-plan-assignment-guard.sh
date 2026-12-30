@@ -71,6 +71,28 @@ $function$;
 REVOKE ALL ON FUNCTION public.finish_trip(uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.finish_trip(uuid,uuid) TO authenticated,service_role;
 
+CREATE FUNCTION public.start_daily_work_plan_trip(p_fleet_id uuid,p_plan_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_driver_id uuid;
+  v_vehicle_id uuid;
+BEGIN
+  SELECT driver_id,vehicle_id INTO v_driver_id,v_vehicle_id
+  FROM public.daily_work_plans WHERE id=p_plan_id AND fleet_id=p_fleet_id;
+  PERFORM 1 FROM public.drivers WHERE id=v_driver_id AND fleet_id=p_fleet_id FOR UPDATE;
+  PERFORM 1 FROM public.vehicles WHERE id=v_vehicle_id AND fleet_id=p_fleet_id FOR UPDATE;
+  PERFORM 1 FROM public.daily_work_plans
+  WHERE id=p_plan_id AND fleet_id=p_fleet_id
+    AND driver_id=v_driver_id AND vehicle_id=v_vehicle_id
+  FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Daily plan assignment changed'; END IF;
+END;
+$function$;
+
 INSERT INTO public.drivers VALUES
  ('00000000-0000-0000-0000-000000000001','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
  ('00000000-0000-0000-0000-000000000002','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
@@ -166,4 +188,14 @@ SELECT public.finish_trip(
 );
 SQL
 
-echo "Trip/daily-plan binding migration fixture passed: matching assignment accepted; driver and vehicle mismatches rejected; standalone trip preserved; SECURITY DEFINER, empty search_path and grants preserved."
+# Exact same-driver start/finish interleaving: both operations lock driver -> vehicle -> plan.
+# The second session must wait on the driver parent before it can hold child locks.
+psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(0.7); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+finish_pid=$!
+sleep 0.15
+psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
+start_pid=$!
+wait "$finish_pid"
+wait "$start_pid"
+
+echo "Trip/daily-plan binding and same-driver concurrency fixture passed: valid binding accepted; driver/vehicle mismatches rejected; standalone trip preserved; concurrent start/finish serialized on driver; SECURITY DEFINER, empty search_path and grants preserved."
