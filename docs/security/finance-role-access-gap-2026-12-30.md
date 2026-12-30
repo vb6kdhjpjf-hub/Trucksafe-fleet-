@@ -66,3 +66,26 @@ A second read-only policy/grant inspection confirms that the existing policies a
 This evidence supports a capability-based matrix, not a blanket "finance can see all money" role. A future finance role should be granted resource-by-resource. In particular, customer pricing and work-order commercial terms may need to remain available to dispatch for execution, while finance audit trails and trip-cost ledgers can be separate. Fuel-entry creation is operationally sensitive and should not automatically become a finance-manager write permission.
 
 The earlier PR note that financial/commercial tables had no direct authenticated writes was too broad: `fuel_entries` is a deliberate direct INSERT exception. This correction supersedes that blanket statement. No grants or policies were changed.
+
+
+## Proposed least-privilege baseline for review (not implementation approval)
+
+To make the next design decision concrete, the recommended initial finance role is **read-only and capability-scoped**:
+
+| Capability | Proposed finance_manager access | Reason |
+|---|---|---|
+| Fuel ledger (fuel_entries) | Read only | Reconcile fuel spend without creating or editing operational fuel records |
+| Trip cost entries, allocations and audit events | Read only | Review actual trip cost and allocation history |
+| Price lists and items | Read only | Reconcile customer pricing; dispatch keeps its existing execution access |
+| Price-list audit events | Read only | Review pricing changes without activating or editing prices |
+| Work-order lines, allocations and audit events | Read only | Review commercial commitments and job cost context |
+| Fleet/vehicle/driver operational records | No direct table access initially | Avoid exposing dispatch, driver personal or safety data merely to show finance reports |
+| Trips, GPS/location history, inspections, incidents and compliance documents | No access | Not needed for the baseline finance function |
+| Storage objects and private evidence | No access | Financial role does not imply evidence-file access |
+| Financial mutation RPCs / direct INSERT, UPDATE, DELETE | No access initially | Separate approval and audit design required before granting write capabilities |
+
+Where a finance report needs vehicle or customer labels, prefer a fleet-scoped reporting view exposing only the minimum fields required instead of granting broad reads on operational tables. Keep every finance resource tenant-scoped. Do not infer write rights from read rights.
+
+### Decision required before implementation
+
+The main unresolved product decision is whether finance_manager should remain read-only for the first pilot, or whether the role must also **record fuel expenses and/or create/allocate trip costs**. Price-list activation and price overrides should remain owner/fleet_manager-only unless separately approved. This is intentionally a narrow decision; no role constraint, RLS policy, grant, RPC or UI permission is changed by this proposal.
