@@ -101,7 +101,10 @@ declare
 begin
   insert into public.drivers values(v_driver,v_fleet,v_driver_user,'active');
   insert into public.vehicles values(v_vehicle,v_fleet,'verified',9000,26000,10000);
-  insert into public.daily_work_plans values(v_plan,v_fleet,v_driver,v_vehicle,'active',0,21000,9000,26000,10000);
+  insert into public.daily_work_plans(
+    id,fleet_id,driver_id,vehicle_id,status,load_revision,current_gross_weight_kg,
+    current_heaviest_axle_kg,tare_weight_kg,registered_gross_limit_kg,registered_axle_limit_kg
+  ) values(v_plan,v_fleet,v_driver,v_vehicle,'active',0,21000,8500,9000,26000,10000);
   insert into public.daily_work_stops(id,fleet_id,plan_id,status,operation_kind,planned_quantity_kg)
   values(v_stop,v_fleet,v_plan,'pending','unload',3000);
 
