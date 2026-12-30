@@ -494,7 +494,7 @@ begin
     perform public.activate_daily_work_plan(fleet_id,created_plan_id);
   exception when others then
     get stacked diagnostics msg=message_text;
-    rejected := msg ilike '%missing or expired%';
+    rejected := msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
   end;
   if not rejected then
     raise exception 'Daily plan activation did not reject the expired licence; actual error: %',
