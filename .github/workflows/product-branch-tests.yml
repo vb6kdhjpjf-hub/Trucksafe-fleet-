@@ -39,6 +39,7 @@ on:
       - work/operational-lock-concurrency-tests-2026-12-29
       - chore/align-test-migration-versions-2026-12-29
       - feat/task-write-cas-audit-idempotency-2026-12-29
+      - fix/prevent-driver-vehicle-history-deletion-2026-12-29
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
@@ -181,6 +182,16 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: postgres
         run: bash scripts/test-task-write-integrity-migration.sh
+
+      - name: Verify authenticated users cannot delete driver or vehicle history
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+          TRUCKSAFE_DISPOSABLE_PG: "1"
+        run: bash scripts/test-preserve-driver-vehicle-history.sh
 
 
   daily-plan-parent-lock-order:
