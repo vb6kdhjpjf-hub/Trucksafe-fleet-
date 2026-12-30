@@ -38,7 +38,6 @@ on:
       - work/parent-first-trip-shipment-locks-2026-12-29
       - work/parent-first-shipment-reassign-2026-12-29
       - work/operational-lock-concurrency-tests-2026-12-29
-      - fix/validate-trip-daily-plan-assignment-2026-12-30
       - fix/active-driver-role-guard-2026-12-30
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
