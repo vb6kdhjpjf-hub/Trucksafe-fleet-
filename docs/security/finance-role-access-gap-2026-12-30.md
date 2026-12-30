@@ -141,3 +141,16 @@ The inspected application gates confirm that a finance user must **not** be admi
 - Reports currently expose operational trip/driver/vehicle detail to owner/fleet_manager only.
 
 The first-pilot finance role therefore needs a **separate read-only finance workspace**, not access to these existing screens. It should show only financial summaries and approved commercial fields, with no driver roster, vehicle administration, trip map/GPS, dispatch controls, compliance, incident or document workflows. The shared membership resolver must recognize the new role only after the database migration; page and API authorization must then use explicit per-capability allowlists. Unknown roles must continue to fail closed.
+
+
+## Membership lifecycle and provisioning check
+
+Further read-only inspection of the Test catalog found:
+- `fleet_members` columns are `fleet_id`, `user_id`, `role`, and `created_at`; there is no `status`/soft-disable column. Membership is currently represented by the existence of the fleet/user row.
+- `private.has_fleet_role` is SECURITY DEFINER with an empty search_path and checks exact `fleet_id`, `auth.uid()`, and membership role against the supplied allowlist. It does not consult a separate active flag because none exists in this table.
+- `fleet_members` has a SELECT RLS policy for owner/fleet_manager roster visibility plus a user's own row. Although authenticated has table DML grants, there are no authenticated INSERT/UPDATE/DELETE RLS policies in the live catalog, so direct client membership mutations are not enabled by those grants alone.
+- The deployed `invite-driver` Edge Function provisions only the fixed `driver` role; it must not be repurposed to create finance memberships. The inspected function authorizes only owner/fleet_manager actors.
+
+Implementation implications: a future finance invitation or role-change path must be a separate, owner-authorized, auditable workflow. It must never trust a client-supplied role, must verify the exact allowed role server-side, and must keep membership row creation and identity linking recoverable/idempotent. Any future deactivation design must explicitly decide between deleting a membership row (which immediately removes authorization) and introducing a status lifecycle; do not assume an `active` column exists.
+
+These findings are based on live Test catalog and source inspection only; no membership, role or invitation was changed.
