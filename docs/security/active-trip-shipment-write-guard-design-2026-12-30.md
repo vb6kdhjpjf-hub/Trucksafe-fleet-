@@ -189,3 +189,15 @@ A read-only `has_function_privilege` and `proacl` recheck confirms the current e
 - `complete_delivery_document` legacy 14-argument wrapper: `service_role` only; both `authenticated` and `anon` are denied.
 
 Keep this exact grant boundary during implementation. In particular, do not grant authenticated access to the legacy 14-argument wrapper while replacing the GPS-aware function or changing lock order.
+## Live Test trigger dependency recheck (2026-12-30)
+
+A read-only catalog recheck of triggers on the operational tables confirms the integration fixture must include more than the three RPC bodies:
+
+- `trips_require_route_shipment_delivery_evidence` invokes `private.require_route_shipments_delivered_before_trip_completion()` before completing a daily-plan trip. The trigger locks mapped shipments, shipment stops, delivery proofs and delivery notes, then validates delivery evidence and physical-stop attachment.
+- `z_trips_reject_open_shipment_vehicle` invokes `private.reject_trip_vehicle_if_open_shipment()`, which locks the vehicle and rejects conflicting open-shipment assignments.
+- Shipment triggers `validate_shipment_vehicle_eligibility`, `z_shipments_reject_active_daily_plan` and `zz_shipments_reject_other_workflow_vehicle` invoke helpers that validate vehicle eligibility, daily-plan reservations and conflicting work; the reservation helpers also lock the vehicle.
+- `z_daily_work_plans_reject_other_work_active` locks the vehicle during activation and checks open shipments, tasks and trips. `daily_work_plan_completion_requires_resolved_stops` rejects plan completion while physical stops remain pending.
+- Driver status/licence guards (`prevent_driver_deactivation_with_reserved_work`, `prevent_driver_licence_expiry_with_reserved_work`) reject invalidating a driver while reserved work remains. Deferred driver/trip and vehicle/trip consistency triggers also validate final state.
+- `delivery_proofs_immutable` and `delivery_notes_immutable` reject update/delete of issued records; correction workflows must append rather than mutate those records.
+
+These live Test trigger definitions reinforce the required test scope: install the real relevant trigger functions and exercise trigger-fired writes in both sessions. A fixture that creates only the tables or directly simulates row locks is insufficient. The trigger inventory is evidence for test design, not authorization to change hosted Test.
