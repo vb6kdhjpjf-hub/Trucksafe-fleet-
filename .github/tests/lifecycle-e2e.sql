@@ -514,10 +514,18 @@ begin
   from pg_policies where schemaname = 'storage' and tablename = 'objects'
     and policyname = 'incident_photos_member_delete_own' and cmd = 'DELETE';
 
+  -- The upload policy already uses the current least-privilege model:
+  -- approved operational roles or the active assigned driver, scoped by fleet.
   if incident_upload is null
      or position('incident-photos' in incident_upload) = 0
-     or position('private.is_fleet_member' in incident_upload) = 0 then
-    raise exception 'Incident photo uploads must be restricted to authenticated fleet members';
+     or position('private.has_fleet_role' in incident_upload) = 0
+     or position('private.is_active_assigned_fleet_driver' in incident_upload) = 0
+     or position('owner' in incident_upload) = 0
+     or position('fleet_manager' in incident_upload) = 0
+     or position('dispatcher' in incident_upload) = 0
+     or position('safety_manager' in incident_upload) = 0
+     or position('finance_manager' in incident_upload) > 0 then
+    raise exception 'Incident photo uploads must be restricted to approved operational roles and the active assigned driver';
   end if;
   if incident_read is null
      or position('incident-photos' in incident_read) = 0
