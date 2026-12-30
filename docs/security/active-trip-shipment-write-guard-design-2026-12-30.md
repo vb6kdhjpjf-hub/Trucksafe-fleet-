@@ -30,7 +30,7 @@ Relevant schema paths confirmed in Test:
 - `daily_work_stop_shipment_stops`: explicit mapping between physical daily-work stops and shipment stops.
 - `delivery_proofs` and `delivery_notes`: both carry fleet_id, shipment_id and stop_id.
 
-Relevant triggers can lock vehicles during shipment/task/trip writes. In particular, shipment update triggers validate vehicle eligibility, active daily-plan reservations and other active work. Any new RPC lock path must retain parent-first ordering and be verified against those trigger paths.
+The inspected Test snapshot also has unique partial indexes for one active trip per driver, vehicle and task, plus one planned/active trip per daily work plan. These are useful concurrency backstops but do not prove shipment-to-trip association; the RPC must still validate exact task/plan membership and re-check the trip status under the agreed lock order. The driver/vehicle indexes are keyed by their UUID columns (fleet-scoped FKs and RPC filters still need to be retained).\n\nRelevant triggers can lock vehicles during shipment/task/trip writes. In particular, shipment update triggers validate vehicle eligibility, active daily-plan reservations and other active work. Any new RPC lock path must retain parent-first ordering and be verified against those trigger paths.
 
 ## Proposed authorization contract
 
