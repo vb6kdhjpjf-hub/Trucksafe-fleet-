@@ -156,3 +156,31 @@ References:
 - https://supabase.com/docs/reference/javascript/auth-admin-inviteuserbyemail
 
 This is documentation research only. No Auth settings, invitation templates, expiry settings, users, invitations or Edge code were changed.
+
+
+## Cross-check against existing PR #71 (2026-12-30)
+
+A read-only review of the open PR #71 changes confirms it already proposes several important mitigations that are not yet present in the currently deployed Test Edge Function v2:
+
+- bounded 8 KiB JSON request streaming and bearer-token length;
+- manager authorization before disclosing driver active/link status;
+- no-store response headers and restricted CORS origins;
+- checked compensation results for temporary Auth user and membership cleanup;
+- fleet/actor and email HMAC-based quotas using transaction advisory locks;
+- append-only invitation audit events with privacy-preserving email fingerprints.
+
+PR #71 also adds a quota/audit migration and source-contract tests. Its body says the migration has not been applied to hosted Test and the Edge Function has not been deployed. Therefore these controls are **proposed in an unmerged PR**, not live Test protections. The live Test re-verification above remains accurate for the currently deployed version 2.
+
+### Remaining gap after the PR #71 proposal
+
+The PR #71 patch still does not create a durable per-driver invitation reservation/state machine, a request idempotency key bound to a payload hash, a lease/recovery mechanism, or a reconciler for an Auth invite that succeeds but whose response is lost. Quotas and audit events reduce abuse and improve traceability, but they do not serialize the complete cross-system saga for one driver. The Edge function generates a fresh request UUID per attempt, so exact client retries are not deduplicated.
+
+Before PR #71 is treated as a complete enterprise invitation lifecycle, extend its test plan to cover:
+- two concurrent requests for the same driver and email with only one active reservation and at most one invite side effect;
+- timeout-after-success from Auth Admin, followed by a retry that discovers/reconciles the original operation rather than sending a duplicate;
+- unique per-fleet/driver nonterminal reservation and fleet isolation;
+- same request key/same payload replay vs same key/different payload rejection;
+- lease expiry/takeover and safe worker reconciliation;
+- compensation failures that remain visible and retryable without deleting a pre-existing or unrelated Auth user.
+
+Do not discard or duplicate the useful PR #71 controls. The durable reservation/recovery work should build on them after reviewing the migration and Edge Function together. No PR #71 code, migration, Edge deployment, Auth setting or database object was changed during this cross-check.
