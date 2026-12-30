@@ -18,6 +18,7 @@ on:
       - feature/multi-task-daily-route-2026-12-27
       - feature/bulk-match-route-stops-by-address-2026-12-27
       - fix/route-completion-validate-direct-shipments-2026-12-27
+      - fix/validate-trip-daily-plan-assignment-2026-12-30
       - feature/multi-customer-route-stop-selection-2026-12-27
       - feature/task-to-shipment-prefill-2026-12-27
       - feat/fleet-compliance-document-center-2026-12-24
@@ -37,13 +38,14 @@ on:
       - work/parent-first-trip-shipment-locks-2026-12-29
       - work/parent-first-shipment-reassign-2026-12-29
       - work/operational-lock-concurrency-tests-2026-12-29
-      - fix/validate-trip-daily-plan-assignment-2026-12-30
+      - fix/active-driver-role-guard-2026-12-30
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
       - feat/route-clearance-load-revision-binding-2026-12-28
   pull_request:
     branches:
+      - fix/validate-trip-daily-plan-assignment-2026-12-30
       - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
@@ -233,6 +235,14 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: postgres
         run: bash scripts/test-daily-plan-migration-application.sh
+      - name: Apply active-driver role guard migration to disposable PostgreSQL and verify RPC security
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-active-driver-role-guard-migration.sh
 
 
 
