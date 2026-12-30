@@ -73,3 +73,13 @@ test("allocation recovery never claims refresh succeeded when the refresh failed
  assert.match(page,/לא ניתן לאמת אם החלוקה הושלמה/);
  assert.match(page,/if\(latest\?\.allocation_status==="allocated"\)[\s\S]*?try\{[\s\S]*?await load\(fleet\.id,actionGeneration\)[\s\S]*?catch\(refreshError\)/);
 });
+
+
+test("trip cost idempotency key survives refresh through actor-and-fleet-scoped session storage",async()=>{
+ const page=await read("app/trip-costs/page.js");
+ assert.match(page,/createRequestStorageKey\("trip-cost-entry",fleet\.id,actionUserId\)/);
+ assert.match(page,/fingerprintCreateRequest\(requestPayload\)/);
+ assert.match(page,/getOrCreateCreateRequestAttempt/);
+ assert.match(page,/clearCreateRequestAttempt/);
+ assert.match(page,/אין לשלוח הוצאה ללא מזהה קבוע/);
+});
