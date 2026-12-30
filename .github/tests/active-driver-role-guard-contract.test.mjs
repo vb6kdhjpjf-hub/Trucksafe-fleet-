@@ -9,12 +9,12 @@ const ordinaryTrips = readFileSync(new URL("../../supabase/migrations/2026122710
 const helperSource = readFileSync(new URL("../../supabase/migrations/20261118190000_harden_shipment_driver_membership.sql", import.meta.url), "utf8");
 
 test("the shared active-driver helper is defined in the clean migration chain with its security contract", () => {
-  assert.match(helperSource, /create or replace function private\\.is_active_assigned_fleet_driver\\(p_fleet_id uuid,p_driver_id uuid\\)/i);
+  assert.match(helperSource, /create or replace function private\.is_active_assigned_fleet_driver\(p_fleet_id uuid,p_driver_id uuid\)/i);
   assert.match(helperSource, /returns boolean language sql stable security definer set search_path=''/i);
-  assert.match(helperSource, /d\\.user_id=\\(select auth\\.uid\\(\\)\\) and d\\.status='active'/i);
-  assert.match(helperSource, /fm\\.role='driver'/i);
-  assert.match(helperSource, /revoke all on function private\\.is_active_assigned_fleet_driver\\(uuid,uuid\\) from public,anon/i);
-  assert.match(helperSource, /grant execute on function private\\.is_active_assigned_fleet_driver\\(uuid,uuid\\) to authenticated/i);
+  assert.match(helperSource, /d\.user_id=\(select auth\.uid\(\)\) and d\.status='active'/i);
+  assert.match(helperSource, /fm\.role='driver'/i);
+  assert.match(helperSource, /revoke all on function private\.is_active_assigned_fleet_driver\(uuid,uuid\) from public,anon/i);
+  assert.match(helperSource, /grant execute on function private\.is_active_assigned_fleet_driver\(uuid,uuid\) to authenticated/i);
 });
 
 test("daily-plan trip start replaces user-link-only authorization with the shared active-driver helper", () => {
