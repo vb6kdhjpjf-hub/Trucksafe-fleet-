@@ -699,14 +699,14 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('driver cannot be deactivated while an assigned daily work plan is active','PASS');
 
-  -- Resolve every pending stop across this driver's planned/active plans through
-  -- the audited RPC before completing them; never bypass the stop guard.
+  -- Resolve pending stops for active plans through the audited RPC before
+  -- completing them. Planned-but-never-started plans are cancelled as fixtures.
   for v_stop_plan_id,v_stop_id in
     select s.plan_id,s.id
     from public.daily_work_stops s
     join public.daily_work_plans p on p.id=s.plan_id and p.fleet_id=s.fleet_id
     where s.fleet_id=v_fleet_id and p.driver_id=v_driver_id
-      and p.status in ('planned','active') and s.status in ('pending','in_progress')
+      and p.status='active' and s.status in ('pending','in_progress')
     order by p.work_date,s.sequence_no
   loop
     perform public.skip_daily_work_stop(
@@ -716,9 +716,11 @@ begin
   end loop;
   update public.daily_work_plans
      set status='completed'
-   where fleet_id=v_fleet_id and driver_id=v_driver_id
-     and status in ('planned','active');
-  -- Completing a plan does not implicitly complete its linked dispatch tasks.
+   where fleet_id=v_fleet_id and driver_id=v_driver_id and status='active';
+  update public.daily_work_plans
+     set status='cancelled'
+   where fleet_id=v_fleet_id and driver_id=v_driver_id and status='planned';
+  -- Completing/cancelling plans does not implicitly complete linked dispatch tasks.
   -- Mark every fixture task attached to this driver's plans completed.
   update public.tasks t
      set status='completed',updated_at=now()
