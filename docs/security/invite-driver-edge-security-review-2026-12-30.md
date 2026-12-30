@@ -184,3 +184,10 @@ Before PR #71 is treated as a complete enterprise invitation lifecycle, extend i
 - compensation failures that remain visible and retryable without deleting a pre-existing or unrelated Auth user.
 
 Do not discard or duplicate the useful PR #71 controls. The durable reservation/recovery work should build on them after reviewing the migration and Edge Function together. No PR #71 code, migration, Edge deployment, Auth setting or database object was changed during this cross-check.
+
+
+### Additional PR #71 source-review finding: terminal audit write failures are not surfaced
+
+The PR #71 Edge Function patch checks that the initial `started` audit insert succeeds before sending the Auth invitation, which is a good fail-closed control. However, later calls such as `writeAudit("invite_failed")`, `writeAudit("membership_failed")`, `writeAudit("link_failed")`, `writeAudit("cleanup_failed")`, `writeAudit("rate_limited")` and `writeAudit("success")` do not consistently gate the response or persist a separate durable retry item. In particular, after successful Auth/membership/driver linking, the function can return HTTP 200 even if the terminal `success` audit insert failed; the helper only logs an error code.
+
+Required follow-up: retain the initial started event, but make terminal-state persistence part of a durable reconciliation contract. A successful driver link with failed terminal audit must leave a detectable pending operation/repair item and must not be treated as fully audited. Likewise, cleanup_failed must be durably visible even if the primary audit insert itself fails. Add fault-injection tests for each terminal audit write and verify recovery/read-back. Do not solve this by returning a generic failure after the account was already linked, which would invite unsafe blind retries.
