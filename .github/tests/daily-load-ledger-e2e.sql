@@ -461,9 +461,35 @@ begin
    where public.drivers.id=test_block.driver_id
      and public.drivers.fleet_id=test_block.fleet_id;
   execute 'ALTER TABLE public.drivers ENABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
+  if (select d.license_expires_at from public.drivers d
+      where d.id=v_fixture_driver_id and d.fleet_id=v_fixture_fleet_id)
+       >= (now() at time zone 'Asia/Jerusalem')::date then
+    raise exception 'Out-of-band fixture update did not persist the expired licence';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid=t.tgrelid
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='daily_work_plans'
+      and t.tgname='validate_daily_work_plan_activation_driver'
+      and not t.tgisinternal and t.tgenabled in ('O','A')
+  ) then
+    raise exception 'Daily-plan activation licence revalidation trigger is missing or disabled';
+  end if;
+  rejected := false;
+  begin
+    perform private.assert_driver_assignment_eligible(fleet_id,driver_id);
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected := msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Driver eligibility helper did not detect the expired licence after the out-of-band update';
+  end if;
 
   perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
   rejected := false;
+  msg := null;
   begin
     perform public.activate_daily_work_plan(fleet_id,created_plan_id);
   exception when others then
@@ -471,7 +497,8 @@ begin
     rejected := msg ilike '%missing or expired%';
   end;
   if not rejected then
-    raise exception 'Daily work plan activated after the assigned driver licence expired';
+    raise exception 'Daily plan activation did not reject the expired licence; actual error: %',
+      coalesce(msg,'<no error raised>');
   end if;
   insert into pg_temp.daily_load_test_results
   values('daily work plan activation rechecks driver licence expiry at the database boundary','PASS');
