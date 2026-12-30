@@ -27,7 +27,11 @@ test("operational mileage submissions reuse idempotency keys and ignore stale te
  assert.match(page,/loadGenerationRef=useRef\(0\)/);
  assert.match(page,/onAuthStateChange/);
  assert.match(page,/clearPrivateState/);
- assert.match(page,/requestKeyRef\.current=\{fingerprint,key:globalThis\.crypto\.randomUUID\(\)\}/);
+ assert.match(page,/createRequestStorageKey\("vehicle-non-distribution-usage",fleet\.id,actionUserId\)/);
+ assert.match(page,/fingerprintCreateRequest\(requestPayload\)/);
+ assert.match(page,/getOrCreateCreateRequestAttempt/);
+ assert.match(page,/clearCreateRequestAttempt/);
+ assert.match(page,/לא ניתן להבטיח ניסיון חוזר בטוח/);
  assert.match(page,/p_idempotency_key:requestKeyRef\.current\.key/);
  assert.match(page,/if\(!isCurrent\(\)\)return/);
 });
