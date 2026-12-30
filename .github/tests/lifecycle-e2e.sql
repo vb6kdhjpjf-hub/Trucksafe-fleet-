@@ -704,16 +704,16 @@ begin
     ('fleet-compliance-documents', f1::text || '/vehicles/' || v1b::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
   insert into public.fleet_compliance_documents (
-    fleet_id, entity_type, driver_id, document_type, title, file_path,
+    fleet_id, entity_type, driver_id, vehicle_id, document_type, title, file_path,
     original_filename, mime_type, file_size_bytes, issued_at, expires_at,
     verification_status, verified_at, verified_by, verification_note, uploaded_by
   ) values
-    (f1, 'driver', d1, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
-    (f1, 'driver', d1b, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1b::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
-    (f1, 'vehicle', null, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
-    (f1, 'vehicle', null, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
-    (f1, 'vehicle', null, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1b::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
-    (f1, 'vehicle', null, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1b::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1);
+    (f1, 'driver', d1, null, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'driver', d1b, null, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1b::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, v1, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, v1, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, v1b, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1b::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, v1b, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1b::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1);
   insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
     assigned_driver_id, assigned_vehicle_id, status, created_by)
     values
