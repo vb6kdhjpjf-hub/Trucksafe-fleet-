@@ -706,7 +706,7 @@ begin
     from public.daily_work_stops s
     join public.daily_work_plans p on p.id=s.plan_id and p.fleet_id=s.fleet_id
     where s.fleet_id=v_fleet_id and p.driver_id=v_driver_id
-      and p.status in ('planned','active') and s.status='pending'
+      and p.status in ('planned','active') and s.status in ('pending','in_progress')
     order by p.work_date,s.sequence_no
   loop
     perform public.skip_daily_work_stop(
