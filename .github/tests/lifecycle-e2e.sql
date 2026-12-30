@@ -383,6 +383,7 @@ do $trip_location_security_test$
 declare
   insert_policy text;
   select_policy text;
+  assigned_driver_helper text;
 begin
   if not exists (
     select 1
@@ -421,11 +422,32 @@ begin
     and cmd = 'SELECT'
     and roles @> array['authenticated']::name[];
 
+  -- Current least-privilege policy intentionally delegates the assigned-driver
+  -- identity check to a SECURITY DEFINER helper. Do not require auth.uid() or
+  -- is_fleet_member() to appear inline in the policy: that would reject the
+  -- stronger helper-based contract and could encourage duplicating auth logic.
   if select_policy is null
      or position('private.has_fleet_role' in select_policy) = 0
-     or position('private.is_fleet_member' in select_policy) = 0
-     or position('auth.uid()' in select_policy) = 0 then
-    raise exception 'Trip location SELECT policy must restrict access to fleet managers and the assigned driver';
+     or position('private.is_active_assigned_fleet_driver' in select_policy) = 0
+     or position('owner' in select_policy) = 0
+     or position('fleet_manager' in select_policy) = 0
+     or position('dispatcher' in select_policy) = 0
+     or position('safety_manager' in select_policy) = 0
+     or position('finance_manager' in select_policy) > 0 then
+    raise exception 'Trip location SELECT policy must allow only the approved operational roles and the active assigned driver';
+  end if;
+
+  select lower(pg_get_functiondef(
+    'private.is_active_assigned_fleet_driver(uuid,uuid)'::regprocedure
+  )) into assigned_driver_helper;
+
+  if assigned_driver_helper is null
+     or position('d.fleet_id = p_fleet_id' in assigned_driver_helper) = 0
+     or position('d.id = p_driver_id' in assigned_driver_helper) = 0
+     or position('d.user_id = (select auth.uid())' in assigned_driver_helper) = 0
+     or position('fm.role = ''driver''' in assigned_driver_helper) = 0
+     or position('d.status = ''active''' in assigned_driver_helper) = 0 then
+    raise exception 'Assigned-driver GPS read helper must bind the same fleet and driver to the authenticated active driver membership';
   end if;
 
   if exists (
