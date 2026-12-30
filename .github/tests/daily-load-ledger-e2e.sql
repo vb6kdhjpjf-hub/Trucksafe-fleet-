@@ -676,15 +676,18 @@ begin
     raise exception 'Driver guard test fixture has no active daily work plan (driver %, fleet %)', v_driver_id, v_fleet_id;
   end if;
 
-  set constraints drivers_active_trip_state_consistency immediate;
   begin
+    set constraints drivers_active_trip_state_consistency immediate;
     update public.drivers d set status='off_duty'
     where d.id=v_driver_id and d.fleet_id=v_fleet_id;
     get diagnostics v_affected = row_count;
     if v_affected <> 1 then
       raise exception 'Driver guard test update affected % rows instead of one', v_affected;
     end if;
-  exception when check_violation then
+  exception when others then
+    if SQLSTATE <> '23514' then
+      raise;
+    end if;
     rejected := true;
   end;
   if not rejected then
