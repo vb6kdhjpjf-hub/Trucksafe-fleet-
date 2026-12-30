@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - '.github/workflows/pretrip-sql-test.yml'
       - '.github/tests/pretrip-*'
       - 'supabase/migrations/20261104113000_pretrip_defect_reporting.sql'
   push:
