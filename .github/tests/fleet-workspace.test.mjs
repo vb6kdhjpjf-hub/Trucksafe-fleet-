@@ -399,8 +399,9 @@ test("authenticated fleet guard returns verified user and the sole fleet members
 
 test("truck route API has an explicit allowlist of current operational roles", async () => {
   const source = await readFile(new URL("../../app/api/truck-route/route.js", import.meta.url), "utf8");
-  assert.match(source, /resolveFleetApiAccess\\(db, token, \\{[\\s\\S]*?allowedRoles: \\["owner", "fleet_manager", "dispatcher", "safety_manager", "driver"\\]/);
-  assert.doesNotMatch(source, /allowedRoles: \\[[^\\]]*finance_manager/,
+  assert.ok(source.includes("resolveFleetApiAccess(db, token, {"));
+  assert.ok(source.includes('allowedRoles: ["owner", "fleet_manager", "dispatcher", "safety_manager", "driver"]'));
+  assert.ok(!source.includes('"finance_manager"'),
     "finance role must not inherit access to vehicle lookup, route quotas, or routing providers");
   const gate = source.indexOf("resolveFleetApiAccess(db, token, {");
   const deny401 = source.indexOf("if (gate.status === 401)", gate);
