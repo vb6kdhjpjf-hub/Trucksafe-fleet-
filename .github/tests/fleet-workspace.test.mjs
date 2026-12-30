@@ -396,3 +396,20 @@ test("authenticated fleet guard returns verified user and the sole fleet members
     membership: { fleet_id: "fleet-a", role: "owner" }
   });
 });
+
+test("truck route API has an explicit allowlist of current operational roles", async () => {
+  const source = await readFile(new URL("../../app/api/truck-route/route.js", import.meta.url), "utf8");
+  assert.match(source, /resolveFleetApiAccess\\(db, token, \\{[\\s\\S]*?allowedRoles: \\["owner", "fleet_manager", "dispatcher", "safety_manager", "driver"\\]/);
+  assert.doesNotMatch(source, /allowedRoles: \\[[^\\]]*finance_manager/,
+    "finance role must not inherit access to vehicle lookup, route quotas, or routing providers");
+  const gate = source.indexOf("resolveFleetApiAccess(db, token, {");
+  const deny401 = source.indexOf("if (gate.status === 401)", gate);
+  const deny403 = source.indexOf("if (gate.status === 403)", gate);
+  const vehicleRead = source.indexOf('.from("vehicles")', gate);
+  const quotaRead = source.indexOf("checkTruckRouteQuota(db)", gate);
+  const providerCall = source.indexOf("geocode(originText, apiKey)", gate);
+  assert.ok(gate >= 0 && deny401 > gate && deny403 > deny401);
+  assert.ok(vehicleRead > deny403, "role denial must precede vehicle reads");
+  assert.ok(quotaRead > deny403, "role denial must precede quota consumption");
+  assert.ok(providerCall > deny403, "role denial must precede provider calls");
+});
