@@ -537,26 +537,61 @@ export default function DailyWorkPage() {
     }
     setBusy(true); notify("");
     try {
-      const { error } = await withTimeout(supabase.rpc("record_daily_load_operation", {
+      if (typeof window === "undefined" || !window.sessionStorage) {
+        throw new Error("אחסון ניסיונות חוזרים אינו זמין. לא נשלחה פעולת השקילה.");
+      }
+      const stablePayload = {
+        fleet_id: fleet.id,
+        plan_id: plan.id,
+        stop_id: stop.id,
+        operation_kind: stop.operation_kind,
+        quantity_kg: quantity,
+        measured_gross_weight_kg: gross,
+        measured_heaviest_axle_kg: axle,
+        measurement_source: input.source || "weighbridge_ticket",
+        measurement_reference: input.reference.trim()
+      };
+      const fingerprint = await fingerprintCreateRequest(stablePayload);
+      const storageKey = createRequestStorageKey("daily-load-stop:" + plan.id + ":" + stop.id, fleet.id, session.user.id);
+      const attempt = getOrCreateCreateRequestAttempt({
+        storage: window.sessionStorage,
+        storageKey,
+        fingerprint,
+        metadata: { expectedRevision: plan.load_revision, measuredAt: new Date().toISOString() }
+      });
+      const stored = JSON.parse(window.sessionStorage.getItem(storageKey) || "[]");
+      if (!stored.some(item => item.key === attempt.key && item.fingerprint === fingerprint) ||
+          !Number.isInteger(attempt.metadata?.expectedRevision) ||
+          typeof attempt.metadata?.measuredAt !== "string") {
+        throw new Error("לא ניתן לשחזר את פרטי ניסיון השקילה הקודם. רענן את הנתונים ובדוק את מצב התחנה.");
+      }
+      const { data, error } = await withTimeout(supabase.rpc("record_daily_load_operation", {
         p_fleet_id: fleet.id,
         p_plan_id: plan.id,
         p_stop_id: stop.id,
-        p_event_key: crypto.randomUUID(),
+        p_event_key: attempt.key,
         p_operation_kind: stop.operation_kind,
         p_quantity_kg: quantity,
         p_measured_gross_weight_kg: gross,
         p_measured_heaviest_axle_kg: axle,
-        p_measured_at: new Date().toISOString(),
+        p_measured_at: attempt.metadata.measuredAt,
         p_measurement_source: input.source || "weighbridge_ticket",
         p_measurement_reference: input.reference.trim(),
-        p_expected_revision: plan.load_revision
-      }),15000,"שמירת נתוני השקילה ארכה יותר מדי. בדוק את הסטטוס לפני ניסיון נוסף.");
+        p_expected_revision: attempt.metadata.expectedRevision
+      }),15000,"שמירת נתוני השקילה ארכה יותר מדי. מזהה הפעולה ונתוני המדידה נשמרו כדי לאפשר ניסיון חוזר בטוח.");
       if (actionAuthGeneration !== authGenerationRef.current) return;
-      if (error) { notify("התחנה לא עודכנה. בדוק שהשקילה עדכנית ושהמשקלים עומדים במגבלות: " + error.message, "error"); return; }
+      if (error) {
+        if (String(error.message || "").includes("Stale load revision")) {
+          clearCreateRequestAttempt({ storage: window.sessionStorage, storageKey, key: attempt.key });
+        }
+        notify("התחנה לא עודכנה. בדוק שהשקילה עדכנית ושהמשקלים עומדים במגבלות: " + error.message, "error");
+        return;
+      }
+      clearCreateRequestAttempt({ storage: window.sessionStorage, storageKey, key: attempt.key });
       let refreshed=false;try{refreshed=await loadData(session.user,actionAuthGeneration);}catch(refreshError){}
-      if (actionAuthGeneration === authGenerationRef.current) notify(refreshed?"התחנה הושלמה והמשקלים עודכנו ביומן המאובטח.":"התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
+      if (actionAuthGeneration === authGenerationRef.current) notify(data?.replayed?"הפעולה כבר נשמרה קודם לכן. תוצאת השקילה המקורית אומתה והוצגה ביומן.":refreshed?"התחנה הושלמה והמשקלים עודכנו ביומן המאובטח.":"התחנה הושלמה והמשקלים נשמרו, אך הרשימה לא התרעננה. רענן את המסך.", refreshed?"success":"error");
     } catch (error) {
-      if (actionAuthGeneration === authGenerationRef.current) notify("עדכון התחנה נכשל: " + (error?.message || "שגיאה לא ידועה"), "error");
+      if (actionAuthGeneration === authGenerationRef.current) notify("עדכון התחנה נכשל: " + (error?.message || "שגיאה לא ידועה") + ". אם זו תקלה זמנית, אפשר לנסות שוב עם אותם נתוני שקילה.", "error");
     } finally { if (actionAuthGeneration === authGenerationRef.current) setBusy(false); }
   }
 
