@@ -58,6 +58,7 @@ jobs:
 
 
   local-trip-lifecycle:
+    needs: database-integration
     # Serialize the Test schema dump against rollback-only Test DB integration tests.
     concurrency:
       group: isolated-supabase-test-project
@@ -119,6 +120,8 @@ jobs:
           if "jqebxlhhffwiebijiug" in identity:
               raise SystemExit("Refusing schema export: Production project detected.")
           PY
+          # Ensure the session-pooler backend does not retain an idle dump transaction.
+          export PGOPTIONS="-c idle_in_transaction_session_timeout=300000"
           npx supabase db dump --remote="$SUPABASE_TEST_DB_URL" --schema=public,private --file=/tmp/trucksafe-test-schema.sql
           python3 - <<'PY'
           import pathlib
@@ -303,7 +306,7 @@ jobs:
 
 
   auth-integration:
-    needs: database-integration
+    needs: [database-integration, local-trip-lifecycle]
     concurrency:
       group: isolated-supabase-test-project
       cancel-in-progress: false
