@@ -120,11 +120,18 @@ export default function TripCostsPage(){
   try{
    const direct=Boolean(form.direct_shipment_id);
    const requestPayload=JSON.stringify({trip_id:form.trip_id,category:form.category,amount,description:form.description.trim(),direct_shipment_id:form.direct_shipment_id,direct_reason:form.direct_reason.trim()});
-   if(!requestKeyRef.current||requestKeyRef.current.payload!==requestPayload)requestKeyRef.current={payload:requestPayload,key:globalThis.crypto.randomUUID()};
+   if(typeof window==="undefined"||!window.sessionStorage)throw new Error("אחסון ניסיונות חוזרים אינו זמין. אין לשלוח הוצאה ללא מזהה קבוע.");
+   const requestFingerprint=await fingerprintCreateRequest(requestPayload);
+   const storageKey=createRequestStorageKey("trip-cost-entry",fleet.id,actionUserId);
+   const attempt=getOrCreateCreateRequestAttempt({storage:window.sessionStorage,storageKey,fingerprint:requestFingerprint,metadata:{trip_id:form.trip_id,direct:Boolean(form.direct_shipment_id)}});
+   const stored=JSON.parse(window.sessionStorage.getItem(storageKey)||"[]");
+   if(!stored.some(item=>item.key===attempt.key&&item.fingerprint===requestFingerprint))throw new Error("לא ניתן לשמור את מזהה ההוצאה בדפדפן. הפעל אחסון מקומי ונסה שוב.");
+   requestKeyRef.current={payload:requestPayload,key:attempt.key,storageKey};
    const idempotencyKey=requestKeyRef.current.key;
    const {data,error:rpcError}=await supabase.rpc(direct?"create_direct_trip_cost_entry":"create_trip_cost_entry",direct?{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_shipment_id:form.direct_shipment_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_reason:form.direct_reason.trim(),p_idempotency_key:idempotencyKey}:{p_fleet_id:fleet.id,p_trip_id:form.trip_id,p_category:form.category,p_amount:amount,p_description:form.description.trim(),p_idempotency_key:idempotencyKey});
    if(rpcError)throw rpcError;
    if(!isCurrent())return;
+   clearCreateRequestAttempt({storage:window.sessionStorage,storageKey:requestKeyRef.current.storageKey,key:requestKeyRef.current.key});
    requestKeyRef.current=null;setForm(blank());setShowForm(false);
    try{await load(fleet.id,actionGeneration);if(isCurrent())setMessage(direct?"ההוצאה נשמרה ושויכה ישירות למשלוח שנבחר.":"ההוצאה נשמרה ונרשמה ביומן הביקורת.");}
    catch(refreshError){if(isCurrent())setMessage("ההוצאה נשמרה בהצלחה, אך רענון הנתונים נכשל. אין צורך להזין אותה שוב.");}

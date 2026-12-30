@@ -22,3 +22,12 @@ test("voided mileage records remain committed when list refresh fails",()=>{
  assert.match(page,/ביטול רישום הקילומטרים ארך יותר מדי/);
  assert.match(page,/הרישום בוטל ונשמר, אך הרשימה לא התרעננה/);
 });
+
+
+test("mileage retry key is persisted by fleet and actor and cleared only after confirmed RPC success",()=>{
+ assert.match(page,/createRequestStorageKey\("vehicle-non-distribution-usage",fleet\.id,actionUserId\)/);
+ assert.match(page,/fingerprintCreateRequest\(requestPayload\)/);
+ assert.match(page,/getOrCreateCreateRequestAttempt/);
+ assert.match(page,/clearCreateRequestAttempt/);
+ assert.match(page,/לא ניתן להבטיח ניסיון חוזר בטוח/);
+});
