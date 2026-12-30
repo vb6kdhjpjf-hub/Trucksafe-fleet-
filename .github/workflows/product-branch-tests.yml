@@ -190,6 +190,7 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: postgres
+          TRUCKSAFE_DISPOSABLE_PG: "1"
         run: bash scripts/test-preserve-driver-vehicle-history.sh
 
 
