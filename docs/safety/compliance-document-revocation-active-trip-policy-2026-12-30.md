@@ -140,7 +140,7 @@ This policy does not authorize:
 - enabling paid routing, scanning or infrastructure services.
 
 
-## 6. Suggested durable alert and notification architecture
+## 9. Suggested durable alert and notification architecture
 
 The database transaction must persist the safety decision before attempting external notification. Do not call email/push/SMS providers as part of the document-review transaction.
 
