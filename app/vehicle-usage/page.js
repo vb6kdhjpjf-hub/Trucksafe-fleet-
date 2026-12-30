@@ -104,6 +104,7 @@ export default function VehicleUsagePage(){
    setError("בדוק רכב, טווח תאריכים, מד אוץ עולה, מרחק עד 100,000 ק״מ ותיאור של לפחות 3 תווים.");return;
   }
   const requestPayload={p_fleet_id:fleet.id,p_vehicle_id:form.vehicle_id,p_activity_type:form.activity_type,p_started_at:new Date(form.started_at).toISOString(),p_ended_at:new Date(form.ended_at).toISOString(),p_odometer_start_km:start,p_odometer_end_km:end,p_description:form.description.trim()};
+  savingRef.current=true;setSaving(true);
   try{
    if(typeof window==="undefined"||!window.sessionStorage)throw new Error("אחסון ניסיונות חוזרים אינו זמין. אין לשלוח בקשה ללא שמירת מזהה קבוע.");
    const fingerprint=await fingerprintCreateRequest(requestPayload);
