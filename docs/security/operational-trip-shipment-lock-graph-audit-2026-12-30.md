@@ -103,3 +103,14 @@ Do not change the hosted Test or Production database, and do not deploy RPC/trig
 - the isolated two-session concurrency fixture reproduces the old candidate schedule and passes with the proposed fix,
 - all existing operational, idempotency, RLS, and build suites pass.
 
+
+## Additional database invariant review
+
+The Test database has several important protections already in place:
+- `trips_one_active_per_driver`, `trips_one_active_per_vehicle`, and `trips_one_active_per_task` are valid unique partial indexes for active trips.
+- `trips_one_active_per_daily_work_plan` is a valid unique partial index for planned/active trips attached to a daily plan.
+- `daily_work_plans_one_active_vehicle_idx` and `daily_work_plans_one_active_driver_idx` prevent two active plans from sharing a vehicle or driver.
+- Shipment stop events have a unique `(shipment_id,event_key)` index; delivery proofs have unique event-key and per-stop indexes; delivery notes have a unique per-stop index.
+- The trips CHECK constraint requires `task_id` and `daily_work_plan_id` not both be populated. The non-plan task-trip path therefore needs its own explicit lock/association branch.
+
+These constraints materially reduce duplicate-active-trip and duplicate-evidence risks, but they do not prove that a stop event or proof belongs to the currently active trip. Nor do unique indexes establish a deadlock-free lock order. They are necessary backstops, not replacements for the RPC-level relationship checks and concurrency fixtures above.
