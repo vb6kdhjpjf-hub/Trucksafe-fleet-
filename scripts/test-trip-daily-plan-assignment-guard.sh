@@ -190,34 +190,55 @@ SQL
 
 # Deterministic same-driver start/finish interleaving.
 # Hold the finish transaction open after it has acquired driver -> vehicle -> plan.
-# Then prove the start transaction is actually blocked by that backend on a lock;
-# merely observing that both sessions eventually succeed is not a concurrency assertion.
+# Use application_name (rather than matching the SQL text) to identify the waiting
+# start session, and parse the backend PID as a numeric row rather than assuming
+# it is the first line emitted by psql.
 rm -f /tmp/trip-finish-lock.log /tmp/trip-start-lock.log
-psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(6); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+PGAPPNAME=truck-safe-finish-lock-test psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(6); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
 finish_pid=$!
 
+finish_backend_pid=""
 for attempt in $(seq 1 40); do
-  if [ -s /tmp/trip-finish-lock.log ]; then break; fi
+  finish_backend_pid="$(awk '/^[0-9]+$/ { print; exit }' /tmp/trip-finish-lock.log 2>/dev/null || true)"
+  if [[ "$finish_backend_pid" =~ ^[0-9]+$ ]]; then break; fi
+  if ! kill -0 "$finish_pid" 2>/dev/null; then
+    echo "Finish transaction exited before publishing its PostgreSQL backend PID." >&2
+    cat /tmp/trip-finish-lock.log >&2
+    wait "$finish_pid" || true
+    exit 1
+  fi
   sleep 0.05
 done
-test -s /tmp/trip-finish-lock.log
-finish_backend_pid="$(head -n 1 /tmp/trip-finish-lock.log)"
-[[ "$finish_backend_pid" =~ ^[0-9]+$ ]]
+if [[ ! "$finish_backend_pid" =~ ^[0-9]+$ ]]; then
+  echo "Could not capture finish transaction backend PID." >&2
+  cat /tmp/trip-finish-lock.log >&2
+  kill "$finish_pid" 2>/dev/null || true
+  wait "$finish_pid" 2>/dev/null || true
+  exit 1
+fi
 
-psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
+PGAPPNAME=truck-safe-start-lock-test psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
 start_pid=$!
 
 blocked=0
 for attempt in $(seq 1 50); do
-  if psql -X -q -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_stat_activity a WHERE a.wait_event_type='Lock' AND a.query LIKE '%start_daily_work_plan_trip%' AND $finish_backend_pid = ANY(pg_blocking_pids(a.pid));" | grep -qx '1'; then
+  blockers="$(psql -X -q -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_stat_activity a WHERE a.application_name='truck-safe-start-lock-test' AND a.wait_event_type='Lock' AND $finish_backend_pid = ANY(pg_blocking_pids(a.pid));")"
+  if [[ "$blockers" == "1" ]]; then
     blocked=1
     break
   fi
+  if ! kill -0 "$start_pid" 2>/dev/null; then break; fi
   sleep 0.1
 done
 
 if [ "$blocked" -ne 1 ]; then
-  echo "Expected start_daily_work_plan_trip to wait on the finish transaction's parent lock, but no blocking relationship was observed." >&2
+  echo "Expected start transaction to wait on finish transaction backend $finish_backend_pid; no blocking relationship was observed." >&2
+  echo "--- finish session output ---" >&2
+  cat /tmp/trip-finish-lock.log >&2
+  echo "--- start session output ---" >&2
+  cat /tmp/trip-start-lock.log >&2
+  echo "--- PostgreSQL session diagnostics ---" >&2
+  psql -X -q -v ON_ERROR_STOP=1 -P pager=off -c "SELECT pid,application_name,state,wait_event_type,wait_event,pg_blocking_pids(pid) AS blockers,left(query,240) AS query FROM pg_stat_activity WHERE application_name IN ('truck-safe-finish-lock-test','truck-safe-start-lock-test') ORDER BY application_name;" >&2 || true
   kill "$start_pid" "$finish_pid" 2>/dev/null || true
   wait "$start_pid" 2>/dev/null || true
   wait "$finish_pid" 2>/dev/null || true
