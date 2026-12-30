@@ -109,7 +109,7 @@ begin
   -- The database must reject an expired licence even when the UI is bypassed.
   update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
     where public.drivers.id=test_block.driver_id and public.drivers.fleet_id=test_block.fleet_id;
-  if (select d.license_expires_at from public.drivers d where d.id=driver_id and d.fleet_id=fleet_id)
+  if (select d.license_expires_at from public.drivers d where d.id=test_block.driver_id and d.fleet_id=test_block.fleet_id)
        >= (now() at time zone 'Asia/Jerusalem')::date then
     raise exception 'Daily-load fixture did not persist the intentionally expired driver licence';
   end if;
