@@ -138,3 +138,33 @@ Read-only index inspection was performed for the mapping and evidence tables bef
 These indexes provide existing lookup paths for shipment, stop and evidence access. Do not add a duplicate index solely because an FK audit reports a missing leading-column match: the mapping's unique `(fleet_id, shipment_stop_id)` and shipment-scoped index must be evaluated against the actual query predicate and plan. Test data is currently too small to make a credible production selectivity or write-amplification decision. Before adding an index, capture `EXPLAIN (ANALYZE, BUFFERS)` using a representative disposable dataset for both the exact daily-plan mapping lookup and the reverse shipment-stop lookup, then check index size and write cost.
 
 This is a query-path inventory only; no index or hosted schema change is proposed by this document.
+
+## CI evidence and remaining proof boundary (2026-12-30)
+
+The active-driver authorization PR's corrected branch workflow completed successfully as run **#2243** (commit `5fb6ae67128ccfeb6f7e8e446bc4aae968b8ed55`). All seven executable jobs passed:
+
+- `trip-daily-plan-binding-guard`
+- `daily-plan-shipment-stop-attachment-lock-order`
+- `operational-lock-concurrency-tests`
+- `daily-plan-parent-lock-order`
+- `daily-plan-migration-application`
+- `customer-shipment-link-lock-order`
+- `unit-and-safety-tests`
+
+The private ClamAV integration remained skipped because its private worker is not provisioned.
+
+Important boundary: these passing concurrency tests establish the tested lock-order protocol and migration fixtures. The generic operational concurrency script uses disposable stand-in tables and explicit row locks; it is not a two-session invocation of the real `record_shipment_stop_result`, `complete_delivery_document`, or `finish_trip` RPCs with production-equivalent triggers. Therefore it does **not** close the active-trip shipment-write gap described here. Do not treat run #2243 as proof that the proposed delivery-document lock-order change is safe.
+
+The hosted Test migration inventory was also read after this run. Its latest recorded migration remains `20261229220000_parent_first_shipment_vehicle_reassignment`; the newer active-driver and shipment-stop-guard migrations have not been applied to hosted Test. No database change is authorized or implied by this evidence.
+
+## Required implementation gate
+
+Before implementing this guard, add a disposable PostgreSQL integration fixture that installs the real relevant schema, triggers, helper functions and RPC definitions from the migration chain. Its two-session tests must invoke the actual functions (not a hand-written lock approximation) for:
+
+1. proof/stop-result write racing with `finish_trip`;
+2. delivery-document write racing with `finish_trip`;
+3. shipment driver/vehicle reassignment racing with both write paths;
+4. daily-plan task and physical stop attachment racing with both write paths;
+5. retries with the same event key and exact payload after trip closure, versus a new event after closure.
+
+The fixture must assert the final persisted state and expected SQLSTATE/authorization result in each interleaving. It must also include the role matrix and the task-based versus daily-plan-based exact association checks from this design. Only after those tests pass should a runtime migration be authored. The migration must preserve the existing public RPC signatures and grants unless an explicit compatibility change is separately reviewed, use an exact-once source patch guard or a fully reviewed replacement definition, and include a rollback/recovery note. No hosted Test or Production application is part of this gate.
