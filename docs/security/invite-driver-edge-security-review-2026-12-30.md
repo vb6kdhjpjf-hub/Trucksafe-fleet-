@@ -141,3 +141,18 @@ A read-only catalog query confirms the current key shapes:
 Implication: the current driver `user_id IS NULL` compare-and-set remains essential to serialize linkage of a single driver row. The absence of a unique `drivers.user_id` constraint means the schema does not globally prevent one Auth user from being linked to multiple driver records (including across fleets). Do **not** add a global unique index without confirming the product's intended cross-fleet identity model: a driver may legitimately have separate driver records in different fleets while using one Auth identity. The invitation reservation should guarantee one nonterminal operation per `(fleet_id, driver_id)` and enforce email/account policy explicitly, rather than assuming a missing uniqueness constraint already protects it.
 
 This was a read-only Test schema inspection; no constraint, index, policy, or row was changed.
+
+## Current Supabase Auth invitation semantics checked (2026-12-30)
+
+Reviewed the current Supabase Users guide and JavaScript `auth.admin.inviteUserByEmail()` reference:
+
+- `inviteUserByEmail()` is an Auth Admin operation and must run only in a trusted server environment using the secret/service-role credential. The current Edge Function correctly keeps this operation server-side.
+- The optional `data` object is stored as **user_metadata**. Supabase explicitly warns that user metadata is editable by the user and must not be used in RLS or security-sensitive authorization. TruckSafe's `invited_fleet_id`, `invited_driver_id` and `invited_role` fields may be useful as non-authoritative context, but must never grant fleet access or replace the verified `fleet_members` row and server-side driver linkage checks.
+- Inviting an email that already belongs to a confirmed Auth user returns an error. Preserve the current fail-closed behavior; do not silently link an existing account based on email or user metadata.
+- Invitation-link expiry is controlled by the project's Email OTP Expiration setting and defaults to one hour. An expired invite requires a new invitation. The durable state machine must distinguish an Auth user created but invitation expired from a successful accepted/linked account, and must not treat a repeated invite attempt as proof that the first email was delivered or accepted.
+
+References:
+- https://supabase.com/docs/guides/auth/users
+- https://supabase.com/docs/reference/javascript/auth-admin-inviteuserbyemail
+
+This is documentation research only. No Auth settings, invitation templates, expiry settings, users, invitations or Edge code were changed.
