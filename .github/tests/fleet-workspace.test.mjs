@@ -139,13 +139,13 @@ test("truck route reads vehicle and restriction records only inside the verified
     "database requests must carry the verified user's bearer token for RLS");
   assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY/,
     "truck route must not use a service-role or secret key");
-  assert.ok(source.indexOf("resolveFleetApiAccess(db, token)") < source.indexOf("geocode(originText, apiKey)"),
+  assert.ok(source.indexOf("resolveFleetApiAccess(db, token, {") < source.indexOf("geocode(originText, apiKey)"),
     "authorization must complete before paid geocoding is attempted");
 });
 
 test("API authorization denial branches run before fleet records, quotas, and provider calls", async () => {
   const truck = await readFile(new URL("../../app/api/truck-route/route.js", import.meta.url), "utf8");
-  const gate = truck.indexOf("const gate = await resolveFleetApiAccess(db, token)");
+  const gate = truck.indexOf("const gate = await resolveFleetApiAccess(db, token, {");
   const deny401 = truck.indexOf("if (gate.status === 401)", gate);
   const deny403 = truck.indexOf("if (gate.status === 403)", gate);
   const vehicleRead = truck.indexOf('.from("vehicles")');
@@ -395,4 +395,22 @@ test("authenticated fleet guard returns verified user and the sole fleet members
     user: { id: "user-a" },
     membership: { fleet_id: "fleet-a", role: "owner" }
   });
+});
+
+test("truck route API has an explicit allowlist of current operational roles", async () => {
+  const source = await readFile(new URL("../../app/api/truck-route/route.js", import.meta.url), "utf8");
+  assert.ok(source.includes("resolveFleetApiAccess(db, token, {"));
+  assert.ok(source.includes('allowedRoles: ["owner", "fleet_manager", "dispatcher", "safety_manager", "driver"]'));
+  assert.ok(!source.includes('"finance_manager"'),
+    "finance role must not inherit access to vehicle lookup, route quotas, or routing providers");
+  const gate = source.indexOf("resolveFleetApiAccess(db, token, {");
+  const deny401 = source.indexOf("if (gate.status === 401)", gate);
+  const deny403 = source.indexOf("if (gate.status === 403)", gate);
+  const vehicleRead = source.indexOf('.from("vehicles")', gate);
+  const quotaRead = source.indexOf("checkTruckRouteQuota(db)", gate);
+  const providerCall = source.indexOf("geocode(originText, apiKey)", gate);
+  assert.ok(gate >= 0 && deny401 > gate && deny403 > deny401);
+  assert.ok(vehicleRead > deny403, "role denial must precede vehicle reads");
+  assert.ok(quotaRead > deny403, "role denial must precede quota consumption");
+  assert.ok(providerCall > deny403, "role denial must precede provider calls");
 });

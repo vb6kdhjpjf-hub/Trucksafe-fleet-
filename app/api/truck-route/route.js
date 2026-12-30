@@ -70,7 +70,12 @@ export async function POST(request) {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     });
-    const gate = await resolveFleetApiAccess(db, token);
+    const gate = await resolveFleetApiAccess(db, token, {
+      // Keep the route API explicitly operational. If a future role is added to
+      // the shared membership allowlist (e.g. finance_manager), it must not
+      // inherit access to vehicle lookup, route quotas, or paid routing providers.
+      allowedRoles: ["owner", "fleet_manager", "dispatcher", "safety_manager", "driver"]
+    });
     if (gate.status === 401) return response({ error: "החיבור אינו תקף. יש להתחבר מחדש." }, 401);
     if (gate.status === 403) return response({ error: "אין לחשבון הרשאה לצי יחיד ומאומת לתכנון מסלולים." }, 403);
     const { membership } = gate.data;
