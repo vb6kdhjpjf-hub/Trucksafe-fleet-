@@ -85,7 +85,7 @@ begin
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
  begin
-  perform public.create_shipment(
+  shipment_id:=public.create_shipment(
    fleet_id,'לקוח לדוגמה','PO-EXPIRY-TODAY','DEL-EXPIRY-TODAY',shipment_scheduled_at,driver_id,vehicle_id,'',
    shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000013'::uuid
   );
@@ -99,8 +99,12 @@ begin
  -- Remove the isolated licence-date fixture so it does not reserve the vehicle
  -- needed by the independent reassignment scenario below.
  delete from public.shipments s
- where s.fleet_id=shipment_test_block.fleet_id
-   and s.customer_reference='PO-EXPIRY-TODAY';
+ where s.fleet_id=shipment_test_block.fleet_id and s.id=shipment_id;
+ get diagnostics affected_rows = row_count;
+ if affected_rows <> 1 then
+  raise exception 'Could not remove the temporary expiry-today shipment fixture before missing-expiry validation';
+ end if;
+ shipment_id:=null;
 
  -- A missing expiry is unknown, not an unlimited licence.
  update public.drivers set license_expires_at=NULL
