@@ -221,3 +221,14 @@ Read-only inspection of the live Test definitions confirms that two important SE
 - `public.complete_delivery_document(...)` full GPS-aware writer: owner/fleet_manager/dispatcher, or the active assigned fleet driver. The legacy 14-argument wrapper is service_role-only; the full writer is authenticated/service_role; anon is denied.
 
 These functions are operational writers, not finance capabilities. Preserve the secondary role/assignment gates and add negative finance_manager tests before enabling the role. The initial generic membership check alone is not sufficient evidence of authorization; the secondary gate is what currently excludes a future finance role.
+
+### Storage RLS audit — private evidence remains outside finance scope
+
+Read-only inspection of all live Test `storage.objects` policies found no generic `is_fleet_member` grant. Every bucket policy is scoped by explicit operational roles and/or active driver assignment:
+
+- `delivery-proof-private`: read for owner/fleet_manager/dispatcher/safety_manager or active assigned driver; upload for owner/fleet_manager/dispatcher or active assigned driver; delete only own, unreferenced objects for owner/fleet_manager/dispatcher or active assigned driver.
+- `fleet-compliance-documents`: read for owner/fleet_manager/safety_manager or active assigned driver when the object is linked to a non-archived compliance row; upload and unreferenced delete for owner/fleet_manager/safety_manager.
+- `incident-photos`: read only when referenced by an incident; upload/delete for owner/fleet_manager/dispatcher/safety_manager or active assigned driver, with delete additionally requiring ownership and no live reference.
+- `vehicle-registrations`: read/upload/delete restricted to owner/fleet_manager, with delete requiring an unreferenced object.
+
+Finance_manager must not be added to any of these Storage role arrays or receive direct Storage object grants. A finance read model should expose only the minimum financial metadata and never signed URLs, object paths, document contents, signatures, photos, or compliance evidence.
