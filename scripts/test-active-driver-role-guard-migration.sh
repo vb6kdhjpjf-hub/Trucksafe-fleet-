@@ -35,11 +35,35 @@ BEGIN
 END;
 $roles$;
 
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
-CREATE FUNCTION private.has_fleet_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
-CREATE FUNCTION private.is_active_assigned_fleet_driver(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
-
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+  SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+$;
+CREATE TABLE public.fleet_members(fleet_id uuid NOT NULL,user_id uuid NOT NULL,role text NOT NULL,PRIMARY KEY(fleet_id,user_id));
 CREATE TABLE public.drivers(id uuid PRIMARY KEY,fleet_id uuid,user_id uuid,status text);
+CREATE FUNCTION private.has_fleet_role(p_fleet_id uuid,p_roles text[]) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $ SELECT EXISTS(SELECT 1 FROM public.fleet_members m WHERE m.fleet_id=p_fleet_id AND m.user_id=auth.uid() AND m.role=ANY(p_roles)) $;
+CREATE FUNCTION private.is_active_assigned_fleet_driver(p_fleet_id uuid,p_driver_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $ SELECT EXISTS(
+  SELECT 1 FROM public.drivers d
+  JOIN public.fleet_members m ON m.fleet_id=d.fleet_id AND m.user_id=d.user_id
+  WHERE d.id=p_driver_id AND d.fleet_id=p_fleet_id AND d.status='active'
+    AND d.user_id=auth.uid() AND m.role='driver'
+) $;
+
+INSERT INTO public.drivers(id,fleet_id,user_id,status) VALUES
+ ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active'),
+ ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000002','active'),
+ ('10000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000003','inactive'),
+ ('10000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000004','active'),
+ ('10000000-0000-4000-8000-000000000005','20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000005','active');
+INSERT INTO public.fleet_members(fleet_id,user_id,role) VALUES
+ ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','driver'),
+ ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000002','safety_manager'),
+ ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000003','driver'),
+ ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000004','owner'),
+ ('20000000-0000-4000-8000-000000000002','30000000-0000-4000-8000-000000000005','driver');
 
 CREATE FUNCTION public.start_daily_work_plan_trip(p_fleet_id uuid,p_plan_id uuid,p_checklist jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
@@ -154,6 +178,79 @@ BEGIN
   END LOOP;
 END;
 $assert$;
-SQL
 
-echo "PASS: real active-driver role migration patched all four function definitions; SECURITY DEFINER, empty search_path, authenticated/service_role grants and anon denial preserved."
+CREATE FUNCTION pg_temp.assert_rejected(statement text, scenario text)
+RETURNS void LANGUAGE plpgsql AS $assert_rejected$
+DECLARE
+  rejected boolean := false;
+BEGIN
+  BEGIN
+    EXECUTE statement;
+  EXCEPTION WHEN OTHERS THEN
+    rejected := true;
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Expected rejection: %',scenario; END IF;
+END;
+$assert_rejected$;
+
+DO $role_matrix$
+DECLARE
+  fleet uuid := '20000000-0000-4000-8000-000000000001';
+  driver_ok uuid := '10000000-0000-4000-8000-000000000001';
+  driver_safety uuid := '10000000-0000-4000-8000-000000000002';
+  driver_inactive uuid := '10000000-0000-4000-8000-000000000003';
+  driver_unmember uuid := '10000000-0000-4000-8000-000000000004';
+  driver_other_fleet uuid := '10000000-0000-4000-8000-000000000005';
+  user_ok uuid := '30000000-0000-4000-8000-000000000001';
+  user_safety uuid := '30000000-0000-4000-8000-000000000002';
+  user_inactive uuid := '30000000-0000-4000-8000-000000000003';
+  user_unmember uuid := '30000000-0000-4000-8000-000000000004';
+  user_manager uuid := '30000000-0000-4000-8000-000000000004';
+  fn text;
+BEGIN
+  -- The active assigned driver is accepted by all four RPCs.
+  PERFORM set_config('request.jwt.claim.sub',user_ok::text,true);
+  PERFORM public.start_daily_work_plan_trip(fleet,driver_ok,'{}'::jsonb);
+  PERFORM public.skip_daily_work_stop(fleet,driver_ok,gen_random_uuid(),'reason long enough');
+  PERFORM public.start_trip_with_inspection(fleet,gen_random_uuid(),driver_ok,gen_random_uuid(),'','', '{}'::jsonb);
+  PERFORM public.finish_trip(fleet,driver_ok);
+
+  -- A linked user whose fleet role changed to safety_manager is denied.
+  PERFORM set_config('request.jwt.claim.sub',user_safety::text,true);
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_daily_work_plan_trip(%L,%L,''{}''::jsonb)',fleet,driver_safety),'safety manager daily start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.skip_daily_work_stop(%L,%L,%L,%L)',fleet,driver_safety,gen_random_uuid(),'reason long enough'),'safety manager stop skip');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_trip_with_inspection(%L,%L,%L,%L,%L,%L,''{}''::jsonb)',fleet,gen_random_uuid(),driver_safety,gen_random_uuid(),'',''),'safety manager ordinary start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.finish_trip(%L,%L)',fleet,driver_safety),'safety manager finish');
+
+  -- Inactive assigned driver is denied even with the driver role.
+  PERFORM set_config('request.jwt.claim.sub',user_inactive::text,true);
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_daily_work_plan_trip(%L,%L,''{}''::jsonb)',fleet,driver_inactive),'inactive daily start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.skip_daily_work_stop(%L,%L,%L,%L)',fleet,driver_inactive,gen_random_uuid(),'reason long enough'),'inactive stop skip');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_trip_with_inspection(%L,%L,%L,%L,%L,%L,''{}''::jsonb)',fleet,gen_random_uuid(),driver_inactive,gen_random_uuid(),'',''),'inactive ordinary start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.finish_trip(%L,%L)',fleet,driver_inactive),'inactive finish');
+
+  -- A user with no membership is denied, even when linked to an active driver row.
+  PERFORM set_config('request.jwt.claim.sub',user_unmember::text,true);
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_daily_work_plan_trip(%L,%L,''{}''::jsonb)',fleet,driver_unmember),'nonmember daily start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.skip_daily_work_stop(%L,%L,%L,%L)',fleet,driver_unmember,gen_random_uuid(),'reason long enough'),'nonmember stop skip');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_trip_with_inspection(%L,%L,%L,%L,%L,%L,''{}''::jsonb)',fleet,gen_random_uuid(),driver_unmember,gen_random_uuid(),'',''),'nonmember ordinary start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.finish_trip(%L,%L)',fleet,driver_unmember),'nonmember finish');
+
+  -- A driver from another fleet cannot be used with this fleet identifier.
+  PERFORM set_config('request.jwt.claim.sub','30000000-0000-4000-8000-000000000005',true);
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_daily_work_plan_trip(%L,%L,''{}''::jsonb)',fleet,driver_other_fleet),'cross-fleet daily start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.skip_daily_work_stop(%L,%L,%L,%L)',fleet,driver_other_fleet,gen_random_uuid(),'reason long enough'),'cross-fleet stop skip');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.start_trip_with_inspection(%L,%L,%L,%L,%L,%L,''{}''::jsonb)',fleet,gen_random_uuid(),driver_other_fleet,gen_random_uuid(),'',''),'cross-fleet ordinary start');
+  PERFORM pg_temp.assert_rejected(format('SELECT public.finish_trip(%L,%L)',fleet,driver_other_fleet),'cross-fleet finish');
+
+  -- Existing manager path is preserved for owner; it does not require the
+  -- manager to be linked as the assigned driver.
+  PERFORM set_config('request.jwt.claim.sub',user_manager::text,true);
+  PERFORM public.start_daily_work_plan_trip(fleet,driver_ok,'{}'::jsonb);
+  PERFORM public.skip_daily_work_stop(fleet,driver_ok,gen_random_uuid(),'reason long enough');
+  PERFORM public.start_trip_with_inspection(fleet,gen_random_uuid(),driver_ok,gen_random_uuid(),'','', '{}'::jsonb);
+  PERFORM public.finish_trip(fleet,driver_ok);
+END;
+$role_matrix$;
+
+echo "PASS: migration patched all four RPCs; role matrix allowed active assigned driver and owner, rejected safety_manager, inactive driver, non-member and cross-fleet driver; SECURITY DEFINER, empty search_path and grants preserved."
