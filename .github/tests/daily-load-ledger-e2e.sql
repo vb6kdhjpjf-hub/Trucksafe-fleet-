@@ -133,6 +133,31 @@ begin
   if not rejected then
     raise exception 'Driver eligibility helper accepted the intentionally expired licence';
   end if;
+  if exists (select 1 from public.daily_work_plans p
+      where p.fleet_id=test_block.fleet_id and p.work_date=test_block.work_date
+        and p.driver_id=test_block.driver_id)
+     or exists (select 1 from private.create_request_idempotency i
+      where i.idempotency_key='11000000-0000-4000-8000-000000000012') then
+    raise exception 'Expired-driver fixture unexpectedly has a pre-existing plan or idempotency record';
+  end if;
+  rejected:=false;
+  begin
+    insert into public.daily_work_plans (
+      id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,
+      registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
+      current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
+    ) values (
+      'e1000000-0000-4000-8000-000000000099',test_block.fleet_id,test_block.work_date,
+      test_block.driver_id,test_block.vehicle_id,'planned',9000,26000,10000,10000,
+      8500,now(),'weighbridge_ticket','expired-driver-direct-trigger-test',test_block.owner_id
+    );
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Daily-plan eligibility trigger did not reject direct insert for expired driver';
+  end if;
   rejected:=false;
   begin
     perform public.create_daily_work_plan(
