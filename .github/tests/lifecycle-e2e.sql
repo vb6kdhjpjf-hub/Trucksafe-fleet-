@@ -834,19 +834,23 @@ begin
       ('one active trip per task', 'PASS', 'Second active trip for the same task was rejected');
   end;
 
-  -- Verify the authenticated fleet owner cannot cancel or reassign an in-progress task.
-  execute 'set local role authenticated';
-  update public.tasks set status = 'cancelled' where id = t1;
-  get diagnostics affected_rows = row_count;
-  if affected_rows <> 0 then
-    raise exception 'Active-trip task cancellation unexpectedly changed a row';
+  -- Authenticated users currently have no direct UPDATE grant on tasks;
+  -- writes are routed through guarded RPCs. If a future migration grants UPDATE,
+  -- the RLS policy must still block changes to an in-progress task.
+  if has_table_privilege('authenticated', 'public.tasks', 'UPDATE') then
+    execute 'set local role authenticated';
+    update public.tasks set status = 'cancelled' where id = t1;
+    get diagnostics affected_rows = row_count;
+    if affected_rows <> 0 then
+      raise exception 'Active-trip task cancellation unexpectedly changed a row';
+    end if;
+    update public.tasks set assigned_driver_id = d1b, assigned_vehicle_id = v1b where id = t1;
+    get diagnostics affected_rows = row_count;
+    if affected_rows <> 0 then
+      raise exception 'Active-trip task reassignment unexpectedly changed a row';
+    end if;
+    execute 'reset role';
   end if;
-  update public.tasks set assigned_driver_id = d1b, assigned_vehicle_id = v1b where id = t1;
-  get diagnostics affected_rows = row_count;
-  if affected_rows <> 0 then
-    raise exception 'Active-trip task reassignment unexpectedly changed a row';
-  end if;
-  execute 'reset role';
 
   if (select status from public.tasks where id = t1) <> 'in_progress'
      or (select assigned_driver_id from public.tasks where id = t1) <> d1
@@ -855,7 +859,10 @@ begin
   end if;
   insert into pg_temp.trucksafe_e2e_results values
     ('active task cannot be cancelled or reassigned', 'PASS',
-     'RLS blocks cancellation and reassignment while a trip is active');
+     case when has_table_privilege('authenticated', 'public.tasks', 'UPDATE')
+       then 'RLS blocks direct cancellation and reassignment while a trip is active'
+       else 'Authenticated has no direct UPDATE grant; task writes remain behind guarded RPCs'
+     end);
 
   perform public.finish_trip(f1, v_trip_id);
 
