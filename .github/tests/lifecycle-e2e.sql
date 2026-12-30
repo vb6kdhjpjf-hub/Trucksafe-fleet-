@@ -688,6 +688,32 @@ begin
   insert into public.fleet_members (fleet_id, user_id, role)
   values (f1, u3, 'driver'), (f1, u4, 'driver')
   on conflict do nothing;
+
+  -- New-trip compliance requires a current licence class and independently
+  -- verified document rows backed by private Storage objects. Keep all fixtures
+  -- synthetic and inside this rollback-only transaction.
+  update public.drivers set license_class = 'C'
+  where fleet_id = f1 and id in (d1, d1b);
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  insert into storage.objects (bucket_id, name, metadata) values
+    ('fleet-compliance-documents', f1::text || '/drivers/' || d1::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/drivers/' || d1b::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicles/' || v1::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicles/' || v1::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicles/' || v1b::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicles/' || v1b::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  insert into public.fleet_compliance_documents (
+    fleet_id, entity_type, driver_id, document_type, title, file_path,
+    original_filename, mime_type, file_size_bytes, issued_at, expires_at,
+    verification_status, verified_at, verified_by, verification_note, uploaded_by
+  ) values
+    (f1, 'driver', d1, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'driver', d1b, 'driver_license', 'CI verified driver licence', f1::text || '/drivers/' || d1b::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicles/' || v1b::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (f1, 'vehicle', null, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicles/' || v1b::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1);
   insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
     assigned_driver_id, assigned_vehicle_id, status, created_by)
     values
@@ -968,7 +994,24 @@ begin
       registration_verified_by = u2,
       registration_verification_note = 'CI synthetic registration review'
   where id in (v2a, v2b, v2c) and fleet_id = f2;
+
+  update public.drivers set license_class = 'C'
+  where fleet_id = f2 and id in (d2a, d2b, d2c);
+  insert into storage.objects (bucket_id, name, metadata) values
+    ('fleet-compliance-documents', f2::text || '/drivers/' || d2a::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/drivers/' || d2c::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/vehicles/' || v2a::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/vehicles/' || v2a::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
+  insert into public.fleet_compliance_documents (
+    fleet_id, entity_type, driver_id, vehicle_id, document_type, title, file_path,
+    original_filename, mime_type, file_size_bytes, issued_at, expires_at,
+    verification_status, verified_at, verified_by, verification_note, uploaded_by
+  ) values
+    (f2, 'driver', d2a, null, 'driver_license', 'CI verified driver licence', f2::text || '/drivers/' || d2a::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (f2, 'driver', d2c, null, 'driver_license', 'CI verified driver licence', f2::text || '/drivers/' || d2c::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (f2, 'vehicle', null, v2a, 'vehicle_test', 'CI verified vehicle inspection', f2::text || '/vehicles/' || v2a::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (f2, 'vehicle', null, v2a, 'vehicle_insurance', 'CI verified vehicle insurance', f2::text || '/vehicles/' || v2a::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2);
 
   insert into public.tasks (id, fleet_id, title, assigned_driver_id, assigned_vehicle_id, status, created_by) values
     (t2a, f2, 'CI failed inspection', d2a, v2a, 'assigned', u2),
