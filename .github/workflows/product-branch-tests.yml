@@ -237,6 +237,14 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: postgres
         run: bash scripts/test-daily-plan-migration-application.sh
+      - name: Apply active-driver role guard migration to disposable PostgreSQL and verify RPC security
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-active-driver-role-guard-migration.sh
 
 
 
