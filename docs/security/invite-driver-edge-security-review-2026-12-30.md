@@ -76,3 +76,45 @@ The function returns `Access-Control-Allow-Origin: *`. The JWT requirement and s
 - F-4 is defense in depth and should be implemented only after the complete approved origin list is known.
 - Keep the current strict role gate and driver compare-and-set behavior.
 - Implement and test in a disposable/local environment first. Do not deploy an Edge Function or change hosted Test/Production Auth/database settings without explicit approval.
+
+## Follow-up design detail from Test schema inspection
+
+The private schema already has useful precedents for durable idempotency and worker lifecycle:
+- `private.create_request_idempotency` is RLS-enabled and forced, with a unique operation/request identity shape, actor, request hash and optional result ID.
+- `private.customer_write_idempotency` stores fleet, request type, request ID, actor, payload hash and resource ID.
+- `private.file_scan_jobs` demonstrates a durable state/lease/attempt model with request ID, worker ID, lease expiry, attempt count and terminal timestamps.
+
+These are patterns, not a ready-made invitation implementation. Invitation lifecycle crosses Supabase Auth Admin and database membership/driver rows, so one SQL transaction cannot atomically commit all side effects.
+
+### Recommended durable invitation reservation
+
+Create a private invitation-operation record with:
+- fleet_id, driver_id, actor_id, normalized_email_hash, request_id, request_hash;
+- state: reserved → auth_invite_created → membership_created → driver_linked → completed, with failed/compensation_pending/expired terminal or recovery states;
+- invited_auth_user_id, attempt_count, lease_owner, lease_expires_at, last_error_code, created_at, updated_at, completed_at.
+
+Required uniqueness:
+- one nonterminal invitation operation per driver;
+- one nonterminal operation per fleet + normalized email identity, unless an explicit business rule permits re-invite after a terminal expired/cancelled operation;
+- one idempotency request per fleet + actor + request_id.
+
+Do not store raw email as a general-purpose lookup key if a keyed normalized hash is sufficient; retain only what the invitation delivery and audit lifecycle genuinely require. Protect the table with RLS enabled + forced, no direct anon/authenticated table privileges, and narrow SECURITY DEFINER reservation/finalization RPCs.
+
+### Safe saga behavior
+
+1. Authenticate the bearer with `auth.getUser`; verify active owner/fleet_manager membership and active driver.
+2. Normalize and validate email, then reserve the driver/email/request tuple in a single DB transaction with row locks and unique constraints.
+3. A concurrent same-request retry returns the current operation; same key with changed payload is rejected. A different request for an already reserved driver/email is rejected with a stable conflict.
+4. Only the reservation owner with a valid lease may call Auth Admin invite. Persist the resulting Auth user ID immediately after the side effect.
+5. Insert the driver-role membership idempotently and link the driver with a compare-and-set that still requires `user_id IS NULL` and unchanged fleet/driver status.
+6. Mark completed only after all three external/database effects are read back and verified.
+7. On failure, record compensation_pending before attempting delete/revoke. Never silently ignore cleanup errors. A reconciler must safely resume or compensate by exact operation and invited user ID; never delete a pre-existing user or unrelated membership.
+8. Add per-actor, per-fleet and per-driver/email rate limits, plus a durable audit event for every state transition. Do not expose invitation tokens or whether an unrelated account exists.
+
+### Rollout and tests
+
+- Unit tests: email normalization, request fingerprint, legal state transitions, lease expiry and retry policy.
+- Disposable PostgreSQL tests: concurrent reservations for same driver, same email, same request key; payload mismatch; lease takeover; stale actor; fleet isolation; no direct table access.
+- Auth Admin adapter tests: invite timeout after success, duplicate email, membership insert failure, CAS link failure, compensation failure, worker restart and reconciliation.
+- Edge Function tests: malformed/oversized body, invalid JWT, inactive actor, wrong role, inactive driver, rate limit, CORS allowlist and exact response privacy.
+- Roll out schema and RPCs before Edge code; keep previous endpoint behavior compatible; deploy Edge only after explicit release approval. Do not change hosted Test or Production as part of this audit.
