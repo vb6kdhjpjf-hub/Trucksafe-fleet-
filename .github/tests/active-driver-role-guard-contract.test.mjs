@@ -45,4 +45,5 @@ test("patch is fail-closed on source drift and preserves the manager allowlist",
   assert.equal((migration.match(/length\(v_definition\)-length\(replace\(v_definition,v_old,''\)\)<>length\(v_old\)/g) ?? []).length, 4);
   assert.equal((migration.match(/array\['owner','fleet_manager','dispatcher'\]::text\[\]/g) ?? []).length, 0);
   assert.match(migration, /private\.has_fleet_role\(p_fleet_id,array\['owner','fleet_manager','dispatcher'\]\)/i);
+  assert.match(migration, /array\['owner','fleet_manager','dispatcher'\]/i);
 });
