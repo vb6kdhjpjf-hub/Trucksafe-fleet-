@@ -22,6 +22,8 @@ declare
   driver_id uuid := 'c1000000-0000-4000-8000-000000000001';
   vehicle_id uuid := 'd1000000-0000-4000-8000-000000000001';
   plan_id uuid := 'e1000000-0000-4000-8000-000000000001';
+  v_fixture_fleet_id uuid := 'b1000000-0000-4000-8000-000000000001';
+  v_fixture_driver_id uuid := 'c1000000-0000-4000-8000-000000000001';
   created_plan_id uuid;
   replayed_plan_id uuid;
   distinct_plan_id uuid;
@@ -109,7 +111,7 @@ begin
   -- The database must reject an expired licence even when the UI is bypassed.
   update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
     where public.drivers.id=test_block.driver_id and public.drivers.fleet_id=test_block.fleet_id;
-  if (select d.license_expires_at from public.drivers d where d.id=test_block.driver_id and d.fleet_id=test_block.fleet_id)
+  if (select d.license_expires_at from public.drivers d where d.id=v_fixture_driver_id and d.fleet_id=v_fixture_fleet_id)
        >= (now() at time zone 'Asia/Jerusalem')::date then
     raise exception 'Daily-load fixture did not persist the intentionally expired driver licence';
   end if;
@@ -134,10 +136,11 @@ begin
     raise exception 'Driver eligibility helper accepted the intentionally expired licence';
   end if;
   if exists (select 1 from public.daily_work_plans p
-      where p.fleet_id=test_block.fleet_id and p.work_date=test_block.work_date
-        and p.driver_id=test_block.driver_id)
+      where p.fleet_id=v_fixture_fleet_id and p.work_date=(now() at time zone 'Asia/Jerusalem')::date+1
+        and p.driver_id=v_fixture_driver_id)
      or exists (select 1 from private.create_request_idempotency i
-      where i.idempotency_key='11000000-0000-4000-8000-000000000012') then
+      where i.fleet_id=v_fixture_fleet_id and i.operation='create_daily_work_plan'
+        and i.idempotency_key='11000000-0000-4000-8000-000000000012') then
     raise exception 'Expired-driver fixture unexpectedly has a pre-existing plan or idempotency record';
   end if;
   rejected:=false;
@@ -147,9 +150,9 @@ begin
       registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
       current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
     ) values (
-      'e1000000-0000-4000-8000-000000000099',test_block.fleet_id,test_block.work_date,
-      test_block.driver_id,test_block.vehicle_id,'planned',9000,26000,10000,10000,
-      8500,now(),'weighbridge_ticket','expired-driver-direct-trigger-test',test_block.owner_id
+      'e1000000-0000-4000-8000-000000000099',v_fixture_fleet_id,(now() at time zone 'Asia/Jerusalem')::date+1,
+      v_fixture_driver_id,vehicle_id,'planned',9000,26000,10000,10000,
+      8500,now(),'weighbridge_ticket','expired-driver-direct-trigger-test',owner_id
     );
   exception when others then
     get stacked diagnostics msg=message_text;
