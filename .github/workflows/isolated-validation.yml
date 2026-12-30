@@ -102,9 +102,15 @@ jobs:
           parsed = urlsplit(raw)
           if parsed.scheme not in ("postgres", "postgresql"):
               raise SystemExit("Expected a PostgreSQL URI for the dedicated Test database.")
-          identity = (parsed.hostname or "") + " " + unquote(parsed.username or "")
-          if "yxxrgblpqzhnnyojbwcr" not in identity:
-              raise SystemExit("Refusing schema export: connection does not identify the dedicated Test project.")
+          username = unquote(parsed.username or "")
+          hostname = (parsed.hostname or "").lower()
+          if username != "postgres.yxxrgblpqzhnnyojbwcr":
+              raise SystemExit("Refusing schema export: database username does not identify the exact dedicated Test project.")
+          if not hostname.endswith(".pooler.supabase.com"):
+              raise SystemExit("Refusing schema export: expected the Supabase Session pooler host.")
+          if parsed.port != 5432 or parsed.path != "/postgres" or not parsed.password:
+              raise SystemExit("Refusing schema export: expected Test Session pooler port 5432, database postgres, and a password.")
+          identity = hostname + " " + username
           if "jqebxlhhffwiebijiug" in identity:
               raise SystemExit("Refusing schema export: Production project detected.")
           PY
@@ -113,6 +119,8 @@ jobs:
           import pathlib
           path = pathlib.Path("/tmp/trucksafe-test-schema.sql")
           sql = path.read_text()
+          raw_path = pathlib.Path("/tmp/trucksafe-test-schema-raw.sql")
+          raw_path.write_text(sql)
           if len(sql) < 1000 or "road_restrictions" not in sql:
               raise SystemExit("Schema-only export is incomplete or lacks road_restrictions.")
           lines = sql.splitlines()
@@ -128,6 +136,17 @@ jobs:
           ]
           path.write_text(chr(10).join(lines) + chr(10))
           PY
+      - name: Upload verified Test schema-only snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: trucksafe-test-schema-only
+          path: /tmp/trucksafe-test-schema-raw.sql
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore verified Test schema into disposable local database
+        shell: bash
+        run: |
+          set +x
           db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
           test -n "$db_container"
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
