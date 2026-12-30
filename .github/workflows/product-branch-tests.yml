@@ -39,12 +39,15 @@ on:
       - work/operational-lock-concurrency-tests-2026-12-29
       - chore/align-test-migration-versions-2026-12-29
       - feat/task-write-cas-audit-idempotency-2026-12-29
+      - fix/task-write-recovery-preserve-draft-2026-12-29
+      - fix/daily-load-operation-replay-2026-12-30
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
       - feat/route-clearance-load-revision-binding-2026-12-28
   pull_request:
     branches:
+      - feat/task-write-cas-audit-idempotency-2026-12-29
       - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
@@ -182,6 +185,40 @@ jobs:
           PGDATABASE: postgres
         run: bash scripts/test-task-write-integrity-migration.sh
 
+
+  daily-load-operation-replay-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply daily-load replay migration and test exact retries in isolated PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-daily-load-operation-replay.sh
 
   daily-plan-parent-lock-order:
     runs-on: ubuntu-latest

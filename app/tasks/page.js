@@ -38,6 +38,7 @@ export default function TasksPage() {
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editingTaskRevision, setEditingTaskRevision] = useState(null);
   const [newTaskDraftId, setNewTaskDraftId] = useState(null);
+  const [taskWriteRecoveryRequired, setTaskWriteRecoveryRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -281,6 +282,7 @@ export default function TasksPage() {
       });
       setEditingTaskId(task.id);
       setEditingTaskRevision(latestTask.data.revision);
+      setTaskWriteRecoveryRequired(false);
       setNewTaskDraftId(null);
       setShowForm(true);
       setMessage("עריכת המשימה פתוחה. השינויים יישמרו רק לאחר לחיצה על שמירת שינויים.");
@@ -293,8 +295,10 @@ export default function TasksPage() {
   }
 
   function closeTaskForm() {
-    // Keep any attempted request key in session storage: if the response was lost
-    // after commit, a later retry must not create a duplicate task.
+    // Closing explicitly discards this draft. Its request key remains scoped to the
+    // old draft ID, while a new task receives a fresh draft ID.
+    if (!editingTaskId) clearTaskWriteDraftId();
+    setTaskWriteRecoveryRequired(false);
     setShowForm(false);
     setEditingTaskId(null);
     setEditingTaskRevision(null);
@@ -308,6 +312,10 @@ export default function TasksPage() {
     const requestingUserId = authUserIdRef.current;
     if (!isCurrentAuthSession(generation, requestingUserId)) return;
     if (!fleet || !form.title.trim()) return;
+    if (taskWriteRecoveryRequired) {
+      setMessage("השמירה נעולה כדי למנוע כפילות. בדוק ברשימת המשימות אם הבקשה הקודמת נשמרה; אל תנסה לשמור שוב את אותה טיוטה.");
+      return;
+    }
     if (!canManageTasks) { setMessage("אין לך הרשאה לניהול משימות."); return; }
     if (form.assigned_driver_id) {
       const selectedDriver = drivers.find(driver => driver.id === form.assigned_driver_id);
@@ -369,18 +377,14 @@ export default function TasksPage() {
       if (!isCurrentAuthSession(generation, requestingUserId)) return;
       if (error) {
         if (error.message?.includes("already been used with different data")) {
-          clearTaskWriteRequestId(requestScope);
-          if (!editingTaskId) clearTaskWriteDraftId();
-          setForm(emptyForm);
-          setShowForm(false);
-          setEditingTaskId(null);
-          setEditingTaskRevision(null);
-          setNewTaskDraftId(null);
+          // Preserve the draft and do not rotate the key automatically: the earlier
+          // request may have committed, so a fresh key could create a duplicate.
+          setTaskWriteRecoveryRequired(true);
           await loadWorkspace(session.user, generation);
           if (isCurrentAuthSession(generation, requestingUserId)) {
             setMessage(editingTaskId
-              ? "בקשת עריכה קודמת כבר הושלמה. רעננתי את המשימה כדי למנוע דריסת נתונים; פתח אותה מחדש אם נדרשים שינויים נוספים."
-              : "בקשת יצירה קודמת כבר הושלמה. רעננתי את רשימת המשימות; בדוק את המשימה שנוצרה לפני יצירת משימה נוספת.");
+              ? "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את המשימות ושמרתי את הטיוטה פתוחה כדי למנוע דריסת נתונים. בדוק את הגרסה שנשמרה לפני שתמשיך."
+              : "מזהה השמירה כבר שויך לבקשה אחרת. רעננתי את רשימת המשימות ושמרתי את הטיוטה פתוחה כדי למנוע יצירת כפילות. בדוק אם המשימה כבר נוצרה לפני שתסגור את הטיוטה.");
           }
           return;
         }
@@ -390,6 +394,7 @@ export default function TasksPage() {
       if (!savedTaskId) { setMessage("שמירת המשימה לא הושלמה. רענן ונסה שוב."); return; }
       clearTaskWriteRequestId(requestScope);
       if (!editingTaskId) clearTaskWriteDraftId();
+      setTaskWriteRecoveryRequired(false);
       setForm(emptyForm); setShowForm(false); setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(null);
       await loadWorkspace(session.user, generation);
       if (isCurrentAuthSession(generation, requestingUserId)) {
@@ -648,9 +653,10 @@ export default function TasksPage() {
         </article>)}</div>}
       </section>
       <section className="fleet-panel">
-        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(getTaskWriteDraftId()); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
+        <div className="fleet-panel-head"><div><h3>משימות הצי</h3><p>יצירת משימות, שיוך נהגים וכלי רכב ומעקב סטטוס</p></div>{canManageTasks&&<button className="primary-btn" onClick={() => { if (showForm) closeTaskForm(); else { setEditingTaskId(null); setEditingTaskRevision(null); setNewTaskDraftId(getTaskWriteDraftId()); setTaskWriteRecoveryRequired(false); setForm(emptyForm); setShowForm(true); } setMessage(""); }}><Plus size={16}/> משימה חדשה</button>}</div>
         {showForm && canManageTasks && <form className="task-form" onSubmit={saveTask}>
           <div className="driver-form-title">{editingTaskId ? "עריכת פרטי משימה" : "פרטי המשימה"}</div>
+          {taskWriteRecoveryRequired && <div className="auth-message" role="alert">הטיוטה נשמרה כדי שלא תאבד, אך השמירה חסומה כרגע למניעת כפילות. בדוק ברשימה אם המשימה כבר קיימת. אל תנסה לשמור שוב את אותה טיוטה.</div>}
           <div className="auth-message" role="note">לפני שיבוץ: המערכת בודקת פעילות ותוקף תאריך בלבד. היא אינה מאשרת התאמה חוקית בין דרגת הרישיון, סיווג הרכב והנגרר. חובה לבצע אימות מסמכים ידני מול גורם מוסמך.</div>
           <div className="task-form-grid">
             <label>כותרת המשימה *<input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="לדוגמה: הובלת מטען ללקוח"/></label>
@@ -662,7 +668,7 @@ export default function TasksPage() {
             <label>שיוך רכב<select value={form.assigned_vehicle_id} onChange={e=>setForm({...form,assigned_vehicle_id:e.target.value})}><option value="">ללא רכב</option>{vehicles.map(v=><option key={v.id} value={v.id} disabled={v.is_demo || !["available","assigned"].includes(v.status)}>{vehicleAssignmentLabel(v)}</option>)}</select></label>
             <label className="task-wide">הערות / תיאור<textarea rows="3" value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="פרטים נוספים לנהג או למנהל הצי"/></label>
           </div>
-          <div className="driver-form-actions"><button className="primary-btn" disabled={busy}>{busy ? "שומר..." : editingTaskId ? "שמירת שינויים" : "שמירת משימה"}</button><button type="button" className="secondary-btn" disabled={busy} onClick={closeTaskForm}>ביטול</button></div>
+          <div className="driver-form-actions"><button className="primary-btn" disabled={busy || taskWriteRecoveryRequired}>{busy ? "שומר..." : taskWriteRecoveryRequired ? "השמירה נעולה — נדרשת בדיקה" : editingTaskId ? "שמירת שינויים" : "שמירת משימה"}</button><button type="button" className="secondary-btn" disabled={busy} onClick={closeTaskForm}>ביטול</button></div>
         </form>}
         {tasks.length === 0 ? <div className="fleet-empty"><ClipboardList size={30}/><p>עדיין אין משימות בצי.</p><span>לחץ על "משימה חדשה" כדי ליצור את המשימה הראשונה.</span></div> :
           <div className="task-list">{tasks.map(task => <article className="task-card" key={task.id}>

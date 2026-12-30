@@ -259,18 +259,32 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('driver can complete assigned unloading stop with fresh measured gross and axle loads','PASS');
 
+  result := public.record_daily_load_operation(
+    fleet_id,plan_id,stop_unload,event_unload,'unload',3000,18000,7200,
+    now(),'certified_onboard_scale','SCALE-001',0
+  );
+  if (result->>'load_revision')::integer <> 1
+     or (result->>'current_gross_weight_kg')::bigint <> 18000
+     or (result->>'replayed')::boolean is distinct from true then
+    raise exception 'Exact retry did not replay the original daily load result';
+  end if;
+  if (select count(*) from public.daily_load_events e where e.plan_id=test_block.plan_id and e.event_key=event_unload) <> 1 then
+    raise exception 'Exact retry inserted a second daily load event';
+  end if;
+  insert into pg_temp.daily_load_test_results values('exact duplicate event replays original result without applying load twice','PASS');
+
   rejected := false;
   begin
     perform public.record_daily_load_operation(
       fleet_id,plan_id,stop_unload,event_unload,'unload',3000,15000,7000,
-      now(),'certified_onboard_scale','SCALE-DUP',1
+      now(),'certified_onboard_scale','SCALE-DIFFERENT',0
     );
   exception when others then
     get stacked diagnostics msg = message_text;
-    rejected := msg ilike '%Duplicate%';
+    rejected := msg ilike '%idempotency key was reused%';
   end;
-  if not rejected then raise exception 'Duplicate event was not rejected'; end if;
-  insert into pg_temp.daily_load_test_results values('duplicate event cannot apply a load change twice','PASS');
+  if not rejected then raise exception 'Changed payload reused an existing load event key'; end if;
+  insert into pg_temp.daily_load_test_results values('same load event key rejects a different measurement payload','PASS');
 
   rejected := false;
   begin

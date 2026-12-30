@@ -43,3 +43,14 @@ test("daily route planning lookup datasets use deterministic bounded pagination"
  assert.match(page,/loadAllRows\(\(\)=>supabase\.from\("trips"\)/);
  assert.match(page,/טעינת נתוני קווי החלוקה ארכה יותר מדי/);
 });
+
+
+test("daily load operation retries reuse a durable event key and original measurement metadata",()=>{
+ assert.match(page,/createRequestStorageKey\("daily-load-stop:" \+ plan\.id \+ ":" \+ stop\.id/);
+ assert.match(page,/fingerprintCreateRequest\(stablePayload\)/);
+ assert.match(page,/getOrCreateCreateRequestAttempt/);
+ assert.match(page,/p_event_key: attempt\.key/);
+ assert.match(page,/p_measured_at: attempt\.metadata\.measuredAt/);
+ assert.match(page,/p_expected_revision: attempt\.metadata\.expectedRevision/);
+ assert.match(page,/clearCreateRequestAttempt/);
+});
