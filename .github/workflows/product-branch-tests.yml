@@ -47,6 +47,7 @@ on:
       - fix/active-driver-role-guard-2026-12-30
   pull_request:
     branches:
+      - fix/validate-trip-daily-plan-assignment-2026-12-30
       - feat/server-bound-route-clearance-2026-12-28
       - release/review-candidate-2026-12
       - fix/route-bulk-assignment-label-2026-12-27
