@@ -138,3 +138,19 @@ This policy does not authorize:
 - applying a migration to hosted Test or Production;
 - deploying to Production;
 - enabling paid routing, scanning or infrastructure services.
+
+
+## 6. Suggested durable alert and notification architecture
+
+The database transaction must persist the safety decision before attempting external notification. Do not call email/push/SMS providers as part of the document-review transaction.
+
+A candidate minimal model, subject to schema review and real integration tests:
+
+- **Compliance review event (append-only):** fleet_id, document_id, entity_type/entity_id, actor_id, prior_status/new_status, prior_archived_at/new_archived_at, mandatory reason, critical-danger flag, request_id, created_at. No UPDATE/DELETE for application roles.
+- **Compliance safety alert (lifecycle record):** fleet_id, document_id, entity_type/entity_id, trip_id, severity, state, created_at, acknowledged_at/by, resolved_at/by. A unique idempotency identity must prevent duplicate active alert rows for the same revocation + asset + trip. Do not store a mutable acknowledgement as the only audit record.
+- **Compliance alert event (append-only):** alert_id, event_type (created, notified, delivery_failed, acknowledged, escalated, manager_decision, resolved), actor/system identity, reason/details, created_at. Each state transition appends an event.
+- **Notification outbox:** durable event ID, alert ID, recipient identity/channel, payload version/reference, status, attempt count, next_attempt_at, delivered_at, last_error_code and lease metadata. The worker must claim with a lease, retry idempotently, and never lose the underlying safety alert if delivery is unavailable.
+
+Persist the review event, eligibility consequence, alert and notification-outbox entries atomically. A separate worker sends notifications and records delivery outcomes. Notification failure must not roll back a valid revocation or erase the alert; it must remain visible as undelivered and retryable. Avoid putting raw document contents, signed URLs or unnecessary personal data in notification payloads.
+
+This is a design proposal, not an assertion that these tables or workers currently exist. No runtime objects were created.
