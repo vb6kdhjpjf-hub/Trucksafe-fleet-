@@ -1,0 +1,104 @@
+name: TruckSafe disposable PostgreSQL integration fixtures
+
+on:
+  push:
+    branches:
+      - test/disposable-postgres-integration-2026-12-30
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - fix/validate-trip-daily-plan-assignment-2026-12-30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trucksafe-disposable-postgres-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-fixture-integration:
+    name: Disposable PostgreSQL migration and concurrency fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Confirm disposable database identity
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          pg_isready
+          psql -X -v ON_ERROR_STOP=1 -Atc "SELECT current_database(), inet_server_addr(), version();"
+
+      - name: Apply daily-plan migration and verify security/lock-order contracts
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-daily-plan-migration-application.sh
+
+      - name: Apply trip-to-daily-plan guard and exercise mismatch cases
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-trip-daily-plan-assignment-guard.sh
+
+      - name: Exercise operational lock concurrency scenarios
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-operational-lock-concurrency.sh
+
+      - name: Exercise shipment-stop attachment lock order
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-daily-plan-shipment-stop-attachment-lock-order.sh
+
+      - name: Exercise customer-shipment link lock order
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-customer-shipment-link-lock-order.sh
