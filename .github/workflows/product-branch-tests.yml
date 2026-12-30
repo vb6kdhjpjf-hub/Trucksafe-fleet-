@@ -37,6 +37,7 @@ on:
       - work/parent-first-trip-shipment-locks-2026-12-29
       - work/parent-first-shipment-reassign-2026-12-29
       - work/operational-lock-concurrency-tests-2026-12-29
+      - fix/validate-trip-daily-plan-assignment-2026-12-30
       - security/clamav-ui-cutover-2026-12-28
       - security/clamav-ui-cutover-live-2026-12-28
       - feat/server-bound-route-clearance-2026-12-28
@@ -233,6 +234,41 @@ jobs:
           PGDATABASE: postgres
         run: bash scripts/test-daily-plan-migration-application.sh
 
+
+
+  trip-daily-plan-binding-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply trip-to-plan binding guard to disposable PostgreSQL and verify mismatch rejection
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: bash scripts/test-trip-daily-plan-assignment-guard.sh
 
   daily-plan-shipment-stop-attachment-lock-order:
     runs-on: ubuntu-latest
