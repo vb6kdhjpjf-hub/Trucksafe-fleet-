@@ -188,14 +188,43 @@ SELECT public.finish_trip(
 );
 SQL
 
-# Exact same-driver start/finish interleaving: both operations lock driver -> vehicle -> plan.
-# The second session must wait on the driver parent before it can hold child locks.
-psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(0.7); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+# Deterministic same-driver start/finish interleaving.
+# Hold the finish transaction open after it has acquired driver -> vehicle -> plan.
+# Then prove the start transaction is actually blocked by that backend on a lock;
+# merely observing that both sessions eventually succeed is not a concurrency assertion.
+rm -f /tmp/trip-finish-lock.log /tmp/trip-start-lock.log
+psql -X -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(3); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
 finish_pid=$!
-sleep 0.15
-psql -X -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
+
+for attempt in $(seq 1 40); do
+  if [ -s /tmp/trip-finish-lock.log ]; then break; fi
+  sleep 0.05
+done
+test -s /tmp/trip-finish-lock.log
+finish_backend_pid="$(head -n 1 /tmp/trip-finish-lock.log)"
+[[ "$finish_backend_pid" =~ ^[0-9]+$ ]]
+
+psql -X -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
 start_pid=$!
+
+blocked=0
+for attempt in $(seq 1 40); do
+  if psql -X -v ON_ERROR_STOP=1 -At -c "SELECT count(*) FROM pg_stat_activity a WHERE a.wait_event_type='Lock' AND a.query LIKE '%start_daily_work_plan_trip%' AND $finish_backend_pid = ANY(pg_blocking_pids(a.pid));" | grep -qx '1'; then
+    blocked=1
+    break
+  fi
+  sleep 0.05
+done
+
+if [ "$blocked" -ne 1 ]; then
+  echo "Expected start_daily_work_plan_trip to wait on the finish transaction's parent lock, but no blocking relationship was observed." >&2
+  kill "$start_pid" "$finish_pid" 2>/dev/null || true
+  wait "$start_pid" 2>/dev/null || true
+  wait "$finish_pid" 2>/dev/null || true
+  exit 1
+fi
+
 wait "$finish_pid"
 wait "$start_pid"
 
-echo "Trip/daily-plan binding and same-driver concurrency fixture passed: valid binding accepted; driver/vehicle mismatches rejected; standalone trip preserved; concurrent start/finish serialized on driver; SECURITY DEFINER, empty search_path and grants preserved."
+echo "Trip/daily-plan binding fixture passed: valid binding accepted; driver/vehicle mismatches rejected; standalone trip preserved; concurrent start was observed blocked by finish transaction on a PostgreSQL lock; SECURITY DEFINER, empty search_path and grants preserved."
