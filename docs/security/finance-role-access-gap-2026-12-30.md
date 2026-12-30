@@ -170,3 +170,45 @@ This is a concrete release blocker for role enablement, not a reason to broaden 
 The live public-function inventory for membership/fleet/invitation names found only `add_fleet_owner_membership()`, a trigger function that creates or restores the fixed `owner` membership when a fleet is created. The deployed `invite-driver` Edge Function creates only fixed `driver` membership. No generic authenticated RPC or Edge endpoint for inviting arbitrary fleet roles or changing an existing member's role was identified in the inspected catalog/source.
 
 Therefore finance onboarding is a new capability, not a UI toggle on an existing generic invitation screen. It needs a deliberately narrow owner-authorized server workflow that fixes the role to `finance_manager`, validates the intended fleet and identity, records immutable audit history, handles duplicate/retry/partial-failure cases, and never lets the caller choose an arbitrary role.
+
+## Schema-only Test snapshot — baseline and role-propagation audit (2026-12-30)
+
+A schema-only snapshot was exported from the exact Test project using a guarded workflow and downloaded for inspection. Artifact: `trucksafe-test-schema-only` (GitHub artifact ID `18263204005`, run `52806739038`, one-day retention). The downloaded ZIP SHA-256 matched GitHub's artifact digest. The SQL dump contains schema DDL only: zero top-level `COPY` statements and zero top-level `INSERT INTO` statements. No customer/table data was exported.
+
+The live migration ledger reports 192 applied migrations; earliest recorded version is `20261108193434`, latest is `20261229055129`. Searching the recorded migration statements for the exact `fleet_members_role_check` name returned no defining migration. Searching for `CREATE TABLE public.fleet_members` or `ALTER TABLE public.fleet_members` also returned no defining statement. The constraint and table therefore predate the currently recorded migration history; the schema snapshot proves the live definition but does not recover its original source migration. Do not invent a baseline migration or modify the hosted constraint to work around this gap.
+
+The snapshot confirms:
+- `public.fleet_members` has only `fleet_id`, `user_id`, `role`, and `created_at`; there is no active/status column.
+- `fleet_members_role_check` allows exactly `owner`, `fleet_manager`, `dispatcher`, `safety_manager`, and `driver`.
+- `private.is_fleet_member(target_fleet)` is a SECURITY DEFINER helper with an empty search_path, but it checks only whether a `fleet_members` row exists for `auth.uid()`. It does **not** check a role or active state. Adding finance_manager to the table constraint would therefore cause every policy/function that relies on this helper without a second role/assignment check to inherit finance membership.
+
+### Generic-membership policy exposure to resolve before enabling finance_manager
+
+The snapshot found these RLS policies using the generic membership helper directly:
+
+| Table / policy | Current effect | Finance-role risk |
+|---|---|---|
+| `incidents_insert_member` | Authenticated fleet member may insert an open incident created by self | Would give finance_manager a safety/incident write capability, contrary to read-only scope |
+| `road_restrictions_select_member` | Any fleet member may read fleet road restrictions | Would expose operational route/restriction data |
+| `trailers_select_members` | Any fleet member may read trailer records | Would expose operational fleet assets |
+| `vehicle_special_equipment_select_members` | Any fleet member may read special-equipment records | Would expose operational vehicle/equipment data |
+| `drivers_select_member` fallback | Beyond operational roles, any member may read a driver row linked to their own auth user | Should use the active-assigned-driver helper rather than generic membership so a finance membership cannot inherit driver-self access |
+| `trip_locations_insert_authorized` | Checks active trip, driver/user linkage, and generic membership | Should use `private.is_active_assigned_fleet_driver` so the write is tied to the actual active driver role, not mere membership |
+
+`fleets_select_member` also uses generic membership, but only returns the fleet row; this may be acceptable as minimal tenant metadata for finance and should be decided explicitly rather than inherited accidentally.
+
+Not every occurrence of `is_fleet_member` is an exposure: the snapshot's `trips_select_member` and `trip_locations_select_member` policies use explicit operational role allowlists (owner/fleet_manager/dispatcher/safety_manager) or `private.is_active_assigned_fleet_driver`, so finance_manager is not admitted by those SELECT policies. The delivery/stop-result and trip lifecycle SECURITY DEFINER functions also contain further assignment/role checks after their membership preflight; those checks must remain explicit and be included in the final role matrix.
+
+### Misleading policy names
+
+The policy names `fuel_entries_read_finance_managers`, `fuel_entries_insert_finance_managers`, and `trip_cost_allocations_select_finance_managers` are not evidence that the new `finance_manager` role is allowed. Their actual role predicates still name only owner/fleet_manager. Preserve that behavior until a narrow finance read model is implemented; do not add finance_manager to the whole-row fuel-entry policy.
+
+### Required pre-implementation work
+
+1. Replace generic-membership checks in the listed operational RLS policies with explicit operational-role allowlists or the active-assigned-driver helper, preserving the intended owner/manager/dispatcher/safety/driver behavior.
+2. Audit every SECURITY DEFINER function that uses `private.is_fleet_member` and verify a second role/assignment gate prevents finance_manager from starting/finishing trips, recording delivery proof, writing GPS, creating incidents, or changing dispatch state.
+3. Keep `fleets_select_member` as a separately reviewed minimal metadata permission, not a general membership template.
+4. Re-run the full same-fleet/cross-fleet/read/write role matrix for all five current roles before adding finance_manager.
+5. Only then add finance_manager to the role constraint and to narrowly scoped finance read-model permissions, with no direct base-table or mutation grants.
+
+This section is derived from the schema-only Test snapshot and read-only catalog queries. No Test or Production schema, policy, grant, function, Auth user, or data was changed.
