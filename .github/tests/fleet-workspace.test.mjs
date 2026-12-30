@@ -139,13 +139,13 @@ test("truck route reads vehicle and restriction records only inside the verified
     "database requests must carry the verified user's bearer token for RLS");
   assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY/,
     "truck route must not use a service-role or secret key");
-  assert.ok(source.indexOf("resolveFleetApiAccess(db, token)") < source.indexOf("geocode(originText, apiKey)"),
+  assert.ok(source.indexOf("resolveFleetApiAccess(db, token, {") < source.indexOf("geocode(originText, apiKey)"),
     "authorization must complete before paid geocoding is attempted");
 });
 
 test("API authorization denial branches run before fleet records, quotas, and provider calls", async () => {
   const truck = await readFile(new URL("../../app/api/truck-route/route.js", import.meta.url), "utf8");
-  const gate = truck.indexOf("const gate = await resolveFleetApiAccess(db, token)");
+  const gate = truck.indexOf("const gate = await resolveFleetApiAccess(db, token, {");
   const deny401 = truck.indexOf("if (gate.status === 401)", gate);
   const deny403 = truck.indexOf("if (gate.status === 403)", gate);
   const vehicleRead = truck.indexOf('.from("vehicles")');
