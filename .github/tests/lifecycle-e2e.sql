@@ -409,7 +409,7 @@ begin
      or position('t.driver_id = trip_locations.driver_id' in insert_policy) = 0
      or position('d.user_id' in insert_policy) = 0
      or position('auth.uid()' in insert_policy) = 0
-     or position('d.status = ''active''' in insert_policy) = 0
+     or position('d.status=''active''' in insert_policy) = 0
      or position('private.is_fleet_member' in insert_policy) = 0 then
     raise exception 'Trip location INSERT policy must require the assigned active driver, active trip, and fleet membership';
   end if;
@@ -442,10 +442,10 @@ begin
   )) into assigned_driver_helper;
 
   if assigned_driver_helper is null
-     or position('d.fleet_id = p_fleet_id' in assigned_driver_helper) = 0
-     or position('d.id = p_driver_id' in assigned_driver_helper) = 0
-     or position('d.user_id = (select auth.uid())' in assigned_driver_helper) = 0
-     or position('fm.role = ''driver''' in assigned_driver_helper) = 0
+     or position('d.fleet_id=p_fleet_id' in assigned_driver_helper) = 0
+     or position('d.id=p_driver_id' in assigned_driver_helper) = 0
+     or position('d.user_id=(select auth.uid())' in assigned_driver_helper) = 0
+     or position('fm.role=''driver''' in assigned_driver_helper) = 0
      or position('d.status = ''active''' in assigned_driver_helper) = 0 then
     raise exception 'Assigned-driver GPS read helper must bind the same fleet and driver to the authenticated active driver membership';
   end if;
