@@ -193,7 +193,7 @@ SQL
 # Then prove the start transaction is actually blocked by that backend on a lock;
 # merely observing that both sessions eventually succeed is not a concurrency assertion.
 rm -f /tmp/trip-finish-lock.log /tmp/trip-start-lock.log
-psql -X -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(3); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
+psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.finish_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000031'); SELECT pg_sleep(3); COMMIT;" > /tmp/trip-finish-lock.log 2>&1 &
 finish_pid=$!
 
 for attempt in $(seq 1 40); do
@@ -204,7 +204,7 @@ test -s /tmp/trip-finish-lock.log
 finish_backend_pid="$(head -n 1 /tmp/trip-finish-lock.log)"
 [[ "$finish_backend_pid" =~ ^[0-9]+$ ]]
 
-psql -X -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
+psql -X -q -v ON_ERROR_STOP=1 -At -c "BEGIN; SELECT pg_backend_pid(); SELECT public.start_daily_work_plan_trip('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','00000000-0000-0000-0000-000000000021'); COMMIT;" > /tmp/trip-start-lock.log 2>&1 &
 start_pid=$!
 
 blocked=0
