@@ -168,3 +168,9 @@ Before implementing this guard, add a disposable PostgreSQL integration fixture 
 5. retries with the same event key and exact payload after trip closure, versus a new event after closure.
 
 The fixture must assert the final persisted state and expected SQLSTATE/authorization result in each interleaving. It must also include the role matrix and the task-based versus daily-plan-based exact association checks from this design. Only after those tests pass should a runtime migration be authored. The migration must preserve the existing public RPC signatures and grants unless an explicit compatibility change is separately reviewed, use an exact-once source patch guard or a fully reviewed replacement definition, and include a rollback/recovery note. No hosted Test or Production application is part of this gate.
+
+## Additional scope check on the passing attachment-lock fixture
+
+Inspection of `scripts/test-daily-plan-shipment-stop-attachment-lock-order.sh` confirms that it installs the real parent-first attachment migration into a disposable PostgreSQL fixture, but the fixture deliberately stubs `private.has_fleet_role(uuid,text[])` to return `true`. Its assertions are therefore lock-order/migration-shape checks, not a role-authorization test. This is acceptable for that narrowly scoped test, but it must not be counted as evidence that dispatcher, owner, fleet-manager, driver, or cross-fleet authorization is correct.
+
+Likewise, the current `operational-lock-concurrency-tests` suite creates stand-in tables and exercises explicit row-lock sequences; it does not invoke the real shipment RPCs or their production triggers. The active-trip implementation gate remains unchanged: real function-level role tests plus two-session tests against the actual relevant migration chain are required before a runtime patch can be considered safe.
