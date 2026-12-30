@@ -9,7 +9,8 @@ test("daily load RPC replays an exact committed event before mutable plan and ve
  const replayAt=migration.indexOf("select e.* into v_event");
  const activeGate=migration.indexOf("if v_plan.status <> 'active'");
  const vehicleGate=migration.indexOf("select * into v_vehicle");
- assert.ok(replayAt>0&&activeGate>replayAt&&vehicleGate>replayAt);
+ const freshnessGate=migration.indexOf("if p_measured_at > now()");
+ assert.ok(replayAt>0&&freshnessGate>replayAt&&activeGate>freshnessGate&&vehicleGate>replayAt);
  assert.match(migration,/where e\.fleet_id=p_fleet_id and e\.plan_id=p_plan_id and e\.event_key=p_event_key\s+for update/);
 });
 
