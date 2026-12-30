@@ -644,6 +644,7 @@ declare
   v_active_plans integer;
   v_affected integer;
   v_stop_id uuid;
+  v_stop_plan_id uuid;
   rejected boolean := false;
 begin
   select fleet_id,driver_id,owner_id,plan_id
@@ -698,27 +699,35 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('driver cannot be deactivated while an assigned daily work plan is active','PASS');
 
-  -- Resolve every physical stop in the second fixture plan through the audited RPC
-  -- before completing it; never bypass the pending-stop completion guard.
-  for v_stop_id in
-    select s.id from public.daily_work_stops s
-    where s.fleet_id=v_fleet_id and s.plan_id=v_plan_id and s.status='pending'
-    order by s.sequence_no
+  -- Resolve every pending stop across this driver's planned/active plans through
+  -- the audited RPC before completing them; never bypass the stop guard.
+  for v_stop_plan_id,v_stop_id in
+    select s.plan_id,s.id
+    from public.daily_work_stops s
+    join public.daily_work_plans p on p.id=s.plan_id and p.fleet_id=s.fleet_id
+    where s.fleet_id=v_fleet_id and p.driver_id=v_driver_id
+      and p.status in ('planned','active') and s.status='pending'
+    order by p.work_date,s.sequence_no
   loop
     perform public.skip_daily_work_stop(
-      v_fleet_id,v_plan_id,v_stop_id,
+      v_fleet_id,v_stop_plan_id,v_stop_id,
       'Synthetic test fixture: stop intentionally not executed'
     );
   end loop;
-  update public.daily_work_plans set status='completed' where id=v_plan_id and fleet_id=v_fleet_id;
+  update public.daily_work_plans
+     set status='completed'
+   where fleet_id=v_fleet_id and driver_id=v_driver_id
+     and status in ('planned','active');
   -- Completing a plan does not implicitly complete its linked dispatch tasks.
-  -- Mark the fixture tasks completed before asserting driver deactivation.
+  -- Mark every fixture task attached to this driver's plans completed.
   update public.tasks t
      set status='completed',updated_at=now()
    where t.fleet_id=v_fleet_id
      and t.id in (
-       select dpt.task_id from public.daily_work_plan_tasks dpt
-       where dpt.fleet_id=v_fleet_id and dpt.plan_id=v_plan_id
+       select dpt.task_id
+       from public.daily_work_plan_tasks dpt
+       join public.daily_work_plans p on p.id=dpt.plan_id and p.fleet_id=dpt.fleet_id
+       where dpt.fleet_id=v_fleet_id and p.driver_id=v_driver_id
      )
      and t.status in ('pending','assigned','in_progress');
   if exists (
