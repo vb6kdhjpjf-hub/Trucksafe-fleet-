@@ -44,3 +44,16 @@ Read-only inspection of the application page components on branch `docs/shipment
 ## Safety and limitations
 
 Documentation only. No application runtime, schema, policy, grant, RPC, Auth, Storage, data, Edge Function, deployment, merge or Production changes were made. The findings above are grounded in sampled UI code and the existing Test role-model review; they do not claim a complete authorization audit.
+
+
+## Sampled server-boundary checks
+
+A follow-up read-only pass inspected the central API membership helper and the four current Next.js API route files:
+
+- `resolveFleetApiAccess` resolves an authenticated fleet membership, rejects invalid/unsupported roles, and supports explicit allowed-role lists. `SUPPORTED_FLEET_ROLES` currently contains only owner, fleet_manager, dispatcher, safety_manager and driver.
+- `ptv-profile-check` and `ptv-routing-check` use the shared helper with owner/fleet_manager allowlists and apply a database-backed per-user quota before provider diagnostics.
+- `truck-route` uses the shared authenticated membership gate, fleet-scoped vehicle/equipment/restriction reads and a per-user quota before provider routing. The route handler keeps HERE locked unless separately configured.
+- `file-scan-upload` uses the shared membership gate, then applies target-specific role checks and same-fleet object checks for vehicle, compliance, incident and delivery-proof uploads. Signed reads require a clean scan job and a fleet-prefixed path; the final signed URL request is made with the caller's RLS-scoped client.
+- `invite-driver` is the only Edge Function in the inspected repository tree. Its current code validates the JWT and owner/fleet_manager membership, but still has wildcard CORS, unbounded JSON parsing, a non-atomic Auth/member/driver saga and unchecked compensation calls. These lifecycle findings are separately detailed in PR #117; this pass did not change the Edge Function.
+
+These samples provide positive evidence of centralized API membership checks and resource-specific upload authorization, but they do not establish complete authorization coverage for all RPCs, database policies, Storage object reads, or client-triggered operations. The route inventory and negative tests in the required follow-up remain necessary.
