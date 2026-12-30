@@ -106,7 +106,32 @@ begin
  end if;
  shipment_id:=null;
 
- -- A missing expiry is unknown, not an unlimited licence.
+ -- A missing expiry is unknown, not an unlimited licence. The prior
+ -- expiry-today shipment must be fully removed and no other reserved work
+ -- may remain before the fixture clears the licence date.
+ if exists (
+   select 1 from public.shipments s
+   where s.fleet_id=shipment_test_block.fleet_id
+     and s.assigned_driver_id=shipment_test_block.driver_id
+     and s.status in ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+ ) or exists (
+   select 1 from public.tasks t
+   where t.fleet_id=shipment_test_block.fleet_id
+     and t.assigned_driver_id=shipment_test_block.driver_id
+     and t.status in ('pending','assigned','in_progress')
+ ) or exists (
+   select 1 from public.trips tr
+   where tr.fleet_id=shipment_test_block.fleet_id
+     and tr.driver_id=shipment_test_block.driver_id
+     and tr.status in ('planned','active')
+ ) or exists (
+   select 1 from public.daily_work_plans p
+   where p.fleet_id=shipment_test_block.fleet_id
+     and p.driver_id=shipment_test_block.driver_id
+     and p.status in ('planned','active')
+ ) then
+   raise exception 'Missing-expiry fixture still has reserved operational work after shipment cleanup';
+ end if;
  update public.drivers set license_expires_at=NULL
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
@@ -117,7 +142,7 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%missing or expired%';
+  rejected:=msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
  end;
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
