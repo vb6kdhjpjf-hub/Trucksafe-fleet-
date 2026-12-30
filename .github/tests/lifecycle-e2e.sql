@@ -750,6 +750,18 @@ begin
     ('unverified vehicle registration blocks trip start', 'PASS',
      'The server RPC rejected the vehicle and created no trip');
 
+  -- Restore the synthetic second vehicle to a verified state so the later
+  -- direct INSERT tests reach the active-trip unique indexes rather than being
+  -- intercepted first by the compliance-document guard.
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  update public.vehicles
+  set registration_verification_status = 'verified',
+      registration_verified_at = now(),
+      registration_verified_by = u1,
+      registration_verification_note = 'CI synthetic registration review'
+  where id = v1b and fleet_id = f1;
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+
   v_trip_id := public.start_trip_with_inspection(
     f1, t1, d1, v1, 'Test origin', 'Test destination', good_checklist
   );
