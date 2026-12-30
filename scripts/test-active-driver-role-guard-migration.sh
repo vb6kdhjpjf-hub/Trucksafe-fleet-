@@ -35,22 +35,22 @@ BEGIN
 END;
 $roles$;
 
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $body$
   SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
-$;
+$body$;
 CREATE TABLE public.fleet_members(fleet_id uuid NOT NULL,user_id uuid NOT NULL,role text NOT NULL,PRIMARY KEY(fleet_id,user_id));
 CREATE TABLE public.drivers(id uuid PRIMARY KEY,fleet_id uuid,user_id uuid,status text);
 CREATE FUNCTION private.has_fleet_role(p_fleet_id uuid,p_roles text[]) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $ SELECT EXISTS(SELECT 1 FROM public.fleet_members m WHERE m.fleet_id=p_fleet_id AND m.user_id=auth.uid() AND m.role=ANY(p_roles)) $;
+AS $body$ SELECT EXISTS(SELECT 1 FROM public.fleet_members m WHERE m.fleet_id=p_fleet_id AND m.user_id=auth.uid() AND m.role=ANY(p_roles)) $body$;
 CREATE FUNCTION private.is_active_assigned_fleet_driver(p_fleet_id uuid,p_driver_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $ SELECT EXISTS(
+AS $body$ SELECT EXISTS(
   SELECT 1 FROM public.drivers d
   JOIN public.fleet_members m ON m.fleet_id=d.fleet_id AND m.user_id=d.user_id
   WHERE d.id=p_driver_id AND d.fleet_id=p_fleet_id AND d.status='active'
     AND d.user_id=auth.uid() AND m.role='driver'
-) $;
+) $body$;
 
 INSERT INTO public.drivers(id,fleet_id,user_id,status) VALUES
  ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active'),
