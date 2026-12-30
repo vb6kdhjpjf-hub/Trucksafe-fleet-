@@ -180,3 +180,12 @@ Likewise, the current `operational-lock-concurrency-tests` suite creates stand-i
 The active-driver migration fixture in PR #123 (`scripts/test-active-driver-role-guard-migration.sh`) applies the real source-patching migration, but its four `public.*` RPC definitions are deliberately minimal test functions containing only the authorization anchors. The fixture verifies that the migration patches those anchors, preserves `SECURITY DEFINER`, empty `search_path` and intended grants, and exercises the shared helper against active-driver, safety-manager, inactive, non-member, cross-fleet, owner and dispatcher cases. It does **not** install or execute the full production bodies of `start_daily_work_plan_trip`, `skip_daily_work_stop`, `start_trip_with_inspection` or `finish_trip`; it therefore does not prove their complete business logic, trigger interactions, or lock behavior. Treat it as a focused migration/source-anchor and helper role-matrix test, not as a full RPC integration test.
 
 The same PR #123 commit was re-run as workflow **#2244** after #2243. All seven executable jobs again completed successfully; `clamav-live-integration` remained skipped because the private worker is not provisioned. This repeat run does not expand the test scope described above.
+## Live Test grant recheck (2026-12-30)
+
+A read-only `has_function_privilege` and `proacl` recheck confirms the current exact signatures:
+
+- `record_shipment_stop_result(uuid,uuid,uuid,uuid,jsonb,text)`: `authenticated` and `service_role` can execute; `anon` cannot.
+- `complete_delivery_document` 16-argument GPS-aware signature: `authenticated` and `service_role` can execute; `anon` cannot.
+- `complete_delivery_document` legacy 14-argument wrapper: `service_role` only; both `authenticated` and `anon` are denied.
+
+Keep this exact grant boundary during implementation. In particular, do not grant authenticated access to the legacy 14-argument wrapper while replacing the GPS-aware function or changing lock order.
