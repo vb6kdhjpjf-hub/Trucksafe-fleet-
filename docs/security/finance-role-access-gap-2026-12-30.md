@@ -128,3 +128,16 @@ Do **not** simply append `finance_manager` to every whole-row SELECT policy. In 
 The exact source migration that originally created `fleet_members_role_check` is not present in the current tracked migration tree: the Test migration history begins at 2026-11-08 while this core constraint is already present. The live constraint definition is known, but clean replay provenance still needs resolution through the repository's schema-baseline/restore process. Do not invent a source migration or change the hosted constraint to work around that provenance gap.
 
 These are catalog and policy observations only. No schema, role, policy, grant, RPC, or data was changed.
+
+
+## Application-surface audit refinement
+
+The inspected application gates confirm that a finance user must **not** be admitted to existing operational pages as a shortcut:
+- Fuel and trip-cost pages are owner/fleet_manager-only and load vehicles, drivers, trips and shipment context to support operational entry/allocation workflows.
+- Price lists, customer master and work orders include dispatcher access for execution; their existing pages expose creation, assignment, pricing, cancellation or allocation controls to specific operational roles.
+- Maintenance, driver roster, vehicle usage, imports, trailers and special-equipment management are owner/fleet_manager-only.
+- Incidents and compliance documents include safety_manager workflows.
+- Daily work, tasks, delivery acceptance and shipment workflows include dispatcher and/or assigned-driver capabilities.
+- Reports currently expose operational trip/driver/vehicle detail to owner/fleet_manager only.
+
+The first-pilot finance role therefore needs a **separate read-only finance workspace**, not access to these existing screens. It should show only financial summaries and approved commercial fields, with no driver roster, vehicle administration, trip map/GPS, dispatch controls, compliance, incident or document workflows. The shared membership resolver must recognize the new role only after the database migration; page and API authorization must then use explicit per-capability allowlists. Unknown roles must continue to fail closed.
