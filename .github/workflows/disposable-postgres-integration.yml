@@ -77,13 +77,28 @@ jobs:
         run: bash scripts/test-trip-daily-plan-assignment-guard.sh
 
       - name: Exercise operational lock concurrency scenarios
-        env: *pg_env
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
         run: bash scripts/test-operational-lock-concurrency.sh
 
       - name: Exercise shipment-stop attachment lock order
-        env: *pg_env
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
         run: bash scripts/test-daily-plan-shipment-stop-attachment-lock-order.sh
 
       - name: Exercise customer-shipment link lock order
-        env: *pg_env
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
         run: bash scripts/test-customer-shipment-link-lock-order.sh
