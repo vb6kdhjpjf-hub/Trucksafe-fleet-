@@ -216,6 +216,9 @@ declare
   task_id uuid := 'a3d0f66b-52e6-4e7e-a641-5c0f2f8eaf54';
   other_vehicle_id uuid := 'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf55';
   vehicle_id uuid := 'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51';
+  driver_license_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf51';
+  vehicle_test_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf52';
+  vehicle_insurance_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf53';
   untrusted_vehicle_id uuid := 'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf53';
   incident_id uuid := '11000000-0000-4000-8000-000000000051';
   maintenance_id uuid := '33000000-0000-4000-8000-000000000051';
@@ -229,6 +232,9 @@ begin
 -- @auth-fixture dispatcher_id ci-road-dispatcher@example.invalid
 -- @auth-fixture driver_user_id ci-road-driver@example.invalid
 -- @auth-fixture other_owner_id ci-other-owner@example.invalid
+-- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/driver/d1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-driver-license.pdf
+-- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/vehicle/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf52/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/vehicle/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf53/trucksafe-ci-fixture-vehicle-insurance.pdf
 
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
@@ -449,6 +455,43 @@ begin
     vehicle_id,fleet_id,'CI-PARITY-001','Test','Truck','truck','available',
     current_date+365,current_date+365,current_date+365,false,driver_id
   );
+
+  -- The runner uploads these PDF bytes through Supabase Storage before this SQL executes.
+  -- This test creates and verifies metadata only; it never fabricates storage.objects rows.
+  insert into public.fleet_compliance_documents(
+    id,fleet_id,entity_type,driver_id,document_type,title,file_path,
+    original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+  ) values (
+    driver_license_doc_id,fleet_id,'driver',driver_id,'driver_license','CI driver licence',
+    fleet_id::text||'/driver/'||driver_id::text||'/'||driver_license_doc_id::text||'/trucksafe-ci-fixture-driver-license.pdf',
+    'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_test','CI vehicle inspection',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_test_doc_id::text||'/trucksafe-ci-fixture-vehicle-test.pdf',
+    'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_insurance','CI vehicle insurance',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_insurance_doc_id::text||'/trucksafe-ci-fixture-vehicle-insurance.pdf',
+    'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+  );
+
+  update public.fleet_compliance_documents
+  set verification_status='verified',
+      verified_at=now(),
+      verified_by=owner_id,
+      verification_note='Synthetic CI document reviewed by the authorized fleet owner'
+  where fleet_compliance_documents.fleet_id=behavior_tests.fleet_id
+    and id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id);
+
+  if (select count(*) from public.fleet_compliance_documents
+      where id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id)
+        and verification_status='verified'
+        and verified_by=owner_id and verified_at is not null) <> 3 then
+    raise exception 'CI compliance documents were not verified through the document audit trigger';
+  end if;
 
   insert into public.tasks(
     id,fleet_id,title,assigned_driver_id,assigned_vehicle_id,status,created_by
