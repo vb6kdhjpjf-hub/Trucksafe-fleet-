@@ -547,6 +547,22 @@ begin
   insert into pg_temp.road_vehicle_security_results
   values('vehicle registration identity edit invalidates approval','PASS','Registration-number change reset status and cleared reviewer metadata');
 
+  -- The identity edit above intentionally invalidates the old approval.
+  -- Re-review the same private registration object before the later authenticated
+  -- trip-start test; a valid trip must never depend on stale approval metadata.
+  update public.vehicles
+  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/registration.pdf',
+      registration_document_uploaded_at=now()
+  where id=vehicle_id;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform set_config('request.jwt.claim.role','authenticated',true);
+  perform public.review_vehicle_registration(
+    vehicle_id,'verified','CI re-review after registration identity change'
+  );
+  if (select registration_verification_status from public.vehicles where id=vehicle_id) <> 'verified' then
+    raise exception 'Vehicle registration was not re-verified after the identity-change invalidation test';
+  end if;
+
 end
 $behavior_tests$;
 
