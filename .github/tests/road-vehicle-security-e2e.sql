@@ -561,7 +561,7 @@ begin
   -- Simulate a completed trusted review, then change the vehicle's registration identity.
   -- The identity change must invalidate the prior approval and its reviewer metadata.
   update public.vehicles
-  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
+  set registration_document_path='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
       registration_document_uploaded_at=now(),
       registration_verification_status='pending'
   where id=vehicle_id;
@@ -589,7 +589,7 @@ begin
   -- Re-review the same private registration object before the later authenticated
   -- trip-start test; a valid trip must never depend on stale approval metadata.
   update public.vehicles
-  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
+  set registration_document_path='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
       registration_document_uploaded_at=now()
   where id=vehicle_id;
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
