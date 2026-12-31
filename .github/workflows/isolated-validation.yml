@@ -97,7 +97,7 @@ jobs:
           enabled = false
           EOF
           trap restore_migrations EXIT
-          npx supabase start
+          npx supabase start -x mailpit
           restore_migrations
           trap - EXIT
       - name: Export schema-only snapshot from dedicated Test
