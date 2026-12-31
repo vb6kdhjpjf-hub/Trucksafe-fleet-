@@ -402,10 +402,32 @@ declare
   rejected boolean := false;
   message text;
   assignment_id uuid;
+  reschedule_shipment_id uuid;
+  reschedule_stop_id uuid;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
+  -- Create a new, still-pending shipment after the main run has completed.
+  -- Seed its assignment to the completed run so the release RPC can prove that
+  -- undelivered work may be detached for rescheduling without rewriting history.
+  reschedule_shipment_id:=public.create_shipment_for_customer(
+    f.fleet_id,f.customer_5,'PO-RESCHEDULE','DEL-RESCHEDULE',
+    ((current_date+2)::timestamp at time zone 'Asia/Jerusalem'),
+    f.driver_id,f.vehicle_id,'',
+    '[{"description":"ארגזי מזון","unit":"carton","planned_quantity":1}]'::jsonb,
+    jsonb_build_array(jsonb_build_object('address','מחסן דרום, ישראל','items',jsonb_build_array(
+      jsonb_build_object('line_index',0,'planned_quantity',1)
+    ))),
+    gen_random_uuid()
+  );
+  select st.id into reschedule_stop_id
+  from public.shipment_stops st
+  where st.fleet_id=f.fleet_id and st.shipment_id=reschedule_shipment_id
+  limit 1;
+  insert into public.daily_work_stop_shipment_stops(
+    fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id,created_by
+  ) values(f.fleet_id,f.daily_stop_2,reschedule_shipment_id,reschedule_stop_id,f.owner_id);
   select a.id into assignment_id from public.daily_work_stop_shipment_stops a
-  where a.fleet_id=f.fleet_id and a.shipment_stop_id=f.shipment_stop_5;
+  where a.fleet_id=f.fleet_id and a.shipment_stop_id=reschedule_stop_id;
   perform public.detach_daily_work_stop_shipment_stop(
     f.fleet_id,f.plan_id,assignment_id,'Reschedule undelivered delivery'
   );
