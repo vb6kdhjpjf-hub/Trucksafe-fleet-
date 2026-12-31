@@ -383,6 +383,7 @@ do $trip_location_security_test$
 declare
   insert_policy text;
   select_policy text;
+  assigned_driver_helper text;
 begin
   if not exists (
     select 1
@@ -421,11 +422,32 @@ begin
     and cmd = 'SELECT'
     and roles @> array['authenticated']::name[];
 
+  -- Current least-privilege policy intentionally delegates the assigned-driver
+  -- identity check to a SECURITY DEFINER helper. Do not require auth.uid() or
+  -- is_fleet_member() to appear inline in the policy: that would reject the
+  -- stronger helper-based contract and could encourage duplicating auth logic.
   if select_policy is null
      or position('private.has_fleet_role' in select_policy) = 0
-     or position('private.is_fleet_member' in select_policy) = 0
-     or position('auth.uid()' in select_policy) = 0 then
-    raise exception 'Trip location SELECT policy must restrict access to fleet managers and the assigned driver';
+     or position('private.is_active_assigned_fleet_driver' in select_policy) = 0
+     or position('owner' in select_policy) = 0
+     or position('fleet_manager' in select_policy) = 0
+     or position('dispatcher' in select_policy) = 0
+     or position('safety_manager' in select_policy) = 0
+     or position('finance_manager' in select_policy) > 0 then
+    raise exception 'Trip location SELECT policy must allow only the approved operational roles and the active assigned driver';
+  end if;
+
+  select lower(pg_get_functiondef(
+    'private.is_active_assigned_fleet_driver(uuid,uuid)'::regprocedure
+  )) into assigned_driver_helper;
+
+  if assigned_driver_helper is null
+     or position('d.fleet_id=p_fleet_id' in assigned_driver_helper) = 0
+     or position('d.id=p_driver_id' in assigned_driver_helper) = 0
+     or position('d.user_id=(select auth.uid())' in assigned_driver_helper) = 0
+     or position('fm.role=''driver''' in assigned_driver_helper) = 0
+     or position('d.status=''active''' in assigned_driver_helper) = 0 then
+    raise exception 'Assigned-driver GPS read helper must bind the same fleet and driver to the authenticated active driver membership';
   end if;
 
   if exists (
@@ -492,10 +514,18 @@ begin
   from pg_policies where schemaname = 'storage' and tablename = 'objects'
     and policyname = 'incident_photos_member_delete_own' and cmd = 'DELETE';
 
+  -- The upload policy already uses the current least-privilege model:
+  -- approved operational roles or the active assigned driver, scoped by fleet.
   if incident_upload is null
      or position('incident-photos' in incident_upload) = 0
-     or position('private.is_fleet_member' in incident_upload) = 0 then
-    raise exception 'Incident photo uploads must be restricted to authenticated fleet members';
+     or position('private.has_fleet_role' in incident_upload) = 0
+     or position('private.is_active_assigned_fleet_driver' in incident_upload) = 0
+     or position('owner' in incident_upload) = 0
+     or position('fleet_manager' in incident_upload) = 0
+     or position('dispatcher' in incident_upload) = 0
+     or position('safety_manager' in incident_upload) = 0
+     or position('finance_manager' in incident_upload) > 0 then
+    raise exception 'Incident photo uploads must be restricted to approved operational roles and the active assigned driver';
   end if;
   if incident_read is null
      or position('incident-photos' in incident_read) = 0
@@ -575,9 +605,11 @@ declare
   v_trip_id uuid;
   affected_rows integer;
   driver_deactivation_blocked boolean := false;
+  driver_reserved_work_blocked boolean := false;
   vehicle_available_blocked boolean := false;
   vehicle_on_trip_without_trip_blocked boolean := false;
   off_duty_start_blocked boolean := false;
+  off_duty_assignment_blocked boolean := false;
 
   -- Safety-block fixtures
   u2 uuid := 'f8d0f66b-52e6-4e7e-a641-5c0f2f8eaf12';
@@ -591,6 +623,16 @@ declare
   d2c uuid := 'd1d0f66b-52e6-4e7e-a641-5c0f2f8eaf14';
   v2c uuid := 'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf14';
   t2c uuid := 'a3d0f66b-52e6-4e7e-a641-5c0f2f8eaf14';
+  doc_d1 uuid := gen_random_uuid();
+  doc_d1b uuid := gen_random_uuid();
+  doc_v1_test uuid := gen_random_uuid();
+  doc_v1_insurance uuid := gen_random_uuid();
+  doc_v1b_test uuid := gen_random_uuid();
+  doc_v1b_insurance uuid := gen_random_uuid();
+  doc_d2a uuid := gen_random_uuid();
+  doc_d2c uuid := gen_random_uuid();
+  doc_v2a_test uuid := gen_random_uuid();
+  doc_v2a_insurance uuid := gen_random_uuid();
 
   good_checklist jsonb := jsonb_build_object(
     'צמיגים ולחץ אוויר תקינים', true,
@@ -658,6 +700,32 @@ begin
   insert into public.fleet_members (fleet_id, user_id, role)
   values (f1, u3, 'driver'), (f1, u4, 'driver')
   on conflict do nothing;
+
+  -- New-trip compliance requires a current licence class and independently
+  -- verified document rows backed by private Storage objects. Each path is bound
+  -- to fleet/entity/document IDs, matching the audit trigger's immutable contract.
+  update public.drivers set license_class = 'C'
+  where fleet_id = f1 and id in (d1, d1b);
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  insert into storage.objects (bucket_id, name, metadata) values
+    ('fleet-compliance-documents', f1::text || '/driver/' || d1::text || '/' || doc_d1::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/driver/' || d1b::text || '/' || doc_d1b::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicle/' || v1::text || '/' || doc_v1_test::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicle/' || v1::text || '/' || doc_v1_insurance::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicle/' || v1b::text || '/' || doc_v1b_test::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f1::text || '/vehicle/' || v1b::text || '/' || doc_v1b_insurance::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  insert into public.fleet_compliance_documents (
+    id, fleet_id, entity_type, driver_id, vehicle_id, document_type, title, file_path,
+    original_filename, mime_type, file_size_bytes, issued_at, expires_at,
+    verification_status, verified_at, verified_by, verification_note, uploaded_by
+  ) values
+    (doc_d1, f1, 'driver', d1, null, 'driver_license', 'CI verified driver licence', f1::text || '/driver/' || d1::text || '/' || doc_d1::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (doc_d1b, f1, 'driver', d1b, null, 'driver_license', 'CI verified driver licence', f1::text || '/driver/' || d1b::text || '/' || doc_d1b::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (doc_v1_test, f1, 'vehicle', null, v1, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicle/' || v1::text || '/' || doc_v1_test::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (doc_v1_insurance, f1, 'vehicle', null, v1, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicle/' || v1::text || '/' || doc_v1_insurance::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (doc_v1b_test, f1, 'vehicle', null, v1b, 'vehicle_test', 'CI verified vehicle inspection', f1::text || '/vehicle/' || v1b::text || '/' || doc_v1b_test::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1),
+    (doc_v1b_insurance, f1, 'vehicle', null, v1b, 'vehicle_insurance', 'CI verified vehicle insurance', f1::text || '/vehicle/' || v1b::text || '/' || doc_v1b_insurance::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u1, 'CI synthetic verification', u1);
   insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
     assigned_driver_id, assigned_vehicle_id, status, created_by)
     values
@@ -683,6 +751,18 @@ begin
   insert into pg_temp.trucksafe_e2e_results values
     ('unverified vehicle registration blocks trip start', 'PASS',
      'The server RPC rejected the vehicle and created no trip');
+
+  -- Restore the synthetic second vehicle to a verified state so the later
+  -- direct INSERT tests reach the active-trip unique indexes rather than being
+  -- intercepted first by the compliance-document guard.
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  update public.vehicles
+  set registration_verification_status = 'verified',
+      registration_verified_at = now(),
+      registration_verified_by = u1,
+      registration_verification_note = 'CI synthetic registration review'
+  where id = v1b and fleet_id = f1;
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
 
   v_trip_id := public.start_trip_with_inspection(
     f1, t1, d1, v1, 'Test origin', 'Test destination', good_checklist
@@ -756,19 +836,23 @@ begin
       ('one active trip per task', 'PASS', 'Second active trip for the same task was rejected');
   end;
 
-  -- Verify the authenticated fleet owner cannot cancel or reassign an in-progress task.
-  execute 'set local role authenticated';
-  update public.tasks set status = 'cancelled' where id = t1;
-  get diagnostics affected_rows = row_count;
-  if affected_rows <> 0 then
-    raise exception 'Active-trip task cancellation unexpectedly changed a row';
+  -- Authenticated users currently have no direct UPDATE grant on tasks;
+  -- writes are routed through guarded RPCs. If a future migration grants UPDATE,
+  -- the RLS policy must still block changes to an in-progress task.
+  if has_table_privilege('authenticated', 'public.tasks', 'UPDATE') then
+    execute 'set local role authenticated';
+    update public.tasks set status = 'cancelled' where id = t1;
+    get diagnostics affected_rows = row_count;
+    if affected_rows <> 0 then
+      raise exception 'Active-trip task cancellation unexpectedly changed a row';
+    end if;
+    update public.tasks set assigned_driver_id = d1b, assigned_vehicle_id = v1b where id = t1;
+    get diagnostics affected_rows = row_count;
+    if affected_rows <> 0 then
+      raise exception 'Active-trip task reassignment unexpectedly changed a row';
+    end if;
+    execute 'reset role';
   end if;
-  update public.tasks set assigned_driver_id = d1b, assigned_vehicle_id = v1b where id = t1;
-  get diagnostics affected_rows = row_count;
-  if affected_rows <> 0 then
-    raise exception 'Active-trip task reassignment unexpectedly changed a row';
-  end if;
-  execute 'reset role';
 
   if (select status from public.tasks where id = t1) <> 'in_progress'
      or (select assigned_driver_id from public.tasks where id = t1) <> d1
@@ -777,7 +861,10 @@ begin
   end if;
   insert into pg_temp.trucksafe_e2e_results values
     ('active task cannot be cancelled or reassigned', 'PASS',
-     'RLS blocks cancellation and reassignment while a trip is active');
+     case when has_table_privilege('authenticated', 'public.tasks', 'UPDATE')
+       then 'RLS blocks direct cancellation and reassignment while a trip is active'
+       else 'Authenticated has no direct UPDATE grant; task writes remain behind guarded RPCs'
+     end);
 
   perform public.finish_trip(f1, v_trip_id);
 
@@ -869,28 +956,64 @@ begin
 
   perform set_config('request.jwt.claim.sub', u1::text, true);
 
-  -- Once the trip is complete, an off-duty driver must be rejected by the RPC.
-  insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
-    assigned_driver_id, assigned_vehicle_id, status, created_by)
-    values (t1c, f1, 'CI off-duty driver rejection task', 'Test origin', 'Test destination',
-      d1, v1, 'assigned', u1);
-  update public.drivers set status = 'off_duty' where id = d1 and fleet_id = f1;
+  -- A driver with reserved work cannot be switched off duty. After the
+  -- assignment is cancelled, the driver can go off duty; the assignment guard
+  -- or the trip-start RPC must then reject any attempt to dispatch that driver.
+  execute 'set local role authenticated';
   begin
-    v_trip_id := public.start_trip_with_inspection(
-      f1, t1c, d1, v1, 'Test origin', 'Test destination', good_checklist
-    );
-  exception when others then
-    if sqlerrm not like 'הנהג אינו פעיל או שאינו שייך לצי%' then
-      raise;
-    end if;
-    off_duty_start_blocked := true;
+    update public.drivers set status = 'off_duty' where id = d1b and fleet_id = f1;
+    raise exception 'Driver with assigned work was unexpectedly set off duty';
+  exception when check_violation then
+    driver_reserved_work_blocked := true;
   end;
-  if not off_duty_start_blocked then
-    raise exception 'Off-duty driver was unexpectedly allowed to start a trip';
+  execute 'reset role';
+  if not driver_reserved_work_blocked
+     or (select status from public.drivers where id = d1b) <> 'active' then
+    raise exception 'Reserved-work guard did not preserve the assigned driver status';
   end if;
+
+  update public.tasks set status = 'cancelled' where id = t1b and fleet_id = f1;
+  update public.drivers set status = 'off_duty' where id = d1b and fleet_id = f1;
+
+  begin
+    insert into public.tasks (id, fleet_id, title, pickup_address, delivery_address,
+      assigned_driver_id, assigned_vehicle_id, status, created_by)
+      values (t1c, f1, 'CI off-duty driver rejection task', 'Test origin', 'Test destination',
+        d1b, v1b, 'assigned', u1);
+  exception when check_violation then
+    off_duty_assignment_blocked := true;
+  end;
+
+  if not off_duty_assignment_blocked then
+    perform set_config('request.jwt.claim.sub', u4::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.start_trip_with_inspection(
+        f1, t1c, d1b, v1b, 'Test origin', 'Test destination', good_checklist
+      );
+      raise exception 'Off-duty driver was unexpectedly allowed to start a trip';
+    exception when others then
+      if sqlerrm not like 'הנהג אינו פעיל או שאינו שייך לצי%' then
+        raise;
+      end if;
+      off_duty_start_blocked := true;
+    end;
+    execute 'reset role';
+  end if;
+
+  if not off_duty_assignment_blocked and not off_duty_start_blocked then
+    raise exception 'Off-duty driver was unexpectedly assignable or able to start a trip';
+  end if;
+  if exists (select 1 from public.trips where task_id = t1c) then
+    raise exception 'Off-duty driver rejection unexpectedly created a trip';
+  end if;
+  perform set_config('request.jwt.claim.sub', u1::text, true);
   insert into pg_temp.trucksafe_e2e_results values
-    ('off-duty driver cannot start a trip', 'PASS',
-     'start_trip_with_inspection rejected the off-duty driver');
+    ('off-duty driver cannot be assigned or start a trip', 'PASS',
+     case when off_duty_assignment_blocked
+       then 'Task assignment guard rejected the off-duty driver'
+       else 'start_trip_with_inspection rejected the off-duty driver'
+     end);
 
   -- A vehicle cannot be marked on_trip after its last active trip has completed.
   execute 'set local role authenticated';
@@ -938,7 +1061,24 @@ begin
       registration_verified_by = u2,
       registration_verification_note = 'CI synthetic registration review'
   where id in (v2a, v2b, v2c) and fleet_id = f2;
+
+  update public.drivers set license_class = 'C'
+  where fleet_id = f2 and id in (d2a, d2b, d2c);
+  insert into storage.objects (bucket_id, name, metadata) values
+    ('fleet-compliance-documents', f2::text || '/driver/' || d2a::text || '/' || doc_d2a::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/driver/' || d2c::text || '/' || doc_d2c::text || '/driver-license.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/vehicle/' || v2a::text || '/' || doc_v2a_test::text || '/vehicle-test.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb),
+    ('fleet-compliance-documents', f2::text || '/vehicle/' || v2a::text || '/' || doc_v2a_insurance::text || '/vehicle-insurance.pdf', '{"mimetype":"application/pdf","size":128}'::jsonb);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
+  insert into public.fleet_compliance_documents (
+    id, fleet_id, entity_type, driver_id, vehicle_id, document_type, title, file_path,
+    original_filename, mime_type, file_size_bytes, issued_at, expires_at,
+    verification_status, verified_at, verified_by, verification_note, uploaded_by
+  ) values
+    (doc_d2a, f2, 'driver', d2a, null, 'driver_license', 'CI verified driver licence', f2::text || '/driver/' || d2a::text || '/' || doc_d2a::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (doc_d2c, f2, 'driver', d2c, null, 'driver_license', 'CI verified driver licence', f2::text || '/driver/' || d2c::text || '/' || doc_d2c::text || '/driver-license.pdf', 'driver-license.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (doc_v2a_test, f2, 'vehicle', null, v2a, 'vehicle_test', 'CI verified vehicle inspection', f2::text || '/vehicle/' || v2a::text || '/' || doc_v2a_test::text || '/vehicle-test.pdf', 'vehicle-test.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2),
+    (doc_v2a_insurance, f2, 'vehicle', null, v2a, 'vehicle_insurance', 'CI verified vehicle insurance', f2::text || '/vehicle/' || v2a::text || '/' || doc_v2a_insurance::text || '/vehicle-insurance.pdf', 'vehicle-insurance.pdf', 'application/pdf', 128, current_date - 365, current_date + 365, 'verified', now(), u2, 'CI synthetic verification', u2);
 
   insert into public.tasks (id, fleet_id, title, assigned_driver_id, assigned_vehicle_id, status, created_by) values
     (t2a, f2, 'CI failed inspection', d2a, v2a, 'assigned', u2),

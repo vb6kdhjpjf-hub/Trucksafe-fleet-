@@ -22,6 +22,8 @@ declare
   driver_id uuid := 'c1000000-0000-4000-8000-000000000001';
   vehicle_id uuid := 'd1000000-0000-4000-8000-000000000001';
   plan_id uuid := 'e1000000-0000-4000-8000-000000000001';
+  v_fixture_fleet_id uuid := 'b1000000-0000-4000-8000-000000000001';
+  v_fixture_driver_id uuid := 'c1000000-0000-4000-8000-000000000001';
   created_plan_id uuid;
   replayed_plan_id uuid;
   distinct_plan_id uuid;
@@ -109,6 +111,56 @@ begin
   -- The database must reject an expired licence even when the UI is bypassed.
   update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
     where public.drivers.id=test_block.driver_id and public.drivers.fleet_id=test_block.fleet_id;
+  if (select d.license_expires_at from public.drivers d where d.id=v_fixture_driver_id and d.fleet_id=v_fixture_fleet_id)
+       >= (now() at time zone 'Asia/Jerusalem')::date then
+    raise exception 'Daily-load fixture did not persist the intentionally expired driver licence';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid=t.tgrelid
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='daily_work_plans'
+      and t.tgname='validate_daily_work_plan_driver_eligibility'
+      and not t.tgisinternal and t.tgenabled <> 'D'
+  ) then
+    raise exception 'Daily-plan driver eligibility trigger was not installed by the included migration';
+  end if;
+  rejected:=false;
+  begin
+    perform private.assert_driver_assignment_eligible(fleet_id,driver_id);
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Driver eligibility helper accepted the intentionally expired licence';
+  end if;
+  if exists (select 1 from public.daily_work_plans p
+      where p.fleet_id=v_fixture_fleet_id and p.work_date=(now() at time zone 'Asia/Jerusalem')::date+1
+        and p.driver_id=v_fixture_driver_id)
+     or exists (select 1 from private.create_request_idempotency i
+      where i.fleet_id=v_fixture_fleet_id and i.operation='create_daily_work_plan'
+        and i.idempotency_key='11000000-0000-4000-8000-000000000012') then
+    raise exception 'Expired-driver fixture unexpectedly has a pre-existing plan or idempotency record';
+  end if;
+  rejected:=false;
+  begin
+    insert into public.daily_work_plans (
+      id,fleet_id,work_date,driver_id,vehicle_id,status,tare_weight_kg,
+      registered_gross_limit_kg,registered_axle_limit_kg,current_gross_weight_kg,
+      current_heaviest_axle_kg,measurement_at,measurement_source,measurement_reference,created_by
+    ) values (
+      'e1000000-0000-4000-8000-000000000099',v_fixture_fleet_id,(now() at time zone 'Asia/Jerusalem')::date+1,
+      v_fixture_driver_id,vehicle_id,'planned',9000,26000,10000,10000,
+      8500,now(),'weighbridge_ticket','expired-driver-direct-trigger-test',owner_id
+    );
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected:=msg ilike '%missing or expired%';
+  end;
+  if not rejected then
+    raise exception 'Daily-plan eligibility trigger did not reject direct insert for expired driver';
+  end if;
   rejected:=false;
   begin
     perform public.create_daily_work_plan(
@@ -119,7 +171,7 @@ begin
     );
   exception when others then
     get stacked diagnostics msg=message_text;
-    rejected:=msg ilike '%missing or expired%';
+    rejected:=msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
   end;
   update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
     where public.drivers.id=test_block.driver_id and public.drivers.fleet_id=test_block.fleet_id;
@@ -383,21 +435,70 @@ begin
   delete from public.tasks t
   where t.fleet_id=test_block.fleet_id and t.title='Cross-workflow task fixture';
 
-  -- A licence may expire after plan creation. Activation must revalidate it.
+  -- A planned assignment prevents ordinary licence expiry. Verify that
+  -- guard first, then simulate a legacy/out-of-band expiry write with triggers
+  -- disabled only for this one rollback-only fixture update; activation must
+  -- independently revalidate and reject the now-expired licence.
+  rejected := false;
+  begin
+    update public.drivers
+       set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
+     where public.drivers.id=test_block.driver_id
+       and public.drivers.fleet_id=test_block.fleet_id;
+  exception when check_violation then
+    get stacked diagnostics msg=message_text;
+    rejected := msg ilike '%cannot be expired or cleared%';
+  end;
+  if not rejected then
+    raise exception 'Driver licence expiry was not blocked while planned work remained';
+  end if;
+  insert into pg_temp.daily_load_test_results
+  values('driver licence cannot expire while planned operational work remains','PASS');
+
+  execute 'ALTER TABLE public.drivers DISABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
   update public.drivers
      set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date-1
    where public.drivers.id=test_block.driver_id
      and public.drivers.fleet_id=test_block.fleet_id;
-  perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
+  execute 'ALTER TABLE public.drivers ENABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
+  if (select d.license_expires_at from public.drivers d
+      where d.id=v_fixture_driver_id and d.fleet_id=v_fixture_fleet_id)
+       >= (now() at time zone 'Asia/Jerusalem')::date then
+    raise exception 'Out-of-band fixture update did not persist the expired licence';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid=t.tgrelid
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='daily_work_plans'
+      and t.tgname='validate_daily_work_plan_activation_driver'
+      and not t.tgisinternal and t.tgenabled in ('O','A')
+  ) then
+    raise exception 'Daily-plan activation licence revalidation trigger is missing or disabled';
+  end if;
   rejected := false;
   begin
-    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+    perform private.assert_driver_assignment_eligible(fleet_id,driver_id);
   exception when others then
     get stacked diagnostics msg=message_text;
     rejected := msg ilike '%missing or expired%';
   end;
   if not rejected then
-    raise exception 'Daily work plan activated after the assigned driver licence expired';
+    raise exception 'Driver eligibility helper did not detect the expired licence after the out-of-band update';
+  end if;
+
+  perform set_config('request.jwt.claim.sub',dispatcher_user_id::text,true);
+  rejected := false;
+  msg := null;
+  begin
+    perform public.activate_daily_work_plan(fleet_id,created_plan_id);
+  exception when others then
+    get stacked diagnostics msg=message_text;
+    rejected := msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
+  end;
+  if not rejected then
+    raise exception 'Daily plan activation did not reject the expired licence; actual error: %',
+      coalesce(msg,'<no error raised>');
   end if;
   insert into pg_temp.daily_load_test_results
   values('daily work plan activation rechecks driver licence expiry at the database boundary','PASS');
@@ -543,6 +644,7 @@ declare
   v_active_plans integer;
   v_affected integer;
   v_stop_id uuid;
+  v_stop_plan_id uuid;
   rejected boolean := false;
 begin
   select fleet_id,driver_id,owner_id,plan_id
@@ -575,15 +677,18 @@ begin
     raise exception 'Driver guard test fixture has no active daily work plan (driver %, fleet %)', v_driver_id, v_fleet_id;
   end if;
 
-  set constraints drivers_active_trip_state_consistency immediate;
   begin
+    set constraints drivers_active_trip_state_consistency immediate;
     update public.drivers d set status='off_duty'
     where d.id=v_driver_id and d.fleet_id=v_fleet_id;
     get diagnostics v_affected = row_count;
     if v_affected <> 1 then
       raise exception 'Driver guard test update affected % rows instead of one', v_affected;
     end if;
-  exception when check_violation then
+  exception when others then
+    if SQLSTATE <> '23514' then
+      raise;
+    end if;
     rejected := true;
   end;
   if not rejected then
@@ -594,19 +699,53 @@ begin
   end if;
   insert into pg_temp.daily_load_test_results values('driver cannot be deactivated while an assigned daily work plan is active','PASS');
 
-  -- Resolve every physical stop in the second fixture plan through the audited RPC
-  -- before completing it; never bypass the pending-stop completion guard.
-  for v_stop_id in
-    select s.id from public.daily_work_stops s
-    where s.fleet_id=v_fleet_id and s.plan_id=v_plan_id and s.status='pending'
-    order by s.sequence_no
+  -- Resolve pending stops for active plans through the audited RPC before
+  -- completing them. Planned-but-never-started plans are cancelled as fixtures.
+  for v_stop_plan_id,v_stop_id in
+    select s.plan_id,s.id
+    from public.daily_work_stops s
+    join public.daily_work_plans p on p.id=s.plan_id and p.fleet_id=s.fleet_id
+    where s.fleet_id=v_fleet_id and p.driver_id=v_driver_id
+      and p.status='active' and s.status in ('pending','in_progress')
+    order by p.work_date,s.sequence_no
   loop
     perform public.skip_daily_work_stop(
-      v_fleet_id,v_plan_id,v_stop_id,
+      v_fleet_id,v_stop_plan_id,v_stop_id,
       'Synthetic test fixture: stop intentionally not executed'
     );
   end loop;
-  update public.daily_work_plans set status='completed' where id=v_plan_id and fleet_id=v_fleet_id;
+  update public.daily_work_plans
+     set status='completed'
+   where fleet_id=v_fleet_id and driver_id=v_driver_id and status='active';
+  update public.daily_work_plans
+     set status='cancelled'
+   where fleet_id=v_fleet_id and driver_id=v_driver_id and status='planned';
+  -- Completing/cancelling plans does not implicitly complete linked dispatch tasks.
+  -- Mark every fixture task attached to this driver's plans completed.
+  update public.tasks t
+     set status='completed',updated_at=now()
+   where t.fleet_id=v_fleet_id
+     and t.id in (
+       select dpt.task_id
+       from public.daily_work_plan_tasks dpt
+       join public.daily_work_plans p on p.id=dpt.plan_id and p.fleet_id=dpt.fleet_id
+       where dpt.fleet_id=v_fleet_id and p.driver_id=v_driver_id
+     )
+     and t.status in ('pending','assigned','in_progress');
+  if exists (
+    select 1 from public.daily_work_plans p
+    where p.fleet_id=v_fleet_id and p.driver_id=v_driver_id
+      and p.status in ('planned','active')
+  ) then
+    raise exception 'Daily-plan fixture still has a planned or active plan after completion/cancellation';
+  end if;
+  if exists (
+    select 1 from public.tasks t
+    where t.fleet_id=v_fleet_id and t.assigned_driver_id=v_driver_id
+      and t.status in ('pending','assigned','in_progress')
+  ) then
+    raise exception 'Daily-plan fixture still has reserved tasks after completion';
+  end if;
   update public.drivers d set status='off_duty' where d.id=v_driver_id and d.fleet_id=v_fleet_id;
   if (select d.status from public.drivers d where d.id=v_driver_id and d.fleet_id=v_fleet_id) <> 'off_duty' then
     raise exception 'Driver could not be deactivated after the assigned daily work plan was completed';

@@ -14,6 +14,7 @@ on:
   pull_request:
     branches:
       - main
+      - release/review-candidate-2026-12
       - feat/ptv-safe-integration-v1
       - test/isolated-e2e-ci
       - fix/physical-clearance-routing-gate
@@ -57,6 +58,11 @@ jobs:
 
 
   local-trip-lifecycle:
+    needs: database-integration
+    concurrency:
+      # This job starts a local Supabase stack with fixed host ports.
+      group: trucksafe-local-supabase-stack
+      cancel-in-progress: false
     # Application E2E runs locally; the only hosted access is a schema-only read from dedicated Test.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -86,10 +92,10 @@ jobs:
           mv supabase/migrations "$backup_dir/migrations"
           mkdir -p supabase/migrations
           trap restore_migrations EXIT
-          npx supabase start
+          npx supabase start -x mailpit
           restore_migrations
           trap - EXIT
-      - name: Restore schema-only snapshot from dedicated Test into local database
+      - name: Export schema-only snapshot from dedicated Test
         shell: bash
         run: |
           set +x
@@ -108,11 +114,14 @@ jobs:
           if "jqebxlhhffwiebijiug" in identity:
               raise SystemExit("Refusing schema export: Production project detected.")
           PY
+          export PGOPTIONS="-c idle_in_transaction_session_timeout=300000"
           npx supabase db dump --remote="$SUPABASE_TEST_DB_URL" --schema=public,private --file=/tmp/trucksafe-test-schema.sql
           python3 - <<'PY'
           import pathlib
           path = pathlib.Path("/tmp/trucksafe-test-schema.sql")
           sql = path.read_text()
+          raw_path = pathlib.Path("/tmp/trucksafe-test-schema-raw.sql")
+          raw_path.write_text(sql)
           if len(sql) < 1000 or "road_restrictions" not in sql:
               raise SystemExit("Schema-only export is incomplete or lacks road_restrictions.")
           lines = sql.splitlines()
@@ -128,6 +137,17 @@ jobs:
           ]
           path.write_text(chr(10).join(lines) + chr(10))
           PY
+      - name: Upload verified Test schema-only snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: trucksafe-test-schema-only
+          path: /tmp/trucksafe-test-schema-raw.sql
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore verified Test schema into disposable local database
+        shell: bash
+        run: |
+          set +x
           db_container="$(docker ps --format '{{.Names}}' | grep -E '^supabase_db_' | head -n 1)"
           test -n "$db_container"
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/trucksafe-test-schema.sql
@@ -145,11 +165,22 @@ jobs:
               bucket_id = 'vehicle-registrations'
               AND array_length(storage.foldername(name), 1) = 2
               AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager'])
+            );
+            CREATE POLICY fleet_compliance_documents_upload
+            ON storage.objects FOR INSERT TO authenticated
+            WITH CHECK (
+              bucket_id = 'fleet-compliance-documents'
+              AND array_length(storage.foldername(name), 1) = 4
+              AND (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              AND (storage.foldername(name))[3] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager','safety_manager'])
             );"
           # Bring the Test schema snapshot forward with the candidate-only guard fix.
           # This runs solely inside the disposable local database, never against Test or Production.
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223170000_fix_driver_vehicle_task_assignment_guard.sql
-          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.road_restrictions') AS road_restrictions, to_regclass('public.fleets') AS fleets, to_regclass('public.fleet_compliance_documents') AS compliance_documents, to_regprocedure('private.has_fleet_role(uuid,text[])') AS fleet_role_helper;"
+          docker exec "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          sleep 2
       - name: Export local-only Supabase connection values
         shell: bash
         run: |
@@ -191,6 +222,9 @@ jobs:
   database-integration:
     if: >-
       (github.event_name == 'push') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.base.ref == 'release/review-candidate-2026-12') ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&
@@ -268,7 +302,7 @@ jobs:
 
 
   auth-integration:
-    needs: database-integration
+    needs: [database-integration, local-trip-lifecycle]
     concurrency:
       group: isolated-supabase-test-project
       cancel-in-progress: false
@@ -280,6 +314,9 @@ jobs:
         github.ref == 'refs/heads/fix/physical-clearance-routing-gate' ||
         github.ref == 'refs/heads/release/review-candidate-2026-12' ||
         github.ref == 'refs/heads/product/profit-os-blueprint-2026-12')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.base.ref == 'release/review-candidate-2026-12') ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'release/review-candidate-2026-12' &&

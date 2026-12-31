@@ -173,6 +173,72 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
   return prepared;
 }
 
+const FIXTURE_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", "utf8");
+
+function extractStorageFixtureRows(sql) {
+  const pattern = /^\s*--\s*@storage-fixture\s+(fleet-compliance-documents|vehicle-registrations)\s+([^\s]+)\s*$/gim;
+  return { pattern, rows: [...sql.matchAll(pattern)].map(match => ({ bucket: match[1], path: match[2] })) };
+}
+
+async function prepareStorageFixtures(sql, admin, createdObjects) {
+  const { rows } = extractStorageFixtureRows(sql);
+  if (!rows.length) return sql;
+  let prepared = sql;
+  const replacements = new Map();
+  const uuidPattern = /^[0-9a-f-]{36}$/i;
+  for (const row of rows) {
+    const parts = row.path.split("/");
+    if (!uuidPattern.test(parts[0])) {
+      throw new Error("Refusing Storage fixture path without a fleet UUID.");
+    }
+    if (row.bucket === "fleet-compliance-documents") {
+      if (parts.length !== 5 || !["driver", "vehicle"].includes(parts[1]) ||
+          !uuidPattern.test(parts[2]) || !uuidPattern.test(parts[3]) ||
+          !/^trucksafe-ci-fixture-[a-z-]+\.pdf$/i.test(parts[4])) {
+        throw new Error("Refusing malformed compliance Storage fixture path.");
+      }
+    } else {
+      const validRegistrationPath = parts.length === 3 &&
+        uuidPattern.test(parts[1]) &&
+        /^trucksafe-ci-fixture-registration-[0-9a-f-]{36}\.pdf$/i.test(parts[2]);
+      if (!validRegistrationPath) {
+        throw new Error("Refusing malformed vehicle registration Storage fixture path.");
+      }
+    }
+    for (const originalId of parts.join("/").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? []) {
+      if (!replacements.has(originalId)) replacements.set(originalId, randomUUID());
+    }
+  }
+  for (const [originalId, replacementId] of replacements) {
+    prepared = prepared.split(originalId).join(replacementId);
+  }
+  const parsed = extractStorageFixtureRows(prepared);
+  for (const row of parsed.rows) {
+    const { error } = await admin.storage.from(row.bucket).upload(
+      row.path,
+      FIXTURE_PDF,
+      { contentType: "application/pdf", upsert: false }
+    );
+    if (error) {
+      throw new Error("Could not upload a real disposable PDF to the dedicated Test Storage bucket.");
+    }
+    createdObjects.push({ bucket: row.bucket, path: row.path });
+  }
+  return prepared.replace(parsed.pattern, "-- Real PDF uploaded through Supabase Storage API by run-sql-tests.mjs.");
+}
+
+async function deleteCreatedFixtureStorageObjects(admin, objects) {
+  const failures = [];
+  for (const item of [...objects].reverse()) {
+    const { error } = await admin.storage.from(item.bucket).remove([item.path]);
+    if (error) failures.push(item.path);
+  }
+  if (failures.length) {
+    throw new Error("Supabase Storage cleanup failed for " + failures.length +
+      " disposable fixture object(s).");
+  }
+}
+
 async function deleteCreatedFixtureUsers(admin, userIds) {
   const failures = [];
   for (const userId of [...userIds].reverse()) {
@@ -301,11 +367,13 @@ try {
 
   for (const file of files) {
     const createdUsers = [];
+    const createdStorageObjects = [];
     let testError;
     try {
       console.log(`Running rollback-only SQL test: ${file}`);
       let sql = await expandIncludes(file);
       sql = await prepareSqlFixtures(sql, file, admin, createdUsers);
+      sql = await prepareStorageFixtures(sql, admin, createdStorageObjects);
       if (createdUsers.length) {
         console.log(`Created ${createdUsers.length} disposable Auth fixture user(s) through Auth Admin API for ${file}.`);
       }
@@ -386,6 +454,12 @@ try {
     } finally {
       // Ensure an interrupted multi-statement test cannot leave the connection in an open transaction.
       await client.query("ROLLBACK").catch(() => {});
+      try {
+        await deleteCreatedFixtureStorageObjects(admin, createdStorageObjects);
+      } catch (cleanupError) {
+        if (!testError) testError = cleanupError;
+        else console.error("Storage fixture cleanup also failed:", cleanupError.message);
+      }
       try {
         await deleteCreatedFixtureUsers(admin, createdUsers);
       } catch (cleanupError) {

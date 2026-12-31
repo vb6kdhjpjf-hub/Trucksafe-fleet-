@@ -1,5 +1,9 @@
 -- @auth-fixture owner_id multi-run-owner@example.invalid
 -- @auth-fixture driver_user_id multi-run-driver@example.invalid
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/driver/c1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000001/trucksafe-ci-fixture-driver-license.pdf
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/vehicle/d1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000002/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/vehicle/d1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000003/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations b1700000-0000-4000-8000-000000000001/d1700000-0000-4000-8000-000000000001/trucksafe-ci-fixture-registration-f1700000-0000-4000-8000-000000000004.pdf
 -- Rollback-only multi-customer distribution run, authorization and delivery progression test.
 begin;
 -- The dedicated Test project already has the customer/distribution migrations applied.
@@ -9,7 +13,7 @@ create temporary table multi_customer_run_fixture(
   customer_1 uuid,customer_2 uuid,customer_3 uuid,customer_4 uuid,customer_5 uuid,
   shipment_1 uuid,shipment_2 uuid,shipment_3 uuid,shipment_4 uuid,shipment_5 uuid,
   shipment_stop_1 uuid,shipment_stop_2 uuid,shipment_stop_3 uuid,shipment_stop_4 uuid,shipment_stop_5 uuid,
-  daily_stop_1 uuid,daily_stop_2 uuid
+  daily_stop_1 uuid,daily_stop_2 uuid,daily_stop_3 uuid
 ) on commit drop;
 grant select on multi_customer_run_fixture to authenticated;
 
@@ -18,12 +22,17 @@ do $test$
 declare
   owner_id uuid := 'aa720000-0000-4000-8000-000000000001';
   driver_user_id uuid := 'aa720000-0000-4000-8000-000000000002';
-  fleet_id uuid := gen_random_uuid();
-  driver_id uuid := gen_random_uuid();
-  vehicle_id uuid := gen_random_uuid();
+  fleet_id uuid := 'b1700000-0000-4000-8000-000000000001';
+  driver_id uuid := 'c1700000-0000-4000-8000-000000000001';
+  vehicle_id uuid := 'd1700000-0000-4000-8000-000000000001';
+  driver_license_doc_id uuid := 'f1700000-0000-4000-8000-000000000001';
+  vehicle_test_doc_id uuid := 'f1700000-0000-4000-8000-000000000002';
+  vehicle_insurance_doc_id uuid := 'f1700000-0000-4000-8000-000000000003';
+  registration_fixture_id uuid := 'f1700000-0000-4000-8000-000000000004';
   plan_id uuid := gen_random_uuid();
   daily_stop_1 uuid := gen_random_uuid();
   daily_stop_2 uuid := gen_random_uuid();
+  daily_stop_3 uuid := gen_random_uuid();
   customer_ids uuid[] := array[]::uuid[];
   shipment_ids uuid[] := array[]::uuid[];
   shipment_stop_ids uuid[] := array[]::uuid[];
@@ -47,16 +56,16 @@ begin
   insert into public.fleet_members(fleet_id,user_id,role)
   values(fleet_id,driver_user_id,'driver');
 
-  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
-  values(driver_id,fleet_id,driver_user_id,'Multi Run Test Driver',
+  insert into public.drivers(id,fleet_id,user_id,full_name,license_class,license_expires_at,status)
+  values(driver_id,fleet_id,driver_user_id,'Multi Run Test Driver','C',
     (now() at time zone 'Asia/Jerusalem')::date+365,'active');
 
   insert into public.vehicles(
     id,fleet_id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg
   ) values(vehicle_id,fleet_id,'MULTI-RUN-001','truck','available',9000,26000,10000);
 
-  perform set_config('request.jwt.claim.role','service_role',true);
-  registration_path:=fleet_id::text||'/'||vehicle_id::text||'/registration.pdf';
+  registration_path:=fleet_id::text||'/'||vehicle_id::text||
+    '/trucksafe-ci-fixture-registration-'||registration_fixture_id::text||'.pdf';
   update public.vehicles set
     registration_document_path=registration_path,
     registration_document_uploaded_at=now(),
@@ -64,15 +73,35 @@ begin
     insurance_due_at=current_date+365,
     registration_due_at=current_date+365
   where public.vehicles.id=test_block.vehicle_id;
-  update public.vehicles set
-    registration_verification_status='verified',
-    registration_verified_at=now(),
-    registration_verified_by=test_block.owner_id,
-    registration_verification_note='Synthetic rollback-only approval'
-  where public.vehicles.id=test_block.vehicle_id;
-  insert into storage.objects(bucket_id,name,owner,owner_id,metadata)
-  values('vehicle-registrations',registration_path,test_block.owner_id,test_block.owner_id::text,'{}'::jsonb);
-  perform set_config('request.jwt.claim.role','authenticated',true);
+  perform public.review_vehicle_registration(
+    vehicle_id,'verified','CI fixture registration reviewed by fleet owner'
+  );
+
+  insert into public.fleet_compliance_documents(
+    id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
+    original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+  ) values (
+    driver_license_doc_id,fleet_id,'driver',null,driver_id,'driver_license','CI driver licence',
+    fleet_id::text||'/driver/'||driver_id::text||'/'||driver_license_doc_id::text||'/trucksafe-ci-fixture-driver-license.pdf',
+    'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_test','CI vehicle inspection',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_test_doc_id::text||'/trucksafe-ci-fixture-vehicle-test.pdf',
+    'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_insurance','CI vehicle insurance',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_insurance_doc_id::text||'/trucksafe-ci-fixture-vehicle-insurance.pdf',
+    'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  );
+
+  update public.fleet_compliance_documents
+  set verification_status='verified',verified_at=now(),verified_by=owner_id,
+      verification_note='CI compliance document reviewed by fleet owner'
+  where fleet_compliance_documents.fleet_id=test_block.fleet_id
+    and id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id);
 
   for i in 1..5 loop
     customer_ids := array_append(customer_ids,public.create_customer(
@@ -85,7 +114,8 @@ begin
     'weighbridge_ticket','WB-MULTI-RUN',
     jsonb_build_array(
       jsonb_build_object('operation_kind','unload','address','מרכז הפצה צפון, ישראל','planned_quantity_kg',3000),
-      jsonb_build_object('operation_kind','unload','address','מחסן דרום, ישראל','planned_quantity_kg',2000)
+      jsonb_build_object('operation_kind','unload','address','מחסן דרום, ישראל','planned_quantity_kg',2000),
+      jsonb_build_object('operation_kind','unload','address','מרכז חלוקה מזרח, ישראל','planned_quantity_kg',1000)
     ),
     gen_random_uuid()
   );
@@ -93,6 +123,8 @@ begin
     where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=1;
   select dws.id into daily_stop_2 from public.daily_work_stops dws
     where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=2;
+  select dws.id into daily_stop_3 from public.daily_work_stops dws
+    where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=3;
 
   for i in 1..5 loop
     customer_id := customer_ids[i];
@@ -211,13 +243,13 @@ begin
     customer_1,customer_2,customer_3,customer_4,customer_5,
     shipment_1,shipment_2,shipment_3,shipment_4,shipment_5,
     shipment_stop_1,shipment_stop_2,shipment_stop_3,shipment_stop_4,shipment_stop_5,
-    daily_stop_1,daily_stop_2
+    daily_stop_1,daily_stop_2,daily_stop_3
   ) values (
     owner_id,driver_user_id,fleet_id,driver_id,vehicle_id,plan_id,
     customer_ids[1],customer_ids[2],customer_ids[3],customer_ids[4],customer_ids[5],
     shipment_ids[1],shipment_ids[2],shipment_ids[3],shipment_ids[4],shipment_ids[5],
     shipment_stop_ids[1],shipment_stop_ids[2],shipment_stop_ids[3],shipment_stop_ids[4],shipment_stop_ids[5],
-    daily_stop_1,daily_stop_2
+    daily_stop_1,daily_stop_2,daily_stop_3
   );
 end
 $test$;
@@ -232,6 +264,9 @@ declare
   visible_links integer;
   visible_customers integer;
   line_id uuid;
+  v_shipment_id uuid;
+  v_stop_id uuid;
+  i integer;
   result jsonb;
   new_trip_id uuid;
   rejected boolean := false;
@@ -266,31 +301,63 @@ begin
   select count(*) into visible_customers from public.customers where fleet_id=f.fleet_id;
   if visible_customers<>0 then raise exception 'Assigned driver can read the commercial customer master'; end if;
 
-  select id into line_id from public.shipment_stop_lines
-  where fleet_id=f.fleet_id and shipment_id=f.shipment_1 limit 1;
-  result := public.record_shipment_stop_result(
-    f.fleet_id,f.shipment_1,f.shipment_stop_1,gen_random_uuid(),
-    jsonb_build_array(jsonb_build_object(
-      'stop_line_id',line_id,'delivered_quantity',1,
-      'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0
-    )),null
-  );
-  if result->>'stop_status'<>'completed' then
-    raise exception 'Assigned driver could not complete one customer shipment stop during the active multi-customer run';
-  end if;
+  -- Record a completed result for every customer shipment attached to the
+  -- two physical stops, then issue a manager-documented exception note for
+  -- each missing recipient signature through the real delivery-document RPC.
+  for i in 1..5 loop
+    case i
+      when 1 then v_shipment_id:=f.shipment_1; v_stop_id:=f.shipment_stop_1;
+      when 2 then v_shipment_id:=f.shipment_2; v_stop_id:=f.shipment_stop_2;
+      when 3 then v_shipment_id:=f.shipment_3; v_stop_id:=f.shipment_stop_3;
+      when 4 then v_shipment_id:=f.shipment_4; v_stop_id:=f.shipment_stop_4;
+      else v_shipment_id:=f.shipment_5; v_stop_id:=f.shipment_stop_5;
+    end case;
+    select sl.id into line_id from public.shipment_stop_lines sl
+    where sl.fleet_id=f.fleet_id and sl.shipment_id=v_shipment_id and sl.stop_id=v_stop_id
+    limit 1;
+    result := public.record_shipment_stop_result(
+      f.fleet_id,v_shipment_id,v_stop_id,gen_random_uuid(),
+      jsonb_build_array(jsonb_build_object(
+        'stop_line_id',line_id,'delivered_quantity',1,
+        'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0
+      )),null
+    );
+    if result->>'stop_status'<>'completed' then
+      raise exception 'Assigned driver could not complete customer shipment stop % during the active multi-customer run',i;
+    end if;
+  end loop;
+
+  perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
+  for i in 1..5 loop
+    case i
+      when 1 then v_shipment_id:=f.shipment_1; v_stop_id:=f.shipment_stop_1;
+      when 2 then v_shipment_id:=f.shipment_2; v_stop_id:=f.shipment_stop_2;
+      when 3 then v_shipment_id:=f.shipment_3; v_stop_id:=f.shipment_stop_3;
+      when 4 then v_shipment_id:=f.shipment_4; v_stop_id:=f.shipment_stop_4;
+      else v_shipment_id:=f.shipment_5; v_stop_id:=f.shipment_stop_5;
+    end case;
+    perform public.complete_delivery_document(
+      f.fleet_id,v_shipment_id,v_stop_id,gen_random_uuid(),
+      null,null,'{}'::text[],null,null,null,
+      'Recipient signature unavailable; manager-approved exception',
+      0,0,0,null,null
+    );
+  end loop;
+  perform set_config('request.jwt.claim.sub',f.driver_user_id::text,true);
 
   rejected:=false;
   begin
     perform public.finish_trip(f.fleet_id,new_trip_id);
   exception when others then
     get stacked diagnostics message=message_text;
-    rejected:=message ilike '%every physical run stop%';
+    rejected:=message ilike '%every physical run stop%'
+      or message ilike '%נותרו תחנות קו ללא שקילה והשלמה%';
   end;
   if not rejected then raise exception 'GPS trip closed while a physical stop was still pending'; end if;
 
   rejected:=false;
   begin
-    perform public.skip_daily_work_stop(f.fleet_id,f.plan_id,f.daily_stop_2,'short');
+    perform public.skip_daily_work_stop(f.fleet_id,f.plan_id,f.daily_stop_3,'short');
   exception when others then
     get stacked diagnostics message=message_text;
     rejected:=message ilike '%between 8 and 500 characters%';
@@ -301,8 +368,12 @@ begin
     f.fleet_id,f.plan_id,f.daily_stop_1,gen_random_uuid(),'unload',
     3000,18000,8000,now(),'weighbridge_ticket','WB-MULTI-STOP-1',0
   );
+  perform public.record_daily_load_operation(
+    f.fleet_id,f.plan_id,f.daily_stop_2,gen_random_uuid(),'unload',
+    2000,16000,7000,now(),'weighbridge_ticket','WB-MULTI-STOP-2',1
+  );
   perform public.skip_daily_work_stop(
-    f.fleet_id,f.plan_id,f.daily_stop_2,'הלקוח לא היה זמין והמסירה תתואם מחדש'
+    f.fleet_id,f.plan_id,f.daily_stop_3,'התחנה הפיזית לא נדרשה לאחר שינוי מסלול'
   );
   if (select count(*) from public.daily_work_stop_status_events e where e.fleet_id=f.fleet_id and e.plan_id=f.plan_id)<>1 then
     raise exception 'Skipped physical stop did not create an immutable audit event';
@@ -331,10 +402,32 @@ declare
   rejected boolean := false;
   message text;
   assignment_id uuid;
+  reschedule_shipment_id uuid;
+  reschedule_stop_id uuid;
 begin
   select * into f from pg_temp.multi_customer_run_fixture;
+  -- Create a new, still-pending shipment after the main run has completed.
+  -- Seed its assignment to the completed run so the release RPC can prove that
+  -- undelivered work may be detached for rescheduling without rewriting history.
+  reschedule_shipment_id:=public.create_shipment_for_customer(
+    f.fleet_id,f.customer_5,'PO-RESCHEDULE','DEL-RESCHEDULE',
+    ((current_date+2)::timestamp at time zone 'Asia/Jerusalem'),
+    f.driver_id,f.vehicle_id,'',
+    '[{"description":"ארגזי מזון","unit":"carton","planned_quantity":1}]'::jsonb,
+    jsonb_build_array(jsonb_build_object('address','מחסן דרום, ישראל','items',jsonb_build_array(
+      jsonb_build_object('line_index',0,'planned_quantity',1)
+    ))),
+    gen_random_uuid()
+  );
+  select st.id into reschedule_stop_id
+  from public.shipment_stops st
+  where st.fleet_id=f.fleet_id and st.shipment_id=reschedule_shipment_id
+  limit 1;
+  insert into public.daily_work_stop_shipment_stops(
+    fleet_id,daily_work_stop_id,shipment_id,shipment_stop_id,created_by
+  ) values(f.fleet_id,f.daily_stop_2,reschedule_shipment_id,reschedule_stop_id,f.owner_id);
   select a.id into assignment_id from public.daily_work_stop_shipment_stops a
-  where a.fleet_id=f.fleet_id and a.shipment_stop_id=f.shipment_stop_5;
+  where a.fleet_id=f.fleet_id and a.shipment_stop_id=reschedule_stop_id;
   perform public.detach_daily_work_stop_shipment_stop(
     f.fleet_id,f.plan_id,assignment_id,'Reschedule undelivered delivery'
   );

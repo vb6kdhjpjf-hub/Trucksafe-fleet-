@@ -14,22 +14,29 @@ BEGIN;
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000002' task-guard-other-owner@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000003' task-guard-assigned-driver@example.invalid
 -- @auth-fixture 'ba000000-0000-4000-8000-000000000004' task-guard-other-driver@example.invalid
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/driver/bc000000-0000-4000-8000-000000000001/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf61/trucksafe-ci-fixture-driver-license.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf62/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf63/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000005/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf64.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000006/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf67.pdf
 
 INSERT INTO public.fleets (id, name, owner_user_id)
 VALUES
  ('bb000000-0000-4000-8000-000000000001', 'Task Guard Test Fleet', 'ba000000-0000-4000-8000-000000000001'),
  ('bb000000-0000-4000-8000-000000000002', 'Task Guard Other Fleet', 'ba000000-0000-4000-8000-000000000002');
 
-INSERT INTO public.drivers (id, fleet_id, full_name, status, license_expires_at)
+INSERT INTO public.drivers (id, fleet_id, full_name, license_class, status, license_expires_at)
 VALUES
- ('bc000000-0000-4000-8000-000000000001','bb000000-0000-4000-8000-000000000001','Valid driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','Inactive driver','off_duty',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver','active',(now() at time zone 'Asia/Jerusalem')::date - 1),
- ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver','active',NULL),
- ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
- ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000007','bb000000-0000-4000-8000-000000000001','Different fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
+ ('bc000000-0000-4000-8000-000000000001','bb000000-0000-4000-8000-000000000001','Valid driver','C','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','Inactive driver',NULL,'off_duty',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date - 1),
+ ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver',NULL,'active',NULL),
+ ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date),
+ ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000007','bb000000-0000-4000-8000-000000000001','Different fleet driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30);
 
 UPDATE public.drivers SET user_id = 'ba000000-0000-4000-8000-000000000003'
 WHERE id = 'bc000000-0000-4000-8000-000000000001'
@@ -43,15 +50,97 @@ VALUES
  ('bb000000-0000-4000-8000-000000000001','ba000000-0000-4000-8000-000000000004','driver')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO public.vehicles (id, fleet_id, registration_number, status, is_demo)
+INSERT INTO public.vehicles (
+  id, fleet_id, registration_number, status, is_demo,
+  test_due_at, insurance_due_at, registration_due_at
+)
 VALUES
- ('bd000000-0000-4000-8000-000000000001','bb000000-0000-4000-8000-000000000001','TASK-GUARD-AVAILABLE','available',false),
- ('bd000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','TASK-GUARD-MAINT','maintenance',false),
- ('bd000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DEMO','available',true),
- ('bd000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','TASK-GUARD-TRIP','on_trip',false),
- ('bd000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','TASK-GUARD-ACTIVATION','available',false),
- ('bd000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DRIVER-STATUS','available',false),
- ('bd000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','TASK-GUARD-OTHER','available',false);
+ ('bd000000-0000-4000-8000-000000000001','bb000000-0000-4000-8000-000000000001','TASK-GUARD-AVAILABLE','available',false,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','TASK-GUARD-MAINT','maintenance',false,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DEMO','available',true,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','TASK-GUARD-TRIP','on_trip',false,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','TASK-GUARD-ACTIVATION','available',false,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','TASK-GUARD-DRIVER-STATUS','available',false,current_date+365,current_date+365,current_date+365),
+ ('bd000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','TASK-GUARD-OTHER','available',false,current_date+365,current_date+365,current_date+365);
+
+SELECT set_config('request.jwt.claim.sub','ba000000-0000-4000-8000-000000000001',true);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+
+INSERT INTO public.fleet_compliance_documents(
+  id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
+  original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+) VALUES
+(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf61','bb000000-0000-4000-8000-000000000001',
+  'driver',NULL,'bc000000-0000-4000-8000-000000000001','driver_license','CI driver licence',
+  'bb000000-0000-4000-8000-000000000001/driver/bc000000-0000-4000-8000-000000000001/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf61/trucksafe-ci-fixture-driver-license.pdf',
+  'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+30,'ba000000-0000-4000-8000-000000000001'
+),(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf62','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000005',NULL,'vehicle_test','CI vehicle inspection',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf62/trucksafe-ci-fixture-vehicle-test.pdf',
+  'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+),(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf63','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000005',NULL,'vehicle_insurance','CI vehicle insurance',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf63/trucksafe-ci-fixture-vehicle-insurance.pdf',
+  'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+);
+
+UPDATE public.fleet_compliance_documents
+SET verification_status='verified',verified_at=now(),verified_by='ba000000-0000-4000-8000-000000000001',
+    verification_note='CI compliance document reviewed by fleet owner'
+WHERE fleet_id='bb000000-0000-4000-8000-000000000001'
+  AND id IN (
+    'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf61',
+    'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf62',
+    'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf63'
+  );
+
+UPDATE public.vehicles
+SET registration_document_path='bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000005/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf64.pdf',
+    registration_document_uploaded_at=now()
+WHERE id='bd000000-0000-4000-8000-000000000005';
+SELECT public.review_vehicle_registration(
+  'bd000000-0000-4000-8000-000000000005','verified','CI fixture registration reviewed by fleet owner'
+);
+
+INSERT INTO public.fleet_compliance_documents(
+  id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
+  original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+) VALUES
+(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000006',NULL,'vehicle_test','CI second vehicle inspection',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65/trucksafe-ci-fixture-vehicle-test.pdf',
+  'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+),(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000006',NULL,'vehicle_insurance','CI second vehicle insurance',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66/trucksafe-ci-fixture-vehicle-insurance.pdf',
+  'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+);
+
+UPDATE public.fleet_compliance_documents
+SET verification_status='verified',verified_at=now(),verified_by='ba000000-0000-4000-8000-000000000001',
+    verification_note='CI compliance document reviewed by fleet owner'
+WHERE id IN (
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65',
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66'
+);
+
+UPDATE public.vehicles
+SET registration_document_path='bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000006/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf67.pdf',
+    registration_document_uploaded_at=now()
+WHERE id='bd000000-0000-4000-8000-000000000006';
+SELECT public.review_vehicle_registration(
+  'bd000000-0000-4000-8000-000000000006','verified','CI second vehicle registration reviewed by fleet owner'
+);
 
 CREATE FUNCTION pg_temp.assert_assignment_rejected(statement text, scenario text)
 RETURNS void LANGUAGE plpgsql AS $assignment_guard$
@@ -100,10 +189,25 @@ BEGIN
     'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','pending')
   RETURNING id INTO activation_task;
 
+  -- A normal licence-expiry write must be blocked while assigned or pending
+  -- work still reserves the driver. Simulate a legacy/out-of-band expiry only
+  -- after proving that guard, so activation's independent revalidation is tested.
+  PERFORM pg_temp.assert_assignment_rejected(
+    format(
+      'UPDATE public.drivers SET license_expires_at = %L WHERE id = %L AND fleet_id = %L',
+      (now() at time zone 'Asia/Jerusalem')::date - 1,
+      'bc000000-0000-4000-8000-000000000001',
+      'bb000000-0000-4000-8000-000000000001'
+    ),
+    'driver licence cannot expire while assigned or pending work remains'
+  );
+
+  EXECUTE 'ALTER TABLE public.drivers DISABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
   UPDATE public.drivers
      SET license_expires_at=(now() at time zone 'Asia/Jerusalem')::date - 1
    WHERE id='bc000000-0000-4000-8000-000000000001'
      AND fleet_id='bb000000-0000-4000-8000-000000000001';
+  EXECUTE 'ALTER TABLE public.drivers ENABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
 
   PERFORM pg_temp.assert_assignment_rejected(
     format('UPDATE public.tasks SET status = %L WHERE id = %L','assigned',activation_task),

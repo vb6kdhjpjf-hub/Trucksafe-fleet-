@@ -73,7 +73,7 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%missing or expired%';
+  rejected:=msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
  end;
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
@@ -85,7 +85,7 @@ begin
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
  begin
-  perform public.create_shipment(
+  shipment_id:=public.create_shipment(
    fleet_id,'לקוח לדוגמה','PO-EXPIRY-TODAY','DEL-EXPIRY-TODAY',shipment_scheduled_at,driver_id,vehicle_id,'',
    shipment_lines,shipment_stops,'12000000-0000-4000-8000-000000000013'::uuid
   );
@@ -99,10 +99,39 @@ begin
  -- Remove the isolated licence-date fixture so it does not reserve the vehicle
  -- needed by the independent reassignment scenario below.
  delete from public.shipments s
- where s.fleet_id=shipment_test_block.fleet_id
-   and s.customer_reference='PO-EXPIRY-TODAY';
+ where s.fleet_id=shipment_test_block.fleet_id and s.id=shipment_id;
+ get diagnostics affected_rows = row_count;
+ if affected_rows <> 1 then
+  raise exception 'Could not remove the temporary expiry-today shipment fixture before missing-expiry validation';
+ end if;
+ shipment_id:=null;
 
- -- A missing expiry is unknown, not an unlimited licence.
+ -- A missing expiry is unknown, not an unlimited licence. The prior
+ -- expiry-today shipment must be fully removed and no other reserved work
+ -- may remain before the fixture clears the licence date.
+ if exists (
+   select 1 from public.shipments s
+   where s.fleet_id=shipment_test_block.fleet_id
+     and s.assigned_driver_id=shipment_test_block.driver_id
+     and s.status in ('planned','assigned','in_transit','partially_delivered','delivery_exception')
+ ) or exists (
+   select 1 from public.tasks t
+   where t.fleet_id=shipment_test_block.fleet_id
+     and t.assigned_driver_id=shipment_test_block.driver_id
+     and t.status in ('pending','assigned','in_progress')
+ ) or exists (
+   select 1 from public.trips tr
+   where tr.fleet_id=shipment_test_block.fleet_id
+     and tr.driver_id=shipment_test_block.driver_id
+     and tr.status in ('planned','active')
+ ) or exists (
+   select 1 from public.daily_work_plans p
+   where p.fleet_id=shipment_test_block.fleet_id
+     and p.driver_id=shipment_test_block.driver_id
+     and p.status in ('planned','active')
+ ) then
+   raise exception 'Missing-expiry fixture still has reserved operational work after shipment cleanup';
+ end if;
  update public.drivers set license_expires_at=NULL
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
  rejected:=false;
@@ -113,7 +142,7 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%missing or expired%';
+  rejected:=msg ilike '%missing or expired%' or msg ilike '%expired or missing%';
  end;
  update public.drivers set license_expires_at=(now() at time zone 'Asia/Jerusalem')::date+365
   where public.drivers.id=shipment_test_block.driver_id and public.drivers.fleet_id=shipment_test_block.fleet_id;
@@ -232,9 +261,19 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%Demo vehicles cannot be assigned%';
+  -- The RPC's current fail-closed eligibility guard returns a generic
+  -- unavailable-in-this-fleet error for demo vehicles. The table trigger may
+  -- return its more specific demo-vehicle error. Both are valid rejections.
+  rejected:=msg ilike '%Demo vehicles cannot be assigned%'
+    or msg ilike '%Assigned vehicle is not available in this fleet%';
  end;
- if not rejected then raise exception 'Shipment creation accepted a demo vehicle'; end if;
+ if not rejected then
+  raise exception 'Shipment creation did not reject the demo vehicle; actual error: %',coalesce(msg,'<no error raised>');
+ end if;
+ if exists(select 1 from public.shipments s
+   where s.fleet_id=shipment_test_block.fleet_id and s.customer_reference='PO-DEMO-VEHICLE') then
+  raise exception 'Rejected demo-vehicle shipment left a persisted shipment row';
+ end if;
  insert into pg_temp.shipment_test_results values('shipment creation rejects demo vehicles at the database boundary','PASS');
 
  rejected:=false;
@@ -483,19 +522,26 @@ begin
  exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%quantities are invalid%'; end;
  if not rejected then raise exception 'Over-delivery was not rejected'; end if;
  insert into pg_temp.shipment_test_results values('over-delivery beyond the stop allocation is rejected','PASS');
-  -- Change driver state as the fleet owner, then test the driver's authenticated RPC context.
+  -- An assigned driver cannot be suspended while an open shipment remains.
+  -- This lifecycle guard is stronger than allowing suspension and then testing
+  -- the RPC; verify the database blocks the state change without weakening it.
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
-  update public.drivers as d set status='suspended'
-  where d.id=shipment_test_block.driver_id and d.fleet_id=shipment_test_block.fleet_id;
-  perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
   rejected:=false;
   begin
-   perform public.record_shipment_stop_result(fleet_id,shipment_id,stop_id,'12000000-0000-4000-8000-000000000003'::uuid,'[]'::jsonb,null);
-  exception when others then get stacked diagnostics msg=message_text; rejected:=msg ilike '%active assigned fleet driver%'; end;
-  if not rejected then raise exception 'A suspended assigned driver retained shipment write access'; end if;
-  perform set_config('request.jwt.claim.sub',owner_id::text,true);
-  update public.drivers as d set status='active'
-  where d.id=shipment_test_block.driver_id and d.fleet_id=shipment_test_block.fleet_id;
+   update public.drivers as d set status='suspended'
+   where d.id=shipment_test_block.driver_id and d.fleet_id=shipment_test_block.fleet_id;
+  exception when check_violation then
+   get stacked diagnostics msg=message_text;
+   rejected:=msg ilike '%cannot be set off duty%' or msg ilike '%operational work remains%';
+  end;
+  if not rejected then
+   raise exception 'Driver suspension was not blocked while an open shipment remained; actual error: %',coalesce(msg,'<no error raised>');
+  end if;
+  if (select d.status from public.drivers d where d.id=shipment_test_block.driver_id and d.fleet_id=shipment_test_block.fleet_id) <> 'active' then
+   raise exception 'Rejected driver suspension changed the assigned driver status';
+  end if;
+  insert into pg_temp.shipment_test_results
+  values('assigned driver cannot be suspended while an open shipment remains','PASS');
   delete from public.fleet_members fm where fm.fleet_id=shipment_test_block.fleet_id and fm.user_id=shipment_test_block.driver_user_id;
   perform set_config('request.jwt.claim.sub',driver_user_id::text,true);
   rejected:=false;
