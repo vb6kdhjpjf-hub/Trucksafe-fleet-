@@ -401,52 +401,72 @@ BEGIN
     RAISE EXCEPTION 'Driver RLS failure: driver can see Fleet B inspection';
   END IF;
 
-  UPDATE public.vehicles
-  SET registration_number = 'FKTEST-DRIVER-UNAUTHORIZED'
-  WHERE id = 'dd000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver updated a vehicle';
-  END IF;
+  -- A denied write may be enforced by RLS (zero affected rows) or by a
+  -- stronger table privilege boundary (insufficient_privilege). Both are safe.
+  BEGIN
+    UPDATE public.vehicles
+    SET registration_number = 'FKTEST-DRIVER-UNAUTHORIZED'
+    WHERE id = 'dd000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver updated a vehicle';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-  UPDATE public.tasks
-  SET title = title || ' unauthorized'
-  WHERE id = 'ee000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver updated a task';
-  END IF;
+  BEGIN
+    UPDATE public.tasks
+    SET title = title || ' unauthorized'
+    WHERE id = 'ee000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver updated a task';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-  UPDATE public.trips
-  SET status = status
-  WHERE id = 'ff000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver updated a trip';
-  END IF;
+  BEGIN
+    UPDATE public.trips
+    SET status = status
+    WHERE id = 'ff000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver updated a trip';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-  UPDATE public.inspections
-  SET passed = passed
-  WHERE id = '22000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver updated an inspection';
-  END IF;
+  BEGIN
+    UPDATE public.inspections
+    SET passed = passed
+    WHERE id = '22000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver updated an inspection';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-  UPDATE public.incidents
-  SET description = description || ' unauthorized'
-  WHERE id = '11000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver updated an incident';
-  END IF;
+  BEGIN
+    UPDATE public.incidents
+    SET description = description || ' unauthorized'
+    WHERE id = '11000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver updated an incident';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-  DELETE FROM public.vehicles
-  WHERE id = 'dd000000-0000-4000-8000-000000000001';
-  GET DIAGNOSTICS changed_rows = ROW_COUNT;
-  IF changed_rows <> 0 THEN
-    RAISE EXCEPTION 'Driver RLS failure: driver deleted a vehicle';
-  END IF;
+  BEGIN
+    DELETE FROM public.vehicles
+    WHERE id = 'dd000000-0000-4000-8000-000000000001';
+    GET DIAGNOSTICS changed_rows = ROW_COUNT;
+    IF changed_rows <> 0 THEN
+      RAISE EXCEPTION 'Driver RLS failure: driver deleted a vehicle';
+    END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END
 $driver_rls$;
 
