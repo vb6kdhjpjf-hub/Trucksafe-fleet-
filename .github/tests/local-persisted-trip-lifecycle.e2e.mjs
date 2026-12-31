@@ -126,13 +126,6 @@ async function main() {
   if (bucket.error && !/already exists/i.test(bucket.error.message || "")) {
     fail("Create local vehicle registration bucket", bucket.error);
   }
-  const complianceBucket = await admin.storage.createBucket("fleet-compliance-documents", {
-    public: false, fileSizeLimit: 10 * 1024 * 1024, allowedMimeTypes: ["application/pdf"]
-  });
-  if (complianceBucket.error && !/already exists/i.test(complianceBucket.error.message || "")) {
-    fail("Create local fleet compliance document bucket", complianceBucket.error);
-  }
-
   const ownerClient = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
@@ -159,59 +152,6 @@ async function main() {
   });
   fail("Verify local synthetic vehicle registration", review.error);
   assert.equal(review.data?.status, "verified", "Registration review RPC must approve the local synthetic fixture.");
-
-  async function createVerifiedComplianceDocument({ entityType, entityId, documentType, title, fileName }) {
-    const documentId = randomUUID();
-    const filePath = fleetId + "/" + entityType + "/" + entityId + "/" + documentId + "/" + fileName;
-    const content = Buffer.from(["%PDF-1.4", "% Synthetic local-only compliance fixture", ""].join("\n"));
-    // Provision private Storage evidence as a disposable test fixture with the
-    // local service-role client. This E2E validates trip start/finish, not the
-    // compliance upload policy; using the owner JWT here would make fixture
-    // setup depend on a separate Storage RLS contract and mask the lifecycle
-    // result. The application-facing upload policy is audited independently.
-    const stored = await admin.storage.from("fleet-compliance-documents").upload(
-      filePath, content, { contentType: "application/pdf", upsert: false }
-    );
-    fail("Provision local synthetic " + documentType + " evidence", stored.error);
-    const inserted = await ownerSession.from("fleet_compliance_documents").insert({
-      id: documentId,
-      fleet_id: fleetId,
-      entity_type: entityType,
-      driver_id: entityType === "driver" ? entityId : null,
-      vehicle_id: entityType === "vehicle" ? entityId : null,
-      document_type: documentType,
-      title,
-      file_path: filePath,
-      original_filename: fileName,
-      mime_type: "application/pdf",
-      file_size_bytes: content.length,
-      issued_at: "2026-01-01",
-      expires_at: "2099-12-31",
-      verification_status: "pending",
-      uploaded_by: userId
-    });
-    fail("Create local synthetic " + documentType + " record", inserted.error);
-    const verified = await ownerSession.from("fleet_compliance_documents").update({
-      verification_status: "verified",
-      verified_at: new Date().toISOString(),
-      verified_by: userId,
-      verification_note: "Synthetic local-only E2E fixture; not real vehicle evidence"
-    }).eq("fleet_id", fleetId).eq("id", documentId);
-    fail("Verify local synthetic " + documentType + " record", verified.error);
-  }
-
-  await createVerifiedComplianceDocument({
-    entityType: "driver", entityId: driverId, documentType: "driver_license",
-    title: "Local E2E driver licence", fileName: "driver-license.pdf"
-  });
-  await createVerifiedComplianceDocument({
-    entityType: "vehicle", entityId: vehicleId, documentType: "vehicle_test",
-    title: "Local E2E vehicle inspection", fileName: "vehicle-test.pdf"
-  });
-  await createVerifiedComplianceDocument({
-    entityType: "vehicle", entityId: vehicleId, documentType: "vehicle_insurance",
-    title: "Local E2E vehicle insurance", fileName: "vehicle-insurance.pdf"
-  });
 
   const taskTitle = "TruckSafe Local Trip E2E " + runId.slice(0, 8);
   const task = await admin.from("tasks").insert({
