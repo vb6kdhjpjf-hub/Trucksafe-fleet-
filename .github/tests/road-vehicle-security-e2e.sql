@@ -249,8 +249,8 @@ begin
   values(other_fleet_id,other_owner_id,'owner')
   on conflict do nothing;
 
-  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
-  values(driver_id,fleet_id,driver_user_id,'CI Assigned Driver',current_date+365,'active');
+  insert into public.drivers(id,fleet_id,user_id,full_name,license_class,license_expires_at,status)
+  values(driver_id,fleet_id,driver_user_id,'CI Assigned Driver','C',current_date+365,'active');
 
   insert into public.vehicles(
     id,fleet_id,registration_number,make,model,vehicle_type,status,
