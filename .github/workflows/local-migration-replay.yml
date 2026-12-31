@@ -250,31 +250,12 @@ jobs:
           LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
         run: node .github/tests/local-trip-map-rbac.e2e.mjs
 
+      # The full browser trip lifecycle is exercised in isolated-validation.yml,
+      # which exports a fresh schema-only snapshot from dedicated Test. This
+      # migration replay uses a pinned older baseline and focuses on migration,
+      # SQL concurrency, and trip-map/RBAC checks.
       - name: Install locked application dependencies
         run: npm ci --no-audit --no-fund
-
-      - name: Install ephemeral Chromium browser runtime
-        run: |
-          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.55.0
-          npx playwright install --with-deps chromium
-
-      - name: Build application against disposable local Supabase
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
-          TRUCK_ROUTING_PROVIDER: disabled
-          TRUCK_RESTRICTION_COVERAGE_APPROVED: "false"
-          HERE_API_KEY: ""
-          PTV_API_KEY: ""
-        run: npx next build
-
-      - name: Verify persisted trip start and finish in real Chromium against local Supabase
-        env:
-          LOCAL_SUPABASE_URL: ${{ env.LOCAL_SUPABASE_URL }}
-          LOCAL_SUPABASE_ANON_KEY: ${{ env.LOCAL_SUPABASE_ANON_KEY }}
-          LOCAL_SUPABASE_SERVICE_ROLE_KEY: ${{ env.LOCAL_SUPABASE_SERVICE_ROLE_KEY }}
-        run: node .github/tests/local-persisted-trip-lifecycle.e2e.mjs
 
       - name: Stop disposable local Supabase stack
         if: always()
