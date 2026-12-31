@@ -13,7 +13,7 @@ create temporary table multi_customer_run_fixture(
   customer_1 uuid,customer_2 uuid,customer_3 uuid,customer_4 uuid,customer_5 uuid,
   shipment_1 uuid,shipment_2 uuid,shipment_3 uuid,shipment_4 uuid,shipment_5 uuid,
   shipment_stop_1 uuid,shipment_stop_2 uuid,shipment_stop_3 uuid,shipment_stop_4 uuid,shipment_stop_5 uuid,
-  daily_stop_1 uuid,daily_stop_2 uuid
+  daily_stop_1 uuid,daily_stop_2 uuid,daily_stop_3 uuid
 ) on commit drop;
 grant select on multi_customer_run_fixture to authenticated;
 
@@ -32,6 +32,7 @@ declare
   plan_id uuid := gen_random_uuid();
   daily_stop_1 uuid := gen_random_uuid();
   daily_stop_2 uuid := gen_random_uuid();
+  daily_stop_3 uuid := gen_random_uuid();
   customer_ids uuid[] := array[]::uuid[];
   shipment_ids uuid[] := array[]::uuid[];
   shipment_stop_ids uuid[] := array[]::uuid[];
@@ -113,7 +114,8 @@ begin
     'weighbridge_ticket','WB-MULTI-RUN',
     jsonb_build_array(
       jsonb_build_object('operation_kind','unload','address','מרכז הפצה צפון, ישראל','planned_quantity_kg',3000),
-      jsonb_build_object('operation_kind','unload','address','מחסן דרום, ישראל','planned_quantity_kg',2000)
+      jsonb_build_object('operation_kind','unload','address','מחסן דרום, ישראל','planned_quantity_kg',2000),
+      jsonb_build_object('operation_kind','unload','address','מרכז חלוקה מזרח, ישראל','planned_quantity_kg',1000)
     ),
     gen_random_uuid()
   );
@@ -121,6 +123,8 @@ begin
     where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=1;
   select dws.id into daily_stop_2 from public.daily_work_stops dws
     where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=2;
+  select dws.id into daily_stop_3 from public.daily_work_stops dws
+    where dws.plan_id=test_block.plan_id and dws.fleet_id=test_block.fleet_id and dws.sequence_no=3;
 
   for i in 1..5 loop
     customer_id := customer_ids[i];
@@ -239,13 +243,13 @@ begin
     customer_1,customer_2,customer_3,customer_4,customer_5,
     shipment_1,shipment_2,shipment_3,shipment_4,shipment_5,
     shipment_stop_1,shipment_stop_2,shipment_stop_3,shipment_stop_4,shipment_stop_5,
-    daily_stop_1,daily_stop_2
+    daily_stop_1,daily_stop_2,daily_stop_3
   ) values (
     owner_id,driver_user_id,fleet_id,driver_id,vehicle_id,plan_id,
     customer_ids[1],customer_ids[2],customer_ids[3],customer_ids[4],customer_ids[5],
     shipment_ids[1],shipment_ids[2],shipment_ids[3],shipment_ids[4],shipment_ids[5],
     shipment_stop_ids[1],shipment_stop_ids[2],shipment_stop_ids[3],shipment_stop_ids[4],shipment_stop_ids[5],
-    daily_stop_1,daily_stop_2
+    daily_stop_1,daily_stop_2,daily_stop_3
   );
 end
 $test$;
@@ -353,7 +357,7 @@ begin
 
   rejected:=false;
   begin
-    perform public.skip_daily_work_stop(f.fleet_id,f.plan_id,f.daily_stop_2,'short');
+    perform public.skip_daily_work_stop(f.fleet_id,f.plan_id,f.daily_stop_3,'short');
   exception when others then
     get stacked diagnostics message=message_text;
     rejected:=message ilike '%between 8 and 500 characters%';
@@ -364,8 +368,12 @@ begin
     f.fleet_id,f.plan_id,f.daily_stop_1,gen_random_uuid(),'unload',
     3000,18000,8000,now(),'weighbridge_ticket','WB-MULTI-STOP-1',0
   );
+  perform public.record_daily_load_operation(
+    f.fleet_id,f.plan_id,f.daily_stop_2,gen_random_uuid(),'unload',
+    2000,16000,7000,now(),'weighbridge_ticket','WB-MULTI-STOP-2',1
+  );
   perform public.skip_daily_work_stop(
-    f.fleet_id,f.plan_id,f.daily_stop_2,'הלקוח לא היה זמין והמסירה תתואם מחדש'
+    f.fleet_id,f.plan_id,f.daily_stop_3,'התחנה הפיזית לא נדרשה לאחר שינוי מסלול'
   );
   if (select count(*) from public.daily_work_stop_status_events e where e.fleet_id=f.fleet_id and e.plan_id=f.plan_id)<>1 then
     raise exception 'Skipped physical stop did not create an immutable audit event';
