@@ -551,7 +551,7 @@ begin
   -- Re-review the same private registration object before the later authenticated
   -- trip-start test; a valid trip must never depend on stale approval metadata.
   update public.vehicles
-  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/registration.pdf',
+  set registration_document_path='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/' || vehicle_id::text || '/registration.pdf',
       registration_document_uploaded_at=now()
   where id=vehicle_id;
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
