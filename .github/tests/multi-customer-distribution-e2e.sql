@@ -99,7 +99,7 @@ begin
   update public.fleet_compliance_documents
   set verification_status='verified',verified_at=now(),verified_by=owner_id,
       verification_note='CI compliance document reviewed by fleet owner'
-  where fleet_id=test_block.fleet_id
+  where fleet_compliance_documents.fleet_id=test_block.fleet_id
     and id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id);
 
   for i in 1..5 loop
