@@ -465,17 +465,17 @@ begin
     driver_license_doc_id,fleet_id,'driver',driver_id,'driver_license','CI driver licence',
     fleet_id::text||'/driver/'||driver_id::text||'/'||driver_license_doc_id::text||'/trucksafe-ci-fixture-driver-license.pdf',
     'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
-    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
   ),(
     vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_test','CI vehicle inspection',
     fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_test_doc_id::text||'/trucksafe-ci-fixture-vehicle-test.pdf',
     'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
-    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
   ),(
     vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_insurance','CI vehicle insurance',
     fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_insurance_doc_id::text||'/trucksafe-ci-fixture-vehicle-insurance.pdf',
     'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
-    octet_length(convert_to(E'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n','UTF8')),current_date-30,current_date+365,owner_id
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
   );
 
   update public.fleet_compliance_documents
@@ -483,7 +483,7 @@ begin
       verified_at=now(),
       verified_by=owner_id,
       verification_note='Synthetic CI document reviewed by the authorized fleet owner'
-  where fleet_compliance_documents.fleet_id=behavior_tests.fleet_id
+  where fleet_compliance_documents.fleet_id='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51'::uuid
     and id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id);
 
   if (select count(*) from public.fleet_compliance_documents
