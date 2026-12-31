@@ -100,10 +100,25 @@ BEGIN
     'bc000000-0000-4000-8000-000000000001','bd000000-0000-4000-8000-000000000005','pending')
   RETURNING id INTO activation_task;
 
+  -- A normal licence-expiry write must be blocked while assigned or pending
+  -- work still reserves the driver. Simulate a legacy/out-of-band expiry only
+  -- after proving that guard, so activation's independent revalidation is tested.
+  PERFORM pg_temp.assert_assignment_rejected(
+    format(
+      'UPDATE public.drivers SET license_expires_at = %L WHERE id = %L AND fleet_id = %L',
+      (now() at time zone 'Asia/Jerusalem')::date - 1,
+      'bc000000-0000-4000-8000-000000000001',
+      'bb000000-0000-4000-8000-000000000001'
+    ),
+    'driver licence cannot expire while assigned or pending work remains'
+  );
+
+  EXECUTE 'ALTER TABLE public.drivers DISABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
   UPDATE public.drivers
      SET license_expires_at=(now() at time zone 'Asia/Jerusalem')::date - 1
    WHERE id='bc000000-0000-4000-8000-000000000001'
      AND fleet_id='bb000000-0000-4000-8000-000000000001';
+  EXECUTE 'ALTER TABLE public.drivers ENABLE TRIGGER prevent_driver_licence_expiry_with_reserved_work';
 
   PERFORM pg_temp.assert_assignment_rejected(
     format('UPDATE public.tasks SET status = %L WHERE id = %L','assigned',activation_task),
