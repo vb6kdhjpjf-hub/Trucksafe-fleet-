@@ -461,20 +461,20 @@ begin
   -- The runner uploads these PDF bytes through Supabase Storage before this SQL executes.
   -- This test creates and verifies metadata only; it never fabricates storage.objects rows.
   insert into public.fleet_compliance_documents(
-    id,fleet_id,entity_type,driver_id,document_type,title,file_path,
+    id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
     original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
   ) values (
-    driver_license_doc_id,fleet_id,'driver',driver_id,'driver_license','CI driver licence',
+    driver_license_doc_id,fleet_id,'driver',null,driver_id,'driver_license','CI driver licence',
     fleet_id::text||'/driver/'||driver_id::text||'/'||driver_license_doc_id::text||'/trucksafe-ci-fixture-driver-license.pdf',
     'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
     octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
   ),(
-    vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_test','CI vehicle inspection',
+    vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_test','CI vehicle inspection',
     fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_test_doc_id::text||'/trucksafe-ci-fixture-vehicle-test.pdf',
     'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
     octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
   ),(
-    vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,'vehicle_insurance','CI vehicle insurance',
+    vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_insurance','CI vehicle insurance',
     fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_insurance_doc_id::text||'/trucksafe-ci-fixture-vehicle-insurance.pdf',
     'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
     octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
