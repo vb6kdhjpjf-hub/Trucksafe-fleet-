@@ -234,7 +234,7 @@ async function deleteCreatedFixtureStorageObjects(admin, objects) {
     if (error) failures.push(item.path);
   }
   if (failures.length) {
-    throw new Error("Supabase Storage cleanup failed for " + failures.length + " disposable compliance fixture object(s).");
+    throw new Error("Supabase Storage cleanup failed for " + failures.length +
       " disposable fixture object(s).");
   }
 }
