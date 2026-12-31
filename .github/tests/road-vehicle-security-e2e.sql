@@ -219,6 +219,7 @@ declare
   driver_license_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf51';
   vehicle_test_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf52';
   vehicle_insurance_doc_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf53';
+  registration_fixture_id uuid := 'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54';
   untrusted_vehicle_id uuid := 'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf53';
   incident_id uuid := '11000000-0000-4000-8000-000000000051';
   maintenance_id uuid := '33000000-0000-4000-8000-000000000051';
@@ -235,6 +236,7 @@ begin
 -- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/driver/d1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-driver-license.pdf
 -- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/vehicle/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf52/trucksafe-ci-fixture-vehicle-test.pdf
 -- @storage-fixture fleet-compliance-documents b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/vehicle/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf53/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54.pdf
 
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform set_config('request.jwt.claim.role','authenticated',true);
@@ -517,14 +519,7 @@ begin
 
   -- Seed one private registration object so the authenticated storage policies
   -- can be exercised without leaving a real file or any persistent test data.
-  insert into storage.objects(id,bucket_id,name,owner,metadata)
-  values(
-    'e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf56',
-    'vehicle-registrations',
-    fleet_id::text || '/' || vehicle_id::text || '/registration.pdf',
-    owner_id,
-    '{}'::jsonb
-  );
+  -- The real vehicle-registration PDF is uploaded by the Storage fixture helper.
 
   update public.vehicles set height_cm=320 where id=vehicle_id;
   select registration_verification_status into status_value
@@ -566,7 +561,7 @@ begin
   -- Simulate a completed trusted review, then change the vehicle's registration identity.
   -- The identity change must invalidate the prior approval and its reviewer metadata.
   update public.vehicles
-  set registration_document_path='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/reviewed-registration.pdf',
+  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
       registration_document_uploaded_at=now(),
       registration_verification_status='pending'
   where id=vehicle_id;
@@ -594,7 +589,7 @@ begin
   -- Re-review the same private registration object before the later authenticated
   -- trip-start test; a valid trip must never depend on stale approval metadata.
   update public.vehicles
-  set registration_document_path='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/' || vehicle_id::text || '/registration.pdf',
+  set registration_document_path=fleet_id::text || '/' || vehicle_id::text || '/trucksafe-ci-fixture-registration-' || registration_fixture_id::text || '.pdf',
       registration_document_uploaded_at=now()
   where id=vehicle_id;
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -629,7 +624,7 @@ begin
   end if;
   if (select count(*) from storage.objects
       where bucket_id='vehicle-registrations'
-        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/registration.pdf') <> 1 then
+        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54.pdf') <> 1 then
     raise exception 'Fleet owner cannot read own private registration document';
   end if;
   insert into storage.objects(bucket_id,name)
@@ -662,7 +657,7 @@ begin
   if changed_rows <> 0 then raise exception 'Dispatcher unexpectedly updated maintenance'; end if;
   if exists(select 1 from storage.objects
       where bucket_id='vehicle-registrations'
-        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/registration.pdf') then
+        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54.pdf') then
     raise exception 'Dispatcher can read a private registration document';
   end if;
   begin
@@ -779,7 +774,7 @@ begin
   end if;
   if exists(select 1 from storage.objects
       where bucket_id='vehicle-registrations'
-        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/registration.pdf') then
+        and name='b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51/e2d0f66b-52e6-4e7e-a641-5c0f2f8eaf51/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf54.pdf') then
     raise exception 'Driver can read a private registration document';
   end if;
   begin
