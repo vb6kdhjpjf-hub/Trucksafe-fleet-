@@ -76,15 +76,9 @@ jobs:
           test "${#files[@]}" -eq 121
           mv "${files[@]}" /tmp/trucksafe-migrations/
           mkdir -p supabase/migrations
-          # Migration replay does not use email delivery; avoid an unnecessary
-          # shared Inbucket host-port dependency when CI stacks overlap.
-          cat >> supabase/config.toml <<'EOF'
-          [inbucket]
-          enabled = false
-          EOF
-
       - name: Start disposable full local Supabase stack
-        run: supabase start
+        # Email delivery is not exercised by migration replay; avoid binding its host port.
+        run: supabase start -x mailpit
 
       - name: Restore schema-only baseline to local database
         env:
