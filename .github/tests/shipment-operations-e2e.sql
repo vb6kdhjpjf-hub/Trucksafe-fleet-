@@ -261,9 +261,19 @@ begin
   );
  exception when others then
   get stacked diagnostics msg=message_text;
-  rejected:=msg ilike '%Demo vehicles cannot be assigned%';
+  -- The RPC's current fail-closed eligibility guard returns a generic
+  -- unavailable-in-this-fleet error for demo vehicles. The table trigger may
+  -- return its more specific demo-vehicle error. Both are valid rejections.
+  rejected:=msg ilike '%Demo vehicles cannot be assigned%'
+    or msg ilike '%Assigned vehicle is not available in this fleet%';
  end;
- if not rejected then raise exception 'Shipment creation accepted a demo vehicle'; end if;
+ if not rejected then
+  raise exception 'Shipment creation did not reject the demo vehicle; actual error: %',coalesce(msg,'<no error raised>');
+ end if;
+ if exists(select 1 from public.shipments s
+   where s.fleet_id=shipment_test_block.fleet_id and s.customer_reference='PO-DEMO-VEHICLE') then
+  raise exception 'Rejected demo-vehicle shipment left a persisted shipment row';
+ end if;
  insert into pg_temp.shipment_test_results values('shipment creation rejects demo vehicles at the database boundary','PASS');
 
  rejected:=false;
