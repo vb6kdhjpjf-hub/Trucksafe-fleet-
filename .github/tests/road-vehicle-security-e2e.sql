@@ -352,7 +352,7 @@ begin
     posted_clearance_status,posted_clearance_m,measurement_date,measurement_accuracy_cm,
     measurement_method,measurement_location_note,measurement_document_url,surveyor,measurement_coverage
   ) values (
-    fleet_id,'CI Height Bridge','height','forward',4.5,32.8,35.5,'IL',
+    'b4fbe3c8-1a2f-4c7a-8c6e-6f9a1b0c2d51'::uuid,'CI Height Bridge','height','forward',4.5,32.8,35.5,'IL',
     'official_authority','CI Official Authority','https://example.invalid/authority','CI-HEIGHT-1',now(),'unverified',
     'bridge-123','road-90-seg-2','lane-1',18,4.75,
     'posted',4.5,current_date,0.5,'calibrated laser survey','Surveyed lane centre and both edges','https://example.invalid/survey/height-1',
