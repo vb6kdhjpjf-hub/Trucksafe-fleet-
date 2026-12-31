@@ -11,6 +11,7 @@ on:
       - release/review-candidate-2026-12
       - product/profit-os-blueprint-2026-12
       - fix/daily-load-guard-fixture-resolution-2026-12
+      - ci/test-schema-artifact-export-2026-12-30
   pull_request:
     branches:
       - main
