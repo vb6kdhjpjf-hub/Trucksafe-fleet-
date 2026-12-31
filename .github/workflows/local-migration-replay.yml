@@ -117,7 +117,7 @@ jobs:
             IF to_regclass('public.vehicle_special_equipment') IS NULL THEN
               RAISE EXCEPTION 'public.vehicle_special_equipment missing after replay';
             END IF;
-          END $;
+          END $$;
           SELECT 'migration_count=' || count(*) FROM supabase_migrations.schema_migrations;
           SELECT 'public_tables=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
           SELECT 'public_policies=' || count(*) FROM pg_policies WHERE schemaname='public';
