@@ -537,7 +537,7 @@ begin
   if not rejected then
    raise exception 'Driver suspension was not blocked while an open shipment remained; actual error: %',coalesce(msg,'<no error raised>');
   end if;
-  if (select status from public.drivers where id=shipment_test_block.driver_id and fleet_id=shipment_test_block.fleet_id) <> 'active' then
+  if (select d.status from public.drivers d where d.id=shipment_test_block.driver_id and d.fleet_id=shipment_test_block.fleet_id) <> 'active' then
    raise exception 'Rejected driver suspension changed the assigned driver status';
   end if;
   insert into pg_temp.shipment_test_results
