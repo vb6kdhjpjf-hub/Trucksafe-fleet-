@@ -312,7 +312,8 @@ begin
     perform public.finish_trip(f.fleet_id,new_trip_id);
   exception when others then
     get stacked diagnostics message=message_text;
-    rejected:=message ilike '%every physical run stop%';
+    rejected:=message ilike '%every physical run stop%'
+      or message ilike '%נותרו תחנות קו ללא שקילה והשלמה%';
   end;
   if not rejected then raise exception 'GPS trip closed while a physical stop was still pending'; end if;
 
