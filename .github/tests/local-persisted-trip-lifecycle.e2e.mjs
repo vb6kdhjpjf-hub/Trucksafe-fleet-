@@ -153,6 +153,69 @@ async function main() {
   fail("Verify local synthetic vehicle registration", review.error);
   assert.equal(review.data?.status, "verified", "Registration review RPC must approve the local synthetic fixture.");
 
+  // Trip-start compliance is intentionally enforced by the real database trigger.
+  // Upload actual PDF objects and create/review document rows as the authenticated
+  // fleet owner; never seed storage.objects metadata or bypass verification.
+  const complianceBucket = await admin.storage.createBucket("fleet-compliance-documents", { public: false });
+  if (complianceBucket.error && !/already exists/i.test(complianceBucket.error.message || "")) {
+    fail("Create local fleet compliance document bucket", complianceBucket.error);
+  }
+  const compliancePdf = Buffer.from(
+    "%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n" +
+    "2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\n" +
+    "trailer<</Root 1 0 R>>\\n%%EOF\\n",
+    "utf8"
+  );
+  async function createVerifiedComplianceDocument({ entityType, entityId, documentType, filename, title }) {
+    const documentId = randomUUID();
+    const filePath = [fleetId, entityType, entityId, documentId, filename].join("/");
+    const uploaded = await ownerSession.storage.from("fleet-compliance-documents").upload(
+      filePath, compliancePdf, { contentType: "application/pdf", upsert: false }
+    );
+    fail("Upload local " + documentType + " PDF through Supabase Storage", uploaded.error);
+    const inserted = await ownerSession.from("fleet_compliance_documents").insert({
+      id: documentId,
+      fleet_id: fleetId,
+      entity_type: entityType,
+      vehicle_id: entityType === "vehicle" ? entityId : null,
+      driver_id: entityType === "driver" ? entityId : null,
+      document_type: documentType,
+      title,
+      file_path: filePath,
+      original_filename: filename,
+      mime_type: "application/pdf",
+      file_size_bytes: compliancePdf.length,
+      issued_at: "2026-01-01",
+      expires_at: "2099-12-31",
+      uploaded_by: userId
+    }).select("id,verification_status").single();
+    fail("Create pending local " + documentType + " document record", inserted.error);
+    assert.equal(inserted.data.verification_status, "pending");
+    const verified = await ownerSession.from("fleet_compliance_documents").update({
+      verification_status: "verified",
+      verified_at: new Date().toISOString(),
+      verified_by: userId,
+      verification_note: "Synthetic local-only E2E fixture reviewed by the authenticated fleet owner"
+    }).eq("fleet_id", fleetId).eq("id", documentId)
+      .select("id,verification_status,verified_by,verified_at").single();
+    fail("Verify local " + documentType + " document through authenticated review update", verified.error);
+    assert.equal(verified.data.verification_status, "verified");
+    assert.equal(verified.data.verified_by, userId);
+    assert.ok(verified.data.verified_at);
+  }
+  await createVerifiedComplianceDocument({
+    entityType: "driver", entityId: driverId, documentType: "driver_license",
+    filename: "local-trip-driver-license.pdf", title: "Local E2E driver licence"
+  });
+  await createVerifiedComplianceDocument({
+    entityType: "vehicle", entityId: vehicleId, documentType: "vehicle_test",
+    filename: "local-trip-vehicle-test.pdf", title: "Local E2E vehicle inspection"
+  });
+  await createVerifiedComplianceDocument({
+    entityType: "vehicle", entityId: vehicleId, documentType: "vehicle_insurance",
+    filename: "local-trip-vehicle-insurance.pdf", title: "Local E2E vehicle insurance"
+  });
+
   const taskTitle = "TruckSafe Local Trip E2E " + runId.slice(0, 8);
   const task = await admin.from("tasks").insert({
     fleet_id: fleetId, title: taskTitle, assigned_driver_id: driverId,
