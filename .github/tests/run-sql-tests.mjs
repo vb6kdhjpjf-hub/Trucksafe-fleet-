@@ -173,10 +173,10 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
   return prepared;
 }
 
-const FIXTURE_PDF = Buffer.from("%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n", "utf8");
+const FIXTURE_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", "utf8");
 
 function extractStorageFixtureRows(sql) {
-  const pattern = /^\\s*--\\s*@storage-fixture\\s+(fleet-compliance-documents)\\s+([^\\s]+)\\s*$/gim;
+  const pattern = /^\s*--\s*@storage-fixture\s+(fleet-compliance-documents)\s+([^\s]+)\s*$/gim;
   return { pattern, rows: [...sql.matchAll(pattern)].map(match => ({ bucket: match[1], path: match[2] })) };
 }
 
@@ -187,11 +187,11 @@ async function prepareStorageFixtures(sql, admin, createdObjects) {
   const replacements = new Map();
   for (const row of rows) {
     const parts = row.path.split("/");
-    if (parts.length !== 5 || parts[1] !== "driver" && parts[1] !== "vehicle" ||
+    if (parts.length !== 5 || !["driver", "vehicle"].includes(parts[1]) ||
         !/^[0-9a-f-]{36}$/i.test(parts[0]) ||
         !/^[0-9a-f-]{36}$/i.test(parts[2]) ||
         !/^[0-9a-f-]{36}$/i.test(parts[3]) ||
-        !/^trucksafe-ci-fixture-[a-z-]+\\.pdf$/i.test(parts[4])) {
+        !/^trucksafe-ci-fixture-[a-z-]+\.pdf$/i.test(parts[4])) {
       throw new Error("Refusing malformed compliance Storage fixture path.");
     }
     const originalDocumentId = parts[3];
@@ -225,7 +225,7 @@ async function deleteCreatedFixtureStorageObjects(admin, objects) {
     if (error) failures.push(item.path);
   }
   if (failures.length) {
-    throw new Error(`Supabase Storage cleanup failed for ${failures.length} disposable compliance fixture object(s).`);
+    throw new Error(\`Supabase Storage cleanup failed for \${failures.length} disposable compliance fixture object(s).\`);
   }
 }
 
