@@ -14,9 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Share the same lock as Test database integration and the local trip lifecycle
-  # workflow; both use fixed Supabase local ports and must never overlap.
-  group: isolated-supabase-test-project
+  # The replay and browser lifecycle both start local Supabase stacks on fixed ports.
+  group: trucksafe-local-supabase-stack
   cancel-in-progress: false
 
 jobs:
