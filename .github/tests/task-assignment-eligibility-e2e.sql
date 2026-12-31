@@ -130,8 +130,8 @@ UPDATE public.fleet_compliance_documents
 SET verification_status='verified',verified_at=now(),verified_by='ba000000-0000-4000-8000-000000000001',
     verification_note='CI compliance document reviewed by fleet owner'
 WHERE id IN (
-  'f1d0f66b-52e6-4000-8000-000000000065',
-  'f1d0f66b-52e6-4000-8000-000000000066'
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65',
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66'
 );
 
 UPDATE public.vehicles
