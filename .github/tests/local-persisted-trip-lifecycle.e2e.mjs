@@ -136,7 +136,7 @@ async function main() {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
   });
   const upload = await ownerSession.storage.from("vehicle-registrations").upload(
-    registrationPath, Buffer.from("%PDF-1.4\\n% Synthetic local-only registration fixture\\n"),
+    registrationPath, Buffer.from("%PDF-1.4\n% Synthetic local-only registration fixture\n"),
     { contentType: "application/pdf", upsert: false }
   );
   fail("Upload synthetic local registration evidence", upload.error);
@@ -161,9 +161,9 @@ async function main() {
     fail("Create local fleet compliance document bucket", complianceBucket.error);
   }
   const compliancePdf = Buffer.from(
-    "%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n" +
-    "2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\\n" +
-    "trailer<</Root 1 0 R>>\\n%%EOF\\n",
+    "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+    "2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\n" +
+    "trailer<</Root 1 0 R>>\n%%EOF\n",
     "utf8"
   );
   async function createVerifiedComplianceDocument({ entityType, entityId, documentType, filename, title }) {
@@ -246,7 +246,7 @@ async function main() {
   const driverAuth = await driverAuthClient.auth.signInWithPassword({ email: driverEmail, password: driverPassword });
   fail("Sign in local driver for authorization diagnostics", driverAuth.error);
   assert.equal(driverAuth.data.user.id, driverUserId);
-  process.stdout.write("PASS: local driver JWT, fleet membership, task assignment, and vehicle fleet linkage match before browser trip start.\\n");
+  process.stdout.write("PASS: local driver JWT, fleet membership, task assignment, and vehicle fleet linkage match before browser trip start.\n");
 
   await startServer();
   const { chromium } = await import("playwright");
