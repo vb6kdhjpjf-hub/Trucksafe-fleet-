@@ -176,7 +176,7 @@ async function prepareSqlFixtures(sql, file, admin, createdUsers) {
 const FIXTURE_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", "utf8");
 
 function extractStorageFixtureRows(sql) {
-  const pattern = /^\s*--\s*@storage-fixture\s+(fleet-compliance-documents)\s+([^\s]+)\s*$/gim;
+  const pattern = /^\s*--\s*@storage-fixture\s+(fleet-compliance-documents|vehicle-registrations)\s+([^\s]+)\s*$/gim;
   return { pattern, rows: [...sql.matchAll(pattern)].map(match => ({ bucket: match[1], path: match[2] })) };
 }
 
@@ -187,18 +187,29 @@ async function prepareStorageFixtures(sql, admin, createdObjects) {
   const replacements = new Map();
   for (const row of rows) {
     const parts = row.path.split("/");
-    if (parts.length !== 5 || !["driver", "vehicle"].includes(parts[1]) ||
-        !/^[0-9a-f-]{36}$/i.test(parts[0]) ||
-        !/^[0-9a-f-]{36}$/i.test(parts[2]) ||
-        !/^[0-9a-f-]{36}$/i.test(parts[3]) ||
-        !/^trucksafe-ci-fixture-[a-z-]+\.pdf$/i.test(parts[4])) {
-      throw new Error("Refusing malformed compliance Storage fixture path.");
+    if (!/^[0-9a-f-]{36}$/i.test(parts[0])) {
+      throw new Error("Refusing Storage fixture path without a fleet UUID.");
     }
-    const originalDocumentId = parts[3];
-    if (replacements.has(originalDocumentId)) {
-      throw new Error("Duplicate compliance Storage fixture document ID.");
+    let fixtureId;
+    if (row.bucket === "fleet-compliance-documents") {
+      if (parts.length !== 5 || !["driver", "vehicle"].includes(parts[1]) ||
+          !/^[0-9a-f-]{36}$/i.test(parts[2]) ||
+          !/^[0-9a-f-]{36}$/i.test(parts[3]) ||
+          !/^trucksafe-ci-fixture-[a-z-]+\.pdf$/i.test(parts[4])) {
+        throw new Error("Refusing malformed compliance Storage fixture path.");
+      }
+      fixtureId = parts[3];
+    } else {
+      const match = parts.length === 3 &&
+        /^[0-9a-f-]{36}$/i.test(parts[1]) &&
+        parts[2].match(/^trucksafe-ci-fixture-registration-([0-9a-f-]{36})\.pdf$/i);
+      if (!match) throw new Error("Refusing malformed vehicle registration Storage fixture path.");
+      fixtureId = match[1];
     }
-    replacements.set(originalDocumentId, randomUUID());
+    if (replacements.has(fixtureId)) {
+      throw new Error("Duplicate Storage fixture UUID.");
+    }
+    replacements.set(fixtureId, randomUUID());
   }
   for (const [originalId, replacementId] of replacements) {
     prepared = prepared.split(originalId).join(replacementId);
@@ -211,7 +222,7 @@ async function prepareStorageFixtures(sql, admin, createdObjects) {
       { contentType: "application/pdf", upsert: false }
     );
     if (error) {
-      throw new Error("Could not upload a real disposable compliance PDF to the dedicated Test Storage bucket.");
+      throw new Error("Could not upload a real disposable PDF to the dedicated Test Storage bucket.");
     }
     createdObjects.push({ bucket: row.bucket, path: row.path });
   }
@@ -225,7 +236,8 @@ async function deleteCreatedFixtureStorageObjects(admin, objects) {
     if (error) failures.push(item.path);
   }
   if (failures.length) {
-    throw new Error(\`Supabase Storage cleanup failed for \${failures.length} disposable compliance fixture object(s).\`);
+    throw new Error("Supabase Storage cleanup failed for " + failures.length +
+      " disposable fixture object(s).");
   }
 }
 
