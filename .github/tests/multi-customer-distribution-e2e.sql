@@ -36,7 +36,7 @@ declare
   shipment_ids uuid[] := array[]::uuid[];
   shipment_stop_ids uuid[] := array[]::uuid[];
   shipment_stop_id uuid;
-  v_shipment_id uuid;
+  shipment_id uuid;
   customer_id uuid;
   address text;
   i integer;
