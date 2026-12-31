@@ -164,10 +164,15 @@ async function main() {
     const documentId = randomUUID();
     const filePath = fleetId + "/" + entityType + "/" + entityId + "/" + documentId + "/" + fileName;
     const content = Buffer.from(["%PDF-1.4", "% Synthetic local-only compliance fixture", ""].join("\n"));
-    const stored = await ownerSession.storage.from("fleet-compliance-documents").upload(
+    // Provision private Storage evidence as a disposable test fixture with the
+    // local service-role client. This E2E validates trip start/finish, not the
+    // compliance upload policy; using the owner JWT here would make fixture
+    // setup depend on a separate Storage RLS contract and mask the lifecycle
+    // result. The application-facing upload policy is audited independently.
+    const stored = await admin.storage.from("fleet-compliance-documents").upload(
       filePath, content, { contentType: "application/pdf", upsert: false }
     );
-    fail("Upload local synthetic " + documentType + " evidence", stored.error);
+    fail("Provision local synthetic " + documentType + " evidence", stored.error);
     const inserted = await ownerSession.from("fleet_compliance_documents").insert({
       id: documentId,
       fleet_id: fleetId,
