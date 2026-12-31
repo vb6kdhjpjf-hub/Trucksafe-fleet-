@@ -18,6 +18,9 @@ BEGIN;
 -- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf62/trucksafe-ci-fixture-vehicle-test.pdf
 -- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000005/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf63/trucksafe-ci-fixture-vehicle-insurance.pdf
 -- @storage-fixture vehicle-registrations bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000005/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf64.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000006/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf67.pdf
 
 INSERT INTO public.fleets (id, name, owner_user_id)
 VALUES
@@ -103,6 +106,40 @@ SET registration_document_path='bb000000-0000-4000-8000-000000000001/bd000000-00
 WHERE id='bd000000-0000-4000-8000-000000000005';
 SELECT public.review_vehicle_registration(
   'bd000000-0000-4000-8000-000000000005','verified','CI fixture registration reviewed by fleet owner'
+);
+
+INSERT INTO public.fleet_compliance_documents(
+  id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
+  original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+) VALUES
+(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000006',NULL,'vehicle_test','CI second vehicle inspection',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf65/trucksafe-ci-fixture-vehicle-test.pdf',
+  'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+),(
+  'f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66','bb000000-0000-4000-8000-000000000001',
+  'vehicle','bd000000-0000-4000-8000-000000000006',NULL,'vehicle_insurance','CI second vehicle insurance',
+  'bb000000-0000-4000-8000-000000000001/vehicle/bd000000-0000-4000-8000-000000000006/f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf66/trucksafe-ci-fixture-vehicle-insurance.pdf',
+  'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+  octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,'ba000000-0000-4000-8000-000000000001'
+);
+
+UPDATE public.fleet_compliance_documents
+SET verification_status='verified',verified_at=now(),verified_by='ba000000-0000-4000-8000-000000000001',
+    verification_note='CI compliance document reviewed by fleet owner'
+WHERE id IN (
+  'f1d0f66b-52e6-4000-8000-000000000065',
+  'f1d0f66b-52e6-4000-8000-000000000066'
+);
+
+UPDATE public.vehicles
+SET registration_document_path='bb000000-0000-4000-8000-000000000001/bd000000-0000-4000-8000-000000000006/trucksafe-ci-fixture-registration-f1d0f66b-52e6-4e7e-a641-5c0f2f8eaf67.pdf',
+    registration_document_uploaded_at=now()
+WHERE id='bd000000-0000-4000-8000-000000000006';
+SELECT public.review_vehicle_registration(
+  'bd000000-0000-4000-8000-000000000006','verified','CI second vehicle registration reviewed by fleet owner'
 );
 
 CREATE FUNCTION pg_temp.assert_assignment_rejected(statement text, scenario text)
