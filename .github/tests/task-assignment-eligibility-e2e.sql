@@ -27,13 +27,13 @@ VALUES
 INSERT INTO public.drivers (id, fleet_id, full_name, license_class, status, license_expires_at)
 VALUES
  ('bc000000-0000-4000-8000-000000000001','bb000000-0000-4000-8000-000000000001','Valid driver','C','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','Inactive driver','off_duty',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver','active',(now() at time zone 'Asia/Jerusalem')::date - 1),
- ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver','active',NULL),
- ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver','active',(now() at time zone 'Asia/Jerusalem')::date),
- ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000007','bb000000-0000-4000-8000-000000000001','Different fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30),
- ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver','active',(now() at time zone 'Asia/Jerusalem')::date + 30);
+ ('bc000000-0000-4000-8000-000000000002','bb000000-0000-4000-8000-000000000001','Inactive driver',NULL,'off_duty',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000003','bb000000-0000-4000-8000-000000000001','Expired driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date - 1),
+ ('bc000000-0000-4000-8000-000000000004','bb000000-0000-4000-8000-000000000001','Missing expiry driver',NULL,'active',NULL),
+ ('bc000000-0000-4000-8000-000000000005','bb000000-0000-4000-8000-000000000001','Expires today driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date),
+ ('bc000000-0000-4000-8000-000000000006','bb000000-0000-4000-8000-000000000001','Reserved work driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000007','bb000000-0000-4000-8000-000000000001','Different fleet driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30),
+ ('bc000000-0000-4000-8000-000000000099','bb000000-0000-4000-8000-000000000002','Other fleet driver',NULL,'active',(now() at time zone 'Asia/Jerusalem')::date + 30);
 
 UPDATE public.drivers SET user_id = 'ba000000-0000-4000-8000-000000000003'
 WHERE id = 'bc000000-0000-4000-8000-000000000001'
