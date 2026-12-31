@@ -36,7 +36,7 @@ declare
   shipment_ids uuid[] := array[]::uuid[];
   shipment_stop_ids uuid[] := array[]::uuid[];
   shipment_stop_id uuid;
-  shipment_id uuid;
+  v_shipment_id uuid;
   customer_id uuid;
   address text;
   i integer;
@@ -260,8 +260,8 @@ declare
   visible_links integer;
   visible_customers integer;
   line_id uuid;
-  shipment_id uuid;
-  stop_id uuid;
+  v_shipment_id uuid;
+  v_stop_id uuid;
   i integer;
   result jsonb;
   new_trip_id uuid;
@@ -302,17 +302,17 @@ begin
   -- each missing recipient signature through the real delivery-document RPC.
   for i in 1..5 loop
     case i
-      when 1 then shipment_id:=f.shipment_1; stop_id:=f.shipment_stop_1;
-      when 2 then shipment_id:=f.shipment_2; stop_id:=f.shipment_stop_2;
-      when 3 then shipment_id:=f.shipment_3; stop_id:=f.shipment_stop_3;
-      when 4 then shipment_id:=f.shipment_4; stop_id:=f.shipment_stop_4;
-      else shipment_id:=f.shipment_5; stop_id:=f.shipment_stop_5;
+      when 1 then v_shipment_id:=f.shipment_1; v_stop_id:=f.shipment_stop_1;
+      when 2 then v_shipment_id:=f.shipment_2; v_stop_id:=f.shipment_stop_2;
+      when 3 then v_shipment_id:=f.shipment_3; v_stop_id:=f.shipment_stop_3;
+      when 4 then v_shipment_id:=f.shipment_4; v_stop_id:=f.shipment_stop_4;
+      else v_shipment_id:=f.shipment_5; v_stop_id:=f.shipment_stop_5;
     end case;
     select sl.id into line_id from public.shipment_stop_lines sl
-    where sl.fleet_id=f.fleet_id and sl.shipment_id=shipment_id and sl.stop_id=stop_id
+    where sl.fleet_id=f.fleet_id and sl.shipment_id=v_shipment_id and sl.stop_id=v_stop_id
     limit 1;
     result := public.record_shipment_stop_result(
-      f.fleet_id,shipment_id,stop_id,gen_random_uuid(),
+      f.fleet_id,v_shipment_id,v_stop_id,gen_random_uuid(),
       jsonb_build_array(jsonb_build_object(
         'stop_line_id',line_id,'delivered_quantity',1,
         'damaged_quantity',0,'rejected_quantity',0,'returned_quantity',0
@@ -326,14 +326,14 @@ begin
   perform set_config('request.jwt.claim.sub',f.owner_id::text,true);
   for i in 1..5 loop
     case i
-      when 1 then shipment_id:=f.shipment_1; stop_id:=f.shipment_stop_1;
-      when 2 then shipment_id:=f.shipment_2; stop_id:=f.shipment_stop_2;
-      when 3 then shipment_id:=f.shipment_3; stop_id:=f.shipment_stop_3;
-      when 4 then shipment_id:=f.shipment_4; stop_id:=f.shipment_stop_4;
-      else shipment_id:=f.shipment_5; stop_id:=f.shipment_stop_5;
+      when 1 then v_shipment_id:=f.shipment_1; v_stop_id:=f.shipment_stop_1;
+      when 2 then v_shipment_id:=f.shipment_2; v_stop_id:=f.shipment_stop_2;
+      when 3 then v_shipment_id:=f.shipment_3; v_stop_id:=f.shipment_stop_3;
+      when 4 then v_shipment_id:=f.shipment_4; v_stop_id:=f.shipment_stop_4;
+      else v_shipment_id:=f.shipment_5; v_stop_id:=f.shipment_stop_5;
     end case;
     perform public.complete_delivery_document(
-      f.fleet_id,shipment_id,stop_id,gen_random_uuid(),
+      f.fleet_id,v_shipment_id,v_stop_id,gen_random_uuid(),
       null,null,'{}'::text[],null,null,null,
       'Recipient signature unavailable; manager-approved exception',
       0,0,0,null,null
