@@ -135,8 +135,12 @@ jobs:
           WITH CHECK (
             bucket_id = 'fleet-compliance-documents'
             AND array_length(storage.foldername(name), 1) = 4
-            AND private.has_fleet_role((storage.foldername(name))[1]::uuid, ARRAY['owner','fleet_manager','safety_manager'])
-            AND (storage.foldername(name))[3]::uuid IS NOT NULL
+            AND (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            AND (storage.foldername(name))[3] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            AND private.has_fleet_role(
+              (storage.foldername(name))[1]::uuid,
+              ARRAY['owner','fleet_manager','safety_manager']
+            )
           );
           SQL
 
