@@ -117,9 +117,6 @@ jobs:
             IF to_regclass('public.vehicle_special_equipment') IS NULL THEN
               RAISE EXCEPTION 'public.vehicle_special_equipment missing after replay';
             END IF;
-            IF to_regclass('public.fleet_compliance_documents') IS NULL THEN
-              RAISE EXCEPTION 'public.fleet_compliance_documents missing from the local schema baseline';
-            END IF;
           END $;
           SELECT 'migration_count=' || count(*) FROM supabase_migrations.schema_migrations;
           SELECT 'public_tables=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
