@@ -61,7 +61,8 @@ jobs:
   local-trip-lifecycle:
     needs: database-integration
     concurrency:
-      group: isolated-supabase-test-project
+      # This job starts a local Supabase stack with fixed host ports.
+      group: trucksafe-local-supabase-stack
       cancel-in-progress: false
     # Application E2E runs locally; the only hosted access is a schema-only read from dedicated Test.
     runs-on: ubuntu-24.04
