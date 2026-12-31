@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: trucksafe-local-migration-replay-${{ github.ref }}
+  # Share the same lock as Test database integration and the local trip lifecycle
+  # workflow; both use fixed Supabase local ports and must never overlap.
+  group: isolated-supabase-test-project
   cancel-in-progress: false
 
 jobs:
