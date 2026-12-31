@@ -1,5 +1,9 @@
 -- @auth-fixture owner_id multi-run-owner@example.invalid
 -- @auth-fixture driver_user_id multi-run-driver@example.invalid
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/driver/c1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000001/trucksafe-ci-fixture-driver-license.pdf
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/vehicle/d1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000002/trucksafe-ci-fixture-vehicle-test.pdf
+-- @storage-fixture fleet-compliance-documents b1700000-0000-4000-8000-000000000001/vehicle/d1700000-0000-4000-8000-000000000001/f1700000-0000-4000-8000-000000000003/trucksafe-ci-fixture-vehicle-insurance.pdf
+-- @storage-fixture vehicle-registrations b1700000-0000-4000-8000-000000000001/d1700000-0000-4000-8000-000000000001/trucksafe-ci-fixture-registration-f1700000-0000-4000-8000-000000000004.pdf
 -- Rollback-only multi-customer distribution run, authorization and delivery progression test.
 begin;
 -- The dedicated Test project already has the customer/distribution migrations applied.
@@ -18,9 +22,13 @@ do $test$
 declare
   owner_id uuid := 'aa720000-0000-4000-8000-000000000001';
   driver_user_id uuid := 'aa720000-0000-4000-8000-000000000002';
-  fleet_id uuid := gen_random_uuid();
-  driver_id uuid := gen_random_uuid();
-  vehicle_id uuid := gen_random_uuid();
+  fleet_id uuid := 'b1700000-0000-4000-8000-000000000001';
+  driver_id uuid := 'c1700000-0000-4000-8000-000000000001';
+  vehicle_id uuid := 'd1700000-0000-4000-8000-000000000001';
+  driver_license_doc_id uuid := 'f1700000-0000-4000-8000-000000000001';
+  vehicle_test_doc_id uuid := 'f1700000-0000-4000-8000-000000000002';
+  vehicle_insurance_doc_id uuid := 'f1700000-0000-4000-8000-000000000003';
+  registration_fixture_id uuid := 'f1700000-0000-4000-8000-000000000004';
   plan_id uuid := gen_random_uuid();
   daily_stop_1 uuid := gen_random_uuid();
   daily_stop_2 uuid := gen_random_uuid();
@@ -47,16 +55,16 @@ begin
   insert into public.fleet_members(fleet_id,user_id,role)
   values(fleet_id,driver_user_id,'driver');
 
-  insert into public.drivers(id,fleet_id,user_id,full_name,license_expires_at,status)
-  values(driver_id,fleet_id,driver_user_id,'Multi Run Test Driver',
+  insert into public.drivers(id,fleet_id,user_id,full_name,license_class,license_expires_at,status)
+  values(driver_id,fleet_id,driver_user_id,'Multi Run Test Driver','C',
     (now() at time zone 'Asia/Jerusalem')::date+365,'active');
 
   insert into public.vehicles(
     id,fleet_id,registration_number,vehicle_type,status,empty_weight_kg,gross_weight_kg,weight_per_axle_kg
   ) values(vehicle_id,fleet_id,'MULTI-RUN-001','truck','available',9000,26000,10000);
 
-  perform set_config('request.jwt.claim.role','service_role',true);
-  registration_path:=fleet_id::text||'/'||vehicle_id::text||'/registration.pdf';
+  registration_path:=fleet_id::text||'/'||vehicle_id::text||
+    '/trucksafe-ci-fixture-registration-'||registration_fixture_id::text||'.pdf';
   update public.vehicles set
     registration_document_path=registration_path,
     registration_document_uploaded_at=now(),
@@ -64,15 +72,35 @@ begin
     insurance_due_at=current_date+365,
     registration_due_at=current_date+365
   where public.vehicles.id=test_block.vehicle_id;
-  update public.vehicles set
-    registration_verification_status='verified',
-    registration_verified_at=now(),
-    registration_verified_by=test_block.owner_id,
-    registration_verification_note='Synthetic rollback-only approval'
-  where public.vehicles.id=test_block.vehicle_id;
-  insert into storage.objects(bucket_id,name,owner,owner_id,metadata)
-  values('vehicle-registrations',registration_path,test_block.owner_id,test_block.owner_id::text,'{}'::jsonb);
-  perform set_config('request.jwt.claim.role','authenticated',true);
+  perform public.review_vehicle_registration(
+    vehicle_id,'verified','CI fixture registration reviewed by fleet owner'
+  );
+
+  insert into public.fleet_compliance_documents(
+    id,fleet_id,entity_type,vehicle_id,driver_id,document_type,title,file_path,
+    original_filename,mime_type,file_size_bytes,issued_at,expires_at,uploaded_by
+  ) values (
+    driver_license_doc_id,fleet_id,'driver',null,driver_id,'driver_license','CI driver licence',
+    fleet_id::text||'/driver/'||driver_id::text||'/'||driver_license_doc_id::text||'/trucksafe-ci-fixture-driver-license.pdf',
+    'trucksafe-ci-fixture-driver-license.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_test_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_test','CI vehicle inspection',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_test_doc_id::text||'/trucksafe-ci-fixture-vehicle-test.pdf',
+    'trucksafe-ci-fixture-vehicle-test.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  ),(
+    vehicle_insurance_doc_id,fleet_id,'vehicle',vehicle_id,null,'vehicle_insurance','CI vehicle insurance',
+    fleet_id::text||'/vehicle/'||vehicle_id::text||'/'||vehicle_insurance_doc_id::text||'/trucksafe-ci-fixture-vehicle-insurance.pdf',
+    'trucksafe-ci-fixture-vehicle-insurance.pdf','application/pdf',
+    octet_length(convert_to(E'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n','UTF8')),current_date-30,current_date+365,owner_id
+  );
+
+  update public.fleet_compliance_documents
+  set verification_status='verified',verified_at=now(),verified_by=owner_id,
+      verification_note='CI compliance document reviewed by fleet owner'
+  where fleet_id=test_block.fleet_id
+    and id in (driver_license_doc_id,vehicle_test_doc_id,vehicle_insurance_doc_id);
 
   for i in 1..5 loop
     customer_ids := array_append(customer_ids,public.create_customer(
