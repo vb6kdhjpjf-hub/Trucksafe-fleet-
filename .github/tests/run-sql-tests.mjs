@@ -185,31 +185,29 @@ async function prepareStorageFixtures(sql, admin, createdObjects) {
   if (!rows.length) return sql;
   let prepared = sql;
   const replacements = new Map();
+  const uuidPattern = /^[0-9a-f-]{36}$/i;
   for (const row of rows) {
     const parts = row.path.split("/");
-    if (!/^[0-9a-f-]{36}$/i.test(parts[0])) {
+    if (!uuidPattern.test(parts[0])) {
       throw new Error("Refusing Storage fixture path without a fleet UUID.");
     }
-    let fixtureId;
     if (row.bucket === "fleet-compliance-documents") {
       if (parts.length !== 5 || !["driver", "vehicle"].includes(parts[1]) ||
-          !/^[0-9a-f-]{36}$/i.test(parts[2]) ||
-          !/^[0-9a-f-]{36}$/i.test(parts[3]) ||
+          !uuidPattern.test(parts[2]) || !uuidPattern.test(parts[3]) ||
           !/^trucksafe-ci-fixture-[a-z-]+\.pdf$/i.test(parts[4])) {
         throw new Error("Refusing malformed compliance Storage fixture path.");
       }
-      fixtureId = parts[3];
     } else {
-      const match = parts.length === 3 &&
-        /^[0-9a-f-]{36}$/i.test(parts[1]) &&
-        parts[2].match(/^trucksafe-ci-fixture-registration-([0-9a-f-]{36})\.pdf$/i);
-      if (!match) throw new Error("Refusing malformed vehicle registration Storage fixture path.");
-      fixtureId = match[1];
+      const validRegistrationPath = parts.length === 3 &&
+        uuidPattern.test(parts[1]) &&
+        /^trucksafe-ci-fixture-registration-[0-9a-f-]{36}\.pdf$/i.test(parts[2]);
+      if (!validRegistrationPath) {
+        throw new Error("Refusing malformed vehicle registration Storage fixture path.");
+      }
     }
-    if (replacements.has(fixtureId)) {
-      throw new Error("Duplicate Storage fixture UUID.");
+    for (const originalId of parts.join("/").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? []) {
+      if (!replacements.has(originalId)) replacements.set(originalId, randomUUID());
     }
-    replacements.set(fixtureId, randomUUID());
   }
   for (const [originalId, replacementId] of replacements) {
     prepared = prepared.split(originalId).join(replacementId);
