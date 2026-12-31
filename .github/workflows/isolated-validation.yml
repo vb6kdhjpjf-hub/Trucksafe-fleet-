@@ -90,12 +90,6 @@ jobs:
           }
           mv supabase/migrations "$backup_dir/migrations"
           mkdir -p supabase/migrations
-          # Email inbox emulation is unused by this browser lifecycle test.
-          # Disable it so parallel disposable local stacks do not contend for port 54324.
-          cat >> supabase/config.toml <<'EOF'
-          [inbucket]
-          enabled = false
-          EOF
           trap restore_migrations EXIT
           npx supabase start -x mailpit
           restore_migrations
